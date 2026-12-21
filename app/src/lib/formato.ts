@@ -1,0 +1,70 @@
+import type { Banco, Conta, StatusChamado, TipoConta } from '../types'
+import { META, planoPorId } from '../data/seed'
+
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+const brlFino = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 4, maximumFractionDigits: 4 })
+const num = new Intl.NumberFormat('pt-BR')
+
+export const reais = (v: number) => brl.format(v)
+export const reaisFino = (v: number) => brlFino.format(v)
+export const numero = (v: number) => num.format(Math.round(v))
+export const tokensCurto = (v: number) =>
+  v >= 1e9 ? `${(v / 1e9).toFixed(1)} bi` : v >= 1e6 ? `${(v / 1e6).toFixed(1)} mi` : v >= 1e3 ? `${(v / 1e3).toFixed(1)} mil` : `${v}`
+export const data = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('pt-BR')
+export const dataHora = (iso: string) =>
+  new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+export const NOME_TIPO: Record<TipoConta, string> = {
+  principal: 'Empresa principal',
+  parceiro: 'Parceiro',
+  cliente: 'Cliente',
+  direto: 'Usuário final direto',
+}
+
+export const NOME_STATUS_CHAMADO: Record<StatusChamado, string> = {
+  triagem: 'Triagem',
+  proposta: 'Proposta enviada',
+  aprovado: 'Aprovado',
+  desenvolvimento: 'Em desenvolvimento',
+  entregue: 'Entregue',
+  recusado: 'Recusado',
+}
+
+export const FLUXO_CHAMADO: StatusChamado[] = ['triagem', 'proposta', 'aprovado', 'desenvolvimento', 'entregue']
+
+// Receita: contratos assinados, já com desconto
+export function receitaConta(b: Banco, contaId: string) {
+  return b.contratos
+    .filter((c) => c.contaId === contaId && c.status === 'assinado')
+    .reduce((s, c) => s + c.valorMensal * (1 - c.desconto), 0)
+}
+
+export function precoCheioConta(b: Banco, contaId: string) {
+  return b.contratos.filter((c) => c.contaId === contaId && c.status === 'assinado').reduce((s, c) => s + c.valorMensal, 0)
+}
+
+// Custo dos últimos 30 dias: IA + WhatsApp + parte da plataforma + impostos sobre o que foi cobrado
+export function custoConta(b: Banco, conta: Conta) {
+  const consumo = b.consumo.filter((c) => c.contaId === conta.id)
+  const ia = consumo.reduce((s, c) => s + c.custoIA, 0)
+  const whats = consumo.reduce((s, c) => s + c.custoWhats, 0)
+  const rateio = b.contratos
+    .filter((c) => c.contaId === conta.id && c.status === 'assinado' && c.planoId)
+    .reduce((s, c) => s + (planoPorId(c.planoId!)?.rateio_plataforma ?? 0), 0)
+  const impostos = receitaConta(b, conta.id) * META.imposto_taxas
+  return { ia, whats, rateio, impostos, total: ia + whats + rateio + impostos }
+}
+
+export function somaConsumo(linhas: Banco['consumo']) {
+  return linhas.reduce(
+    (s, c) => ({
+      respostas: s.respostas + c.respostas,
+      entrada: s.entrada + c.tokensEntrada,
+      cache: s.cache + c.tokensCache,
+      saida: s.saida + c.tokensSaida,
+      ia: s.ia + c.custoIA,
+      whats: s.whats + c.custoWhats,
+    }),
+    { respostas: 0, entrada: 0, cache: 0, saida: 0, ia: 0, whats: 0 },
+  )
+}

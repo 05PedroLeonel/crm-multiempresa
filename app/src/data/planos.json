@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "dolar": 5.77,
+    "whatsapp_usd": 0.0068,
+    "imposto_taxas": 0.12,
+    "plataforma_brl_mes": 259.65,
+    "contas_rateio": 20,
+    "excedente": {
+      "crm_site": 0.05,
+      "whatsapp": 0.15
+    },
+    "modelos": {
+      "haiku": {
+        "nome": "Claude Haiku 5.5",
+        "in": 0.1,
+        "out": 0.5,
+        "cache": 0.01
+      },
+      "sonnet": {
+        "nome": "Claude Sonnet 5.5",
+        "in": 2.0,
+        "out": 10.0,
+        "cache": 0.1
+      }
+    },
+    "data_precos": "2026-12-21"
+  },
+  "planos": [
+    {
+      "id": "crm-start",
+      "grupo": "CRM",
+      "nome": "CRM Start",
+      "inclui": "Até 3 membros, 1.000 contatos, portal do cliente",
+      "preco_mensal": 97,
+      "respostas_incluidas": 0,
+      "whatsapp": false,
+      "modelos": [],
+      "tokens_medios_por_resposta": null,
+      "custo_ia_por_resposta": 0,
+      "custo_whatsapp_por_resposta": 0.0,
+      "custo_consumo_franquia_cheia": 0.0,
+      "rateio_plataforma": 12.98,
+      "impostos_e_taxas": 11.64,
+      "custo_total_mes": 24.62,
+      "margem_mes": 72.38,
+      "margem_pct": 74.6
+    },
+    {
+      "id": "crm-pro",
+      "grupo": "CRM",
+      "nome": "CRM Pro",
+      "inclui": "Até 10 membros, 10.000 contatos, relatórios e auditoria",
+      "preco_mensal": 247,
+      "respostas_incluidas": 0,
+      "whatsapp": false,
+      "modelos": [],
+      "tokens_medios_por_resposta": null,
+      "custo_ia_por_resposta": 0,
+      "custo_whatsapp_por_resposta": 0.0,
+      "custo_consumo_franquia_cheia": 0.0,
+      "rateio_plataforma": 25.96,
+      "impostos_e_taxas": 29.64,
+      "custo_total_mes": 55.6,
+      "margem_mes": 191.4,
+      "margem_pct": 77.5
+    },
+    {
+      "id": "copiloto",
+      "grupo": "CRM",
+      "nome": "Copiloto do CRM",
+      "inclui": "Agente dentro do CRM: resume cliente, sugere follow-up. 500 ações/mês",
+      "preco_mensal": 147,
+      "respostas_incluidas": 500,
+      "whatsapp": false,
+      "modelos": [
+        "Claude Haiku 5.5",
+        "Claude Sonnet 5.5"
+      ],
+      "tokens_medios_por_resposta": {
+        "entrada": 7500,
+        "em_cache": 3200,
+        "saida": 700
+      },
+      "custo_ia_por_resposta": 0.0825,
+      "custo_whatsapp_por_resposta": 0.0,
+      "custo_consumo_franquia_cheia": 41.23,
+      "rateio_plataforma": 0.0,
+      "impostos_e_taxas": 17.64,
+      "custo_total_mes": 58.87,
+      "margem_mes": 88.13,
+      "margem_pct": 60.0
+    },
+    {
+      "id": "agente-essencial",
+      "grupo": "Agentes",
+      "nome": "Agente Essencial",
+      "inclui": "Atendimento simples (FAQ) no chat do CRM ou no site. 2.000 respostas/mês",
+      "preco_mensal": 197,
+      "respostas_incluidas": 2000,
+      "whatsapp": false,
+      "modelos": [
+        "Claude Haiku 5.5"
+      ],
+      "tokens_medios_por_resposta": {
+        "entrada": 2000,
+        "em_cache": 1500,
+        "saida": 250
+      },
+      "custo_ia_por_resposta": 0.0011,
+      "custo_whatsapp_por_resposta": 0.0,
+      "custo_consumo_franquia_cheia": 2.19,
+      "rateio_plataforma": 6.49,
+      "impostos_e_taxas": 23.64,
+      "custo_total_mes": 32.32,
+      "margem_mes": 164.68,
+      "margem_pct": 83.6
+    },
+    {
+      "id": "agente-whatsapp",
+      "grupo": "Agentes",
+      "nome": "Agente WhatsApp",
+      "inclui": "Atendimento no WhatsApp, registra tudo no CRM. 1.000 respostas/mês",
+      "preco_mensal": 397,
+      "respostas_incluidas": 1000,
+      "whatsapp": true,
+      "modelos": [
+        "Claude Haiku 5.5",
+        "Claude Sonnet 5.5"
+      ],
+      "tokens_medios_por_resposta": {
+        "entrada": 4300,
+        "em_cache": 3210,
+        "saida": 430
+      },
+      "custo_ia_por_resposta": 0.0123,
+      "custo_whatsapp_por_resposta": 0.0392,
+      "custo_consumo_franquia_cheia": 51.55,
+      "rateio_plataforma": 6.49,
+      "impostos_e_taxas": 47.64,
+      "custo_total_mes": 105.68,
+      "margem_mes": 291.32,
+      "margem_pct": 73.4
+    },
+    {
+      "id": "agente-pro",
+      "grupo": "Agentes",
+      "nome": "Agente Pro",
+      "inclui": "Agente com ferramentas (agenda, vendas, consultas) no WhatsApp e no CRM. 3.000 respostas/mês",
+      "preco_mensal": 997,
+      "respostas_incluidas": 3000,
+      "whatsapp": true,
+      "modelos": [
+        "Claude Haiku 5.5",
+        "Claude Sonnet 5.5"
+      ],
+      "tokens_medios_por_resposta": {
+        "entrada": 6500,
+        "em_cache": 4700,
+        "saida": 600
+      },
+      "custo_ia_por_resposta": 0.0487,
+      "custo_whatsapp_por_resposta": 0.0392,
+      "custo_consumo_franquia_cheia": 263.84,
+      "rateio_plataforma": 12.98,
+      "impostos_e_taxas": 119.64,
+      "custo_total_mes": 396.46,
+      "margem_mes": 600.54,
+      "margem_pct": 60.2
+    },
+    {
+      "id": "sob-medida",
+      "grupo": "Sob medida",
+      "nome": "Sob medida",
+      "inclui": "Projeto a partir de R$ 3.000 (pago uma vez) + manutenção mensal a partir de R$ 497 + consumo",
+      "preco_mensal": 497,
+      "respostas_incluidas": 0,
+      "whatsapp": false,
+      "modelos": [],
+      "tokens_medios_por_resposta": null,
+      "custo_ia_por_resposta": 0,
+      "custo_whatsapp_por_resposta": 0.0,
+      "custo_consumo_franquia_cheia": 0.0,
+      "rateio_plataforma": 12.98,
+      "impostos_e_taxas": 59.64,
+      "custo_total_mes": 72.62,
+      "margem_mes": 424.38,
+      "margem_pct": 85.4
+    }
+  ]
+}
