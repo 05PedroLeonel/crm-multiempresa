@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Banco, Membro } from '../types'
-import { bancoInicial, EMPRESA_PRINCIPAL, VERSAO_BANCO } from '../data/seed'
-import { ehInterno } from './permissoes'
+import type { Banco, Membro, TipoConta } from '../types'
+import { bancoInicial, EMPRESA_PRINCIPAL, VERSAO_BANCO, gerarCodigoConvite, dia } from '../data/seed'
+import {
+  ACESSO_TOTAL, ACESSO_VAZIO, APPS, campoDe, nivelDe, somar,
+  type AcessoCampo, type Acessos, type AppId, type CampoId, type Nivel, type Origem, type Privilegio, type TabelaId,
+} from './acessos'
 
-// Na maquete os dados ficam só no navegador de quem abre (localStorage).
-// No sistema real isso vira o banco do Supabase, com o isolamento por conta feito lá.
-const CHAVE_BANCO = 'crm-maquete-banco'
-const CHAVE_SESSAO = 'crm-maquete-sessao'
+// Na maquete os dados ficam só no navegador (localStorage).
+// No sistema real: Supabase (banco + login), com as mesmas regras aplicadas no banco.
+const CHAVE_BANCO = 'crm-ln-banco'
+const CHAVE_SESSAO = 'crm-ln-sessao'
 
 function ler<T>(chave: string): T | null {
   try {
@@ -22,7 +25,7 @@ function gravar(chave: string, valor: unknown) {
     if (valor === null) localStorage.removeItem(chave)
     else localStorage.setItem(chave, JSON.stringify(valor))
   } catch {
-    /* navegador sem armazenamento: segue só na memória */
+    /* sem armazenamento: segue só na memória */
   }
 }
 
@@ -30,18 +33,42 @@ export function novoId(prefixo: string) {
   return `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
+function irParaInicio() {
+  try {
+    if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  } catch {
+    /* ignora */
+  }
+}
+
+const normalizar = (email: string) => email.trim().toLowerCase()
+
+export type ResultadoEntrada = { ok: true } | { ok: false; motivo: string }
+
+export interface DadosCadastroInterno { nome: string; email: string; cargo: string; area: string }
+export interface DadosCadastroCliente { nome: string; email: string; telefone: string; empresa: string; tipo: Extract<TipoConta, 'cliente' | 'direto'>; interesse: string }
+export interface DadosConvite { nome: string; email: string; codigo: string }
+
 interface Contexto {
   banco: Banco
   usuario: Membro | null
-  entrar: (membroId: string) => void
-  sair: () => void
-  alterar: (mudanca: (b: Banco) => Banco, acao: string, detalhe: string, contaId?: string) => void
-  reiniciar: () => void
-  // Dados que o usuário atual pode ver (o "isolamento" entre clientes)
   visivel: Banco
+  entrar: (email: string) => ResultadoEntrada
+  entrarComo: (id: string) => void
+  sair: () => void
+  cadastrarInterno: (d: DadosCadastroInterno) => ResultadoEntrada
+  cadastrarCliente: (d: DadosCadastroCliente) => ResultadoEntrada
+  entrarComConvite: (d: DadosConvite) => ResultadoEntrada
+  alterar: (mudanca: (b: Banco) => Banco, acao: string, detalhe: string, contaId?: string, categoria?: 'acesso' | 'dados') => void
+  reiniciar: () => void
 }
 
 const Ctx = createContext<Contexto | null>(null)
+
+function auditar(b: Banco, quem: string, contaId: string, acao: string, detalhe: string, categoria: 'acesso' | 'dados' = 'dados'): Banco {
+  return { ...b, auditoria: [{ id: novoId('au'), quando: new Date().toISOString(), quem, contaId, acao, detalhe, categoria }, ...b.auditoria] }
+}
 
 export function ProvedorDados({ children }: { children: ReactNode }) {
   const [banco, setBanco] = useState<Banco>(() => {
@@ -53,54 +80,96 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   useEffect(() => gravar(CHAVE_BANCO, banco), [banco])
   useEffect(() => gravar(CHAVE_SESSAO, usuarioId), [usuarioId])
 
-  const usuario = banco.membros.find((m) => m.id === usuarioId && m.ativo) ?? null
+  const usuario = banco.membros.find((m) => m.id === usuarioId && m.status === 'ativo') ?? null
 
   const visivel = useMemo<Banco>(() => {
-    if (!usuario) return { ...banco, contas: [], membros: [], contratos: [], agentes: [], consumo: [], chamados: [], contatos: [], vendas: [], auditoria: [] }
-    if (ehInterno(usuario.papel)) return banco
+    if (!usuario) return { ...banco, contas: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], faturas: [], contatos: [], vendas: [], auditoria: [] }
+    if (usuario.tipo === 'interno') return banco
+    // Cliente: só enxerga a própria conta. Não existe "as outras" pra ele.
     const c = usuario.contaId
     return {
       ...banco,
+      equipes: [],
       contas: banco.contas.filter((x) => x.id === c),
       membros: banco.membros.filter((x) => x.contaId === c),
+      oportunidades: [],
       contratos: banco.contratos.filter((x) => x.contaId === c),
       agentes: banco.agentes.filter((x) => x.contaId === c),
       consumo: banco.consumo.filter((x) => x.contaId === c),
       chamados: banco.chamados.filter((x) => x.contaId === c),
+      faturas: banco.faturas.filter((x) => x.contaId === c),
       contatos: banco.contatos.filter((x) => x.contaId === c),
       vendas: banco.vendas.filter((x) => x.contaId === c),
       auditoria: banco.auditoria.filter((x) => x.contaId === c),
     }
   }, [banco, usuario])
 
+  function registrarAcesso(m: Membro) {
+    setBanco((b) => auditar({ ...b, membros: b.membros.map((x) => (x.id === m.id ? { ...x, ultimoAcesso: new Date().toISOString() } : x)) }, m.nome, m.contaId, 'Entrou no sistema', m.email, 'acesso'))
+    setUsuarioId(m.id)
+    irParaInicio()
+  }
+
   const valor: Contexto = {
     banco,
     usuario,
     visivel,
-    entrar: (id) => setUsuarioId(id),
-    sair: () => setUsuarioId(null),
+    entrar: (email) => {
+      const m = banco.membros.find((x) => normalizar(x.email) === normalizar(email))
+      if (!m) return { ok: false, motivo: 'Não encontramos esse e-mail. Se é seu primeiro acesso, crie seu cadastro.' }
+      if (m.status === 'pendente') return { ok: false, motivo: m.tipo === 'interno' ? 'Seu cadastro está esperando a liberação de um administrador da LN.' : 'Seu acesso está esperando a aprovação do administrador da sua empresa.' }
+      if (m.status === 'bloqueado') return { ok: false, motivo: 'Este acesso está bloqueado. Fale com o administrador.' }
+      registrarAcesso(m)
+      return { ok: true }
+    },
+    entrarComo: (id) => {
+      const m = banco.membros.find((x) => x.id === id && x.status === 'ativo')
+      if (m) registrarAcesso(m)
+    },
+    sair: () => {
+      setUsuarioId(null)
+      irParaInicio()
+    },
     reiniciar: () => {
       setBanco(bancoInicial())
       setUsuarioId(null)
     },
-    alterar: (mudanca, acao, detalhe, contaId) => {
-      setBanco((atual) => {
-        const novo = mudanca(atual)
-        return {
-          ...novo,
-          auditoria: [
-            {
-              id: novoId('au'),
-              quando: new Date().toISOString(),
-              quem: usuario ? usuario.nome : 'Sistema',
-              contaId: contaId ?? usuario?.contaId ?? EMPRESA_PRINCIPAL,
-              acao,
-              detalhe,
-            },
-            ...novo.auditoria,
-          ],
+    cadastrarInterno: (d) => {
+      if (banco.membros.some((x) => normalizar(x.email) === normalizar(d.email))) return { ok: false, motivo: 'Já existe um cadastro com esse e-mail. Use "Entrar".' }
+      const m: Membro = { id: novoId('u'), contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome: d.nome.trim(), email: normalizar(d.email), cargo: d.cargo.trim(), areaPedida: d.area, status: 'pendente', equipes: [], acessos: ACESSO_VAZIO, criadoEm: new Date().toISOString() }
+      setBanco((b) => auditar({ ...b, membros: [...b.membros, m] }, m.nome, EMPRESA_PRINCIPAL, 'Pediu acesso como colaborador', `${m.email} · área: ${d.area}`, 'acesso'))
+      return { ok: true }
+    },
+    cadastrarCliente: (d) => {
+      if (banco.membros.some((x) => normalizar(x.email) === normalizar(d.email))) return { ok: false, motivo: 'Já existe um cadastro com esse e-mail. Use "Entrar".' }
+      const contaId = novoId('conta')
+      const nomeConta = d.tipo === 'direto' ? d.nome.trim() : d.empresa.trim()
+      const m: Membro = { id: novoId('m'), contaId, tipo: 'cliente', nome: d.nome.trim(), email: normalizar(d.email), telefone: d.telefone, papel: 'admin_cliente', status: 'ativo', equipes: [], acessos: ACESSO_VAZIO, criadoEm: new Date().toISOString(), ultimoAcesso: new Date().toISOString() }
+      setBanco((b) => {
+        const nb: Banco = {
+          ...b,
+          contas: [...b.contas, { id: contaId, nome: nomeConta, tipo: d.tipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), codigoConvite: gerarCodigoConvite(nomeConta) }],
+          membros: [...b.membros, m],
+          contratos: [...b.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
+          // Todo cadastro de cliente vira um lead no Hub de Vendas da LN
+          oportunidades: [{ id: novoId('op'), titulo: d.interesse || 'Novo cadastro pelo portal', contaId, empresa: nomeConta, contato: m.nome, email: m.email, etapa: 'lead', valorMensal: 0, origem: 'cadastro', equipeId: 'eq-comercial', criadaEm: dia(0) }, ...b.oportunidades],
         }
+        return auditar(nb, m.nome, contaId, 'Criou a conta pelo portal', `${nomeConta} (${d.tipo === 'direto' ? 'pessoa' : 'empresa'})`, 'acesso')
       })
+      setUsuarioId(m.id)
+      irParaInicio()
+      return { ok: true }
+    },
+    entrarComConvite: (d) => {
+      const conta = banco.contas.find((c) => c.codigoConvite && c.codigoConvite.toUpperCase() === d.codigo.trim().toUpperCase())
+      if (!conta) return { ok: false, motivo: 'Código de convite não encontrado. Confira com quem te convidou.' }
+      if (banco.membros.some((x) => normalizar(x.email) === normalizar(d.email))) return { ok: false, motivo: 'Já existe um cadastro com esse e-mail. Use "Entrar".' }
+      const m: Membro = { id: novoId('m'), contaId: conta.id, tipo: 'cliente', nome: d.nome.trim(), email: normalizar(d.email), papel: 'operador', status: 'pendente', equipes: [], acessos: ACESSO_VAZIO, criadoEm: new Date().toISOString() }
+      setBanco((b) => auditar({ ...b, membros: [...b.membros, m] }, m.nome, conta.id, 'Pediu para entrar na empresa', `${m.email} com código de convite`, 'acesso'))
+      return { ok: true }
+    },
+    alterar: (mudanca, acao, detalhe, contaId, categoria = 'dados') => {
+      setBanco((atual) => auditar(mudanca(atual), usuario ? usuario.nome : 'Sistema', contaId ?? usuario?.contaId ?? EMPRESA_PRINCIPAL, acao, detalhe, categoria))
     },
   }
 
@@ -111,4 +180,68 @@ export function useDados() {
   const c = useContext(Ctx)
   if (!c) throw new Error('useDados fora do ProvedorDados')
   return c
+}
+
+// ---------------- Acesso efetivo ----------------
+export interface Fonte {
+  origem: Origem
+  acessos: Acessos
+}
+
+export function fontesDe(banco: Banco, m: Membro): Fonte[] {
+  if (m.admin) return [{ origem: { tipo: 'admin', nome: 'Administrador' }, acessos: ACESSO_TOTAL }]
+  const deEquipes = m.equipes
+    .map((id) => banco.equipes.find((e) => e.id === id))
+    .filter((e): e is NonNullable<typeof e> => !!e)
+    .map((e) => ({ origem: { tipo: 'equipe' as const, nome: e.nome }, acessos: e.acessos }))
+  return [...deEquipes, { origem: { tipo: 'individual', nome: 'Acesso individual' }, acessos: m.acessos }]
+}
+
+export function efetivoDe(banco: Banco, m: Membro): Acessos {
+  return somar(...fontesDe(banco, m).map((f) => f.acessos))
+}
+
+// Dono de um registro: o campo dono/responsável dele, ou o dono da conta.
+type ComDono = { donoId?: string; responsavelId?: string; contaId?: string; equipeId?: string; id: string }
+
+export function useAcesso() {
+  const { banco, usuario } = useDados()
+  return useMemo(() => {
+    const interno = usuario?.tipo === 'interno'
+    const fontes = usuario && interno ? fontesDe(banco, usuario) : []
+    const efetivo = usuario && interno ? efetivoDe(banco, usuario) : ACESSO_VAZIO
+    const colegas = new Set<string>()
+    if (usuario) {
+      colegas.add(usuario.id)
+      for (const m of banco.membros) if (m.equipes.some((e) => usuario.equipes.includes(e))) colegas.add(m.id)
+    }
+    const donoDe = (r: ComDono, tabela?: TabelaId) => {
+      if (tabela === 'contas') return (r as { donoId?: string }).donoId
+      return r.responsavelId ?? r.donoId ?? banco.contas.find((c) => c.id === r.contaId)?.donoId
+    }
+    const alcanca = (nivel: Nivel, r: ComDono, tabela?: TabelaId) => {
+      if (nivel === 3) return true
+      if (nivel === 0 || !usuario) return false
+      const dono = donoDe(r, tabela)
+      if (nivel === 1) return dono === usuario.id
+      return (dono !== undefined && colegas.has(dono)) || (!!r.equipeId && usuario.equipes.includes(r.equipeId))
+    }
+    return {
+      usuario,
+      interno,
+      admin: !!usuario?.admin,
+      efetivo,
+      fontes,
+      temApp: (app: AppId) => efetivo.apps.includes(app),
+      nivel: (t: TabelaId, p: Privilegio): Nivel => nivelDe(efetivo, t, p),
+      pode: (t: TabelaId, p: Privilegio, registro?: ComDono) => {
+        const n = nivelDe(efetivo, t, p)
+        return registro ? alcanca(n, registro, t) : n > 0
+      },
+      campo: (c: CampoId): AcessoCampo => campoDe(efetivo, c),
+      filtrar: <T extends ComDono>(t: TabelaId, lista: T[], p: Privilegio = 'ler') => lista.filter((r) => alcanca(nivelDe(efetivo, t, p), r, t)),
+      appsDisponiveis: () => APPS.filter((a) => efetivo.apps.includes(a.id) && a.areas.some((ar) => nivelDe(efetivo, ar.tabela, 'ler') > 0)),
+      areasDe: (app: AppId) => APPS.find((a) => a.id === app)!.areas.filter((ar) => nivelDe(efetivo, ar.tabela, 'ler') > 0),
+    }
+  }, [banco, usuario])
 }

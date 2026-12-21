@@ -1,56 +1,93 @@
 -- =====================================================================
--- CRM multiempresa — banco de dados (para o Supabase, quando sair da maquete)
+-- CRM da LN — banco de dados (para o Supabase, quando sair da maquete)
 -- Ainda NÃO está em uso: a maquete guarda os dados no navegador.
 -- Para usar: no Supabase, abrir "SQL Editor", colar este arquivo e rodar.
 --
--- A regra de ouro: cada linha tem conta_id, e o próprio banco filtra
--- (Row Level Security). Mesmo que a tela tenha um erro, um cliente
--- nunca consegue ler dados de outro.
+-- Mesmo modelo do Painel de Acessos (inspirado no Dynamics 365):
+--  • Equipes têm acessos (aplicativos, tabelas, campos) guardados em JSON.
+--  • Usuário = soma das equipes + acessos individuais. Vale o maior nível.
+--  • Níveis por privilégio: 0 nenhum · 1 próprio · 2 equipe · 3 tudo.
+--  • Cliente só enxerga a própria conta, sempre.
+-- Quem barra é o próprio banco (Row Level Security), não a tela.
 -- =====================================================================
 
--- ---------- Tipos ----------
 create type tipo_conta as enum ('principal', 'parceiro', 'cliente', 'direto');
-create type papel as enum (
-  'dono', 'comercial', 'tecnico', 'financeiro', 'suporte',   -- equipe interna
-  'admin_cliente', 'gestor', 'operador', 'leitura'           -- membros de cliente
-);
+create type papel_cliente as enum ('admin_cliente', 'gestor', 'operador', 'leitura');
+create type status_membro as enum ('ativo', 'pendente', 'bloqueado');
 create type status_contrato as enum ('rascunho', 'enviado', 'assinado', 'encerrado');
 create type status_agente as enum ('ativando', 'ativo', 'pausado');
 create type status_chamado as enum ('triagem', 'proposta', 'aprovado', 'desenvolvimento', 'entregue', 'recusado');
+create type etapa_oportunidade as enum ('lead', 'qualificacao', 'proposta', 'negociacao', 'ganha', 'perdida');
 create type etapa_contato as enum ('novo', 'conversando', 'proposta', 'cliente', 'perdido');
 
--- ---------- Tabelas ----------
+-- ---------------- Pessoas, equipes e acessos ----------------
 create table contas (
   id uuid primary key default gen_random_uuid(),
   nome text not null,
   tipo tipo_conta not null,
   status text not null default 'negociacao' check (status in ('ativa', 'negociacao', 'pausada')),
   desconto numeric(4,3) not null default 0 check (desconto between 0 and 1),
+  dono_id uuid,                                  -- responsável da LN
+  codigo_convite text unique,
   observacao text,
   criada_em timestamptz not null default now()
 );
 
--- Quem faz login. user_id vem do Supabase Auth (login terceirizado).
-create table membros (
+create table equipes (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null unique references auth.users(id) on delete cascade,
-  conta_id uuid not null references contas(id),
-  nome text not null,
-  email text not null,
-  papel papel not null,
-  ativo boolean not null default true,
-  criado_em timestamptz not null default now()
+  nome text not null unique,
+  descricao text not null default '',
+  cor text not null default 'roxo',
+  -- {"apps":["vendas"], "tabelas":{"contas":{"ler":3,"editar":2}}, "campos":{"contas.desconto":3}}
+  acessos jsonb not null default '{"apps":[],"tabelas":{},"campos":{}}',
+  criada_em timestamptz not null default now()
 );
 
-create table planos (
-  id text primary key,                 -- ex.: 'agente-whatsapp'
-  grupo text not null,
+-- Login vem do Supabase Auth (Microsoft/Google para a LN; e-mail com link para clientes).
+create table membros (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique references auth.users(id) on delete cascade,
+  conta_id uuid not null references contas(id),
+  tipo text not null check (tipo in ('interno', 'cliente')),
   nome text not null,
-  inclui text not null,
-  preco_mensal numeric(10,2) not null,
-  respostas_incluidas int not null default 0,
+  email text not null unique,
+  cargo text,
+  status status_membro not null default 'pendente',
+  admin boolean not null default false,          -- só internos
+  papel papel_cliente,                           -- só clientes
+  acessos jsonb not null default '{"apps":[],"tabelas":{},"campos":{}}', -- individuais
+  area_pedida text,
+  criado_em timestamptz not null default now(),
+  ultimo_acesso timestamptz
+);
+alter table contas add constraint contas_dono_fk foreign key (dono_id) references membros(id);
+
+create table membro_equipes (
+  membro_id uuid references membros(id) on delete cascade,
+  equipe_id uuid references equipes(id) on delete restrict,  -- não apaga equipe com gente dentro
+  primary key (membro_id, equipe_id)
+);
+
+-- ---------------- Negócio ----------------
+create table planos (
+  id text primary key, grupo text not null, nome text not null, inclui text not null,
+  preco_mensal numeric(10,2) not null, respostas_incluidas int not null default 0,
   whatsapp boolean not null default false,
+  custo_estimado numeric(10,2),                   -- campo sensível
   ativo boolean not null default true
+);
+
+create table oportunidades (
+  id uuid primary key default gen_random_uuid(),
+  titulo text not null, conta_id uuid references contas(id),
+  empresa text not null, contato text, email text,
+  etapa etapa_oportunidade not null default 'lead',
+  valor_mensal numeric(10,2) not null default 0,  -- campo sensível
+  plano_id text references planos(id),
+  origem text not null default 'manual',
+  dono_id uuid references membros(id),
+  equipe_id uuid references equipes(id),          -- fila enquanto não tem dono
+  criada_em timestamptz not null default now()
 );
 
 create table contratos (
@@ -61,9 +98,9 @@ create table contratos (
   titulo text not null,
   status status_contrato not null default 'rascunho',
   inicio date not null default current_date,
-  valor_mensal numeric(10,2) not null default 0,
+  valor_mensal numeric(10,2) not null default 0,  -- campo sensível
   desconto numeric(4,3) not null default 0,
-  arquivo_url text                     -- PDF assinado (serviço de assinatura eletrônica)
+  arquivo_url text
 );
 
 create table agentes (
@@ -74,12 +111,10 @@ create table agentes (
   nome text not null,
   canal text not null check (canal in ('whatsapp', 'crm', 'site', 'crm+whatsapp')),
   status status_agente not null default 'ativando',
-  -- Só o "resumo" da chave fica aqui. A chave em si vive no cofre de segredos.
-  chave_hash text not null unique,
+  chave_hash text not null unique,                -- a chave em si fica no cofre de segredos
   criado_em timestamptz not null default now()
 );
 
--- Uma linha por resposta (ou por lote) que o agente der. É daqui que sai custo e cobrança.
 create table consumo (
   id bigint generated always as identity primary key,
   conta_id uuid not null references contas(id),
@@ -87,34 +122,44 @@ create table consumo (
   quando timestamptz not null default now(),
   modelo text not null,
   respostas int not null default 1,
-  tokens_entrada int not null default 0,
-  tokens_cache int not null default 0,
-  tokens_saida int not null default 0,
+  tokens_entrada int not null default 0, tokens_cache int not null default 0, tokens_saida int not null default 0,
   mensagens_whatsapp int not null default 0,
-  custo_ia numeric(12,6) not null default 0,       -- em reais
-  custo_whatsapp numeric(12,6) not null default 0  -- em reais
+  custo_ia numeric(12,6) not null default 0,       -- campo sensível
+  custo_whatsapp numeric(12,6) not null default 0  -- campo sensível
 );
 create index consumo_conta_quando on consumo (conta_id, quando);
 
 create table chamados (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
-  titulo text not null,
-  descricao text not null default '',
+  titulo text not null, descricao text not null default '',
   tipo text not null check (tipo in ('sob_medida', 'suporte')),
   status status_chamado not null default 'triagem',
-  valor_projeto numeric(10,2),
-  valor_mensal numeric(10,2),
-  criado_por uuid references membros(id),
+  prioridade text not null default 'media' check (prioridade in ('baixa', 'media', 'alta')),
+  equipe_id uuid references equipes(id),          -- fila
+  responsavel_id uuid references membros(id),
+  prazo date,
+  valor_projeto numeric(10,2), valor_mensal numeric(10,2),
   criado_em timestamptz not null default now()
 );
 
+create table faturas (
+  id uuid primary key default gen_random_uuid(),
+  conta_id uuid not null references contas(id),
+  competencia char(7) not null,                   -- AAAA-MM
+  valor numeric(12,2) not null,                   -- campo sensível
+  status text not null default 'aberta' check (status in ('aberta', 'paga', 'vencida')),
+  vencimento date not null,
+  itens text[] not null default '{}',
+  unique (conta_id, competencia)
+);
+
+-- Dados que o CLIENTE guarda no CRM dele (os clientes dos clientes — LGPD)
 create table contatos (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
-  nome text not null,
-  telefone text,
-  origem text not null default 'manual' check (origem in ('whatsapp', 'site', 'manual', 'crm')),
+  nome text not null, telefone text,
+  origem text not null default 'manual',
   etapa etapa_contato not null default 'novo',
   criado_por_agente uuid references agentes(id),
   atualizado_em timestamptz not null default now()
@@ -124,104 +169,210 @@ create table vendas (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
   contato_id uuid references contatos(id),
-  descricao text not null,
-  valor numeric(12,2) not null check (valor > 0),
+  descricao text not null, valor numeric(12,2) not null check (valor > 0),
   data date not null default current_date,
   registrada_por text not null
 );
 
--- Auditoria: só entra, nunca sai nem muda.
 create table auditoria (
   id bigint generated always as identity primary key,
   quando timestamptz not null default now(),
   conta_id uuid references contas(id),
-  quem uuid,                -- membro ou agente
+  quem uuid,
+  categoria text not null default 'dados' check (categoria in ('acesso', 'dados')),
   acao text not null,
   detalhe text not null default ''
 );
 
--- ---------- Quem é o usuário logado ----------
-create or replace function eu() returns membros
+-- ---------------- Funções de acesso ----------------
+create or replace function eu_id() returns uuid
 language sql stable security definer set search_path = public as $$
-  select * from membros where user_id = auth.uid() and ativo limit 1
+  select id from membros where user_id = auth.uid() and status = 'ativo'
 $$;
 
 create or replace function sou_interno() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce((select papel in ('dono','comercial','tecnico','financeiro','suporte') from membros
-                   where user_id = auth.uid() and ativo), false)
+  select coalesce((select tipo = 'interno' from membros where user_id = auth.uid() and status = 'ativo'), false)
+$$;
+
+create or replace function sou_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select admin from membros where user_id = auth.uid() and status = 'ativo' and tipo = 'interno'), false)
 $$;
 
 create or replace function minha_conta() returns uuid
 language sql stable security definer set search_path = public as $$
-  select conta_id from membros where user_id = auth.uid() and ativo
+  select conta_id from membros where user_id = auth.uid() and status = 'ativo'
 $$;
 
-create or replace function tenho_papel(variadic papeis papel[]) returns boolean
+create or replace function meu_papel() returns papel_cliente
 language sql stable security definer set search_path = public as $$
-  select coalesce((select papel = any(papeis) from membros where user_id = auth.uid() and ativo), false)
+  select papel from membros where user_id = auth.uid() and status = 'ativo' and tipo = 'cliente'
 $$;
 
--- Pode ver a linha? Internos veem tudo; cliente só a própria conta.
-create or replace function posso_ver(conta uuid) returns boolean
-language sql stable as $$ select sou_interno() or conta = minha_conta() $$;
+-- Todos os "acessos" que valem para mim: das minhas equipes + individuais
+create or replace function minhas_fontes() returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select e.acessos from equipes e
+    join membro_equipes me on me.equipe_id = e.id
+    join membros m on m.id = me.membro_id
+   where m.user_id = auth.uid() and m.status = 'ativo' and m.tipo = 'interno'
+  union all
+  select m.acessos from membros m where m.user_id = auth.uid() and m.status = 'ativo' and m.tipo = 'interno'
+$$;
 
--- ---------- Liga o isolamento em todas as tabelas ----------
-alter table contas    enable row level security;
-alter table membros   enable row level security;
-alter table planos    enable row level security;
+-- Meu nível numa tabela/privilégio: 0..3 (o maior entre equipes e individual)
+create or replace function meu_nivel(tabela text, privilegio text) returns int
+language sql stable security definer set search_path = public as $$
+  select case when sou_admin() then 3
+         else coalesce((select max((f -> 'tabelas' -> tabela ->> privilegio)::int) from minhas_fontes() f), 0) end
+$$;
+
+-- Meu acesso a um campo sensível: 0 oculto · 1 mascarado · 2 ler · 3 editar
+create or replace function meu_campo(campo text) returns int
+language sql stable security definer set search_path = public as $$
+  select case when sou_admin() then 3
+         else coalesce((select max((f -> 'campos' ->> campo)::int) from minhas_fontes() f), 0) end
+$$;
+
+create or replace function tenho_app(app text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select sou_admin() or exists (select 1 from minhas_fontes() f where f -> 'apps' ? app)
+$$;
+
+create or replace function minhas_equipes() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select me.equipe_id from membro_equipes me join membros m on m.id = me.membro_id where m.user_id = auth.uid()
+$$;
+
+-- Colegas = pessoas que dividem pelo menos uma equipe comigo (inclui eu)
+create or replace function meus_colegas() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select distinct me.membro_id from membro_equipes me where me.equipe_id in (select minhas_equipes())
+  union select eu_id()
+$$;
+
+-- O registro está ao meu alcance neste nível?
+create or replace function alcanca(nivel int, dono uuid, equipe uuid default null) returns boolean
+language sql stable as $$
+  select case nivel
+    when 3 then true
+    when 2 then (dono in (select meus_colegas())) or (equipe is not null and equipe in (select minhas_equipes()))
+    when 1 then dono = eu_id()
+    else false end
+$$;
+
+create or replace function dono_da_conta(conta uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select dono_id from contas where id = conta
+$$;
+
+-- ---------------- Liga o isolamento ----------------
+alter table contas enable row level security;
+alter table equipes enable row level security;
+alter table membros enable row level security;
+alter table membro_equipes enable row level security;
+alter table planos enable row level security;
+alter table oportunidades enable row level security;
 alter table contratos enable row level security;
-alter table agentes   enable row level security;
-alter table consumo   enable row level security;
-alter table chamados  enable row level security;
-alter table contatos  enable row level security;
-alter table vendas    enable row level security;
+alter table agentes enable row level security;
+alter table consumo enable row level security;
+alter table chamados enable row level security;
+alter table faturas enable row level security;
+alter table contatos enable row level security;
+alter table vendas enable row level security;
 alter table auditoria enable row level security;
 
--- Leitura
-create policy ver_contas    on contas    for select using (posso_ver(id));
-create policy ver_membros   on membros   for select using (posso_ver(conta_id));
-create policy ver_planos    on planos    for select using (auth.uid() is not null);
-create policy ver_contratos on contratos for select using (sou_interno() or (conta_id = minha_conta() and tenho_papel('admin_cliente')));
-create policy ver_agentes   on agentes   for select using (posso_ver(conta_id));
-create policy ver_consumo   on consumo   for select using (
-  tenho_papel('dono','tecnico','financeiro') or (conta_id = minha_conta() and tenho_papel('admin_cliente','gestor')));
-create policy ver_chamados  on chamados  for select using (posso_ver(conta_id));
-create policy ver_contatos  on contatos  for select using (conta_id = minha_conta() or tenho_papel('dono'));
-create policy ver_vendas    on vendas    for select using (conta_id = minha_conta() or tenho_papel('dono'));
-create policy ver_auditoria on auditoria for select using (
-  tenho_papel('dono','financeiro') or (conta_id = minha_conta() and tenho_papel('admin_cliente')));
+-- ---------- Equipe da LN (por nível) ----------
+create policy ln_contas on contas for select using (sou_interno() and alcanca(meu_nivel('contas', 'ler'), dono_id));
+create policy ln_contas_criar on contas for insert with check (meu_nivel('contas', 'criar') > 0);
+create policy ln_contas_editar on contas for update using (alcanca(meu_nivel('contas', 'editar'), dono_id));
 
--- Escrita: empresa principal
-create policy gerir_contas    on contas    for all using (tenho_papel('dono','comercial')) with check (tenho_papel('dono','comercial'));
-create policy gerir_planos    on planos    for all using (tenho_papel('dono')) with check (tenho_papel('dono'));
-create policy gerir_contratos on contratos for all using (tenho_papel('dono','comercial')) with check (tenho_papel('dono','comercial'));
-create policy gerir_agentes   on agentes   for update using (tenho_papel('dono','tecnico')) with check (tenho_papel('dono','tecnico'));
-create policy mover_chamados  on chamados  for update using (tenho_papel('dono','comercial','tecnico','suporte'));
-create policy equipe_interna  on membros   for all
-  using (tenho_papel('dono') and conta_id = minha_conta())
-  with check (tenho_papel('dono') and conta_id = minha_conta());
+create policy ln_oportunidades on oportunidades for select using (alcanca(meu_nivel('oportunidades', 'ler'), dono_id, equipe_id));
+create policy ln_oportunidades_criar on oportunidades for insert with check (meu_nivel('oportunidades', 'criar') > 0);
+create policy ln_oportunidades_editar on oportunidades for update using (alcanca(meu_nivel('oportunidades', 'editar'), dono_id, equipe_id) or alcanca(meu_nivel('oportunidades', 'atribuir'), dono_id, equipe_id));
+create policy ln_oportunidades_apagar on oportunidades for delete using (alcanca(meu_nivel('oportunidades', 'apagar'), dono_id, equipe_id));
 
--- Escrita: membros de cliente (sempre presos à própria conta)
-create policy membros_do_cliente on membros for all
-  using (conta_id = minha_conta() and tenho_papel('admin_cliente'))
-  with check (conta_id = minha_conta() and tenho_papel('admin_cliente')
-              and papel in ('admin_cliente','gestor','operador','leitura'));
-create policy abrir_chamado on chamados for insert
-  with check (conta_id = minha_conta() and tenho_papel('admin_cliente','gestor'));
-create policy editar_contatos on contatos for all
-  using (conta_id = minha_conta() and tenho_papel('admin_cliente','gestor','operador'))
-  with check (conta_id = minha_conta() and tenho_papel('admin_cliente','gestor','operador'));
-create policy registrar_vendas on vendas for insert
-  with check (conta_id = minha_conta() and tenho_papel('admin_cliente','gestor','operador'));
-create policy contratar on contratos for insert
-  with check (conta_id = minha_conta() and tenho_papel('admin_cliente') and tipo = 'anexo' and status = 'enviado');
+create policy ln_contratos on contratos for select using (sou_interno() and alcanca(meu_nivel('contratos', 'ler'), dono_da_conta(conta_id)));
+create policy ln_contratos_criar on contratos for insert with check (sou_interno() and meu_nivel('contratos', 'criar') > 0);
+create policy ln_contratos_editar on contratos for update using (alcanca(meu_nivel('contratos', 'editar'), dono_da_conta(conta_id)));
 
--- Auditoria: qualquer membro logado registra o que ele mesmo fez; ninguém edita ou apaga.
-create policy registrar_auditoria on auditoria for insert
-  with check (auth.uid() is not null and (sou_interno() or conta_id = minha_conta()));
+create policy ln_agentes on agentes for select using (sou_interno() and alcanca(meu_nivel('agentes', 'ler'), dono_da_conta(conta_id)));
+create policy ln_agentes_editar on agentes for update using (alcanca(meu_nivel('agentes', 'editar'), dono_da_conta(conta_id)));
 
--- Consumo e escritas dos agentes NÃO passam por aqui:
--- o agente chama uma função no servidor (Edge Function) com a chave dele;
--- a função confere a chave, descobre a conta e grava com a chave de serviço.
--- Assim o agente nunca toca em outra conta, e a chave de serviço nunca vai para a tela.
+create policy ln_consumo on consumo for select using (sou_interno() and alcanca(meu_nivel('consumo', 'ler'), dono_da_conta(conta_id)));
+
+create policy ln_chamados on chamados for select using (sou_interno() and alcanca(meu_nivel('chamados', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
+create policy ln_chamados_editar on chamados for update using (alcanca(meu_nivel('chamados', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id) or alcanca(meu_nivel('chamados', 'atribuir'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
+
+create policy ln_faturas on faturas for select using (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id)));
+create policy ln_faturas_criar on faturas for insert with check (meu_nivel('faturas', 'criar') > 0);
+create policy ln_faturas_editar on faturas for update using (alcanca(meu_nivel('faturas', 'editar'), dono_da_conta(conta_id)));
+
+-- Dados dos clientes dos clientes: só com acesso explícito (LGPD)
+create policy ln_contatos on contatos for select using (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3);
+create policy ln_vendas on vendas for select using (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3);
+
+create policy ln_planos on planos for select using (auth.uid() is not null);
+create policy ln_planos_editar on planos for update using (meu_nivel('planos', 'editar') = 3);
+
+-- Painel de Acessos
+create policy ln_equipes on equipes for select using (meu_nivel('equipes', 'ler') > 0 or id in (select minhas_equipes()));
+create policy ln_equipes_criar on equipes for insert with check (meu_nivel('equipes', 'criar') = 3);
+create policy ln_equipes_editar on equipes for update using (meu_nivel('equipes', 'editar') = 3);
+create policy ln_membros on membros for select using (id = eu_id() or (tipo = 'interno' and meu_nivel('usuarios', 'ler') > 0) or conta_id = minha_conta() or (sou_interno() and meu_nivel('contas', 'ler') > 0));
+create policy ln_membros_editar on membros for update using (tipo = 'interno' and meu_nivel('usuarios', 'editar') = 3 and id <> eu_id());
+create policy ln_membro_equipes on membro_equipes for select using (sou_interno());
+create policy ln_membro_equipes_editar on membro_equipes for all using (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id()) with check (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id());
+create policy ln_auditoria on auditoria for select using (meu_nivel('auditoria', 'ler') > 0);
+
+-- ---------- Portal do cliente (sempre preso à própria conta) ----------
+create policy cli_conta on contas for select using (id = minha_conta());
+create policy cli_contratos on contratos for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
+create policy cli_contratar on contratos for insert with check (conta_id = minha_conta() and meu_papel() = 'admin_cliente' and tipo = 'anexo' and status = 'enviado');
+create policy cli_agentes on agentes for select using (conta_id = minha_conta());
+create policy cli_consumo on consumo for select using (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
+create policy cli_chamados on chamados for select using (conta_id = minha_conta());
+create policy cli_abrir_chamado on chamados for insert with check (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
+create policy cli_faturas on faturas for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
+create policy cli_contatos on contatos for select using (conta_id = minha_conta());
+create policy cli_contatos_editar on contatos for all
+  using (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor', 'operador'))
+  with check (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor', 'operador'));
+create policy cli_vendas on vendas for select using (conta_id = minha_conta());
+create policy cli_vendas_criar on vendas for insert with check (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor', 'operador'));
+create policy cli_membros_editar on membros for update
+  using (tipo = 'cliente' and conta_id = minha_conta() and meu_papel() = 'admin_cliente' and id <> eu_id())
+  with check (tipo = 'cliente' and conta_id = minha_conta());
+create policy cli_auditoria on auditoria for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
+
+-- Auditoria: todo mundo registra o que fez; ninguém edita nem apaga (não há policy de update/delete).
+create policy registrar_auditoria on auditoria for insert with check (auth.uid() is not null and (sou_interno() or conta_id = minha_conta()));
+
+-- ---------------- Campos sensíveis ----------------
+-- A tela lê por estas views, que escondem ou mascaram conforme meu_campo().
+create or replace view v_contas with (security_invoker = true) as
+  select id, nome, tipo, status, dono_id, codigo_convite, criada_em,
+         case when meu_campo('contas.desconto') >= 2 or not sou_interno() then desconto end as desconto
+    from contas;
+
+create or replace view v_oportunidades with (security_invoker = true) as
+  select id, titulo, conta_id, empresa, contato, email, etapa, plano_id, origem, dono_id, equipe_id, criada_em,
+         case when meu_campo('oportunidades.valor') >= 2 then valor_mensal end as valor_mensal
+    from oportunidades;
+
+create or replace view v_consumo with (security_invoker = true) as
+  select id, conta_id, agente_id, quando, modelo, respostas, tokens_entrada, tokens_cache, tokens_saida, mensagens_whatsapp,
+         case when meu_campo('consumo.custo') >= 2 then custo_ia end as custo_ia,
+         case when meu_campo('consumo.custo') >= 2 then custo_whatsapp end as custo_whatsapp
+    from consumo;
+
+create or replace view v_contatos with (security_invoker = true) as
+  select id, conta_id, nome, origem, etapa, criado_por_agente, atualizado_em,
+         case when not sou_interno() or meu_campo('dadosclientes.telefone') >= 2 then telefone
+              when meu_campo('dadosclientes.telefone') = 1 then '••••' || right(telefone, 4) end as telefone
+    from contatos;
+
+-- Cadastro: "Trabalho na LN" entra como pendente e sem equipe; só um administrador libera.
+-- Consumo e escritas dos agentes passam por uma função no servidor (Edge Function)
+-- que confere a chave do agente e grava com a chave de serviço, sempre na conta dele.

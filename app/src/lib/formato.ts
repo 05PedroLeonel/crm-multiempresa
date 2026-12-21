@@ -15,7 +15,7 @@ export const dataHora = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export const NOME_TIPO: Record<TipoConta, string> = {
-  principal: 'Empresa principal',
+  principal: 'LN (empresa principal)',
   parceiro: 'Parceiro',
   cliente: 'Cliente',
   direto: 'Usuário final direto',
@@ -67,4 +67,24 @@ export function somaConsumo(linhas: Banco['consumo']) {
     }),
     { respostas: 0, entrada: 0, cache: 0, saida: 0, ia: 0, whats: 0 },
   )
+}
+
+export const ETAPAS_OPORTUNIDADE: { id: import('../types').EtapaOportunidade; nome: string; chance: number }[] = [
+  { id: 'lead', nome: 'Lead', chance: 0.1 },
+  { id: 'qualificacao', nome: 'Qualificação', chance: 0.25 },
+  { id: 'proposta', nome: 'Proposta', chance: 0.5 },
+  { id: 'negociacao', nome: 'Negociação', chance: 0.75 },
+  { id: 'ganha', nome: 'Ganha', chance: 1 },
+  { id: 'perdida', nome: 'Perdida', chance: 0 },
+]
+
+export const NOME_PRIORIDADE = { baixa: 'Baixa', media: 'Média', alta: 'Alta' } as const
+
+export const mesAno = (comp: string) => {
+  const [a, m] = comp.split('-').map(Number)
+  return new Date(a, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+}
+
+export const COR_EQUIPE_HEX: Record<string, string> = {
+  roxo: '#534AB7', azul: '#185FA5', teal: '#0F6E56', verde: '#3B6D11', ambar: '#BA7517', coral: '#D85A30', rosa: '#D4537E', cinza: '#5E5E5E',
 }

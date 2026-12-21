@@ -1,26 +1,65 @@
+import type { Acessos } from './lib/acessos'
+
 export type TipoConta = 'principal' | 'parceiro' | 'cliente' | 'direto'
-export type PapelInterno = 'dono' | 'comercial' | 'tecnico' | 'financeiro' | 'suporte'
 export type PapelCliente = 'admin_cliente' | 'gestor' | 'operador' | 'leitura'
-export type Papel = PapelInterno | PapelCliente
+export type CorEquipe = 'roxo' | 'azul' | 'teal' | 'verde' | 'ambar' | 'coral' | 'rosa' | 'cinza'
 
 export interface Conta {
   id: string
   nome: string
   tipo: TipoConta
   status: 'ativa' | 'negociacao' | 'pausada'
-  desconto: number // 0 a 1 (1 = 100%)
+  desconto: number
   criadaEm: string
-  responsavel: string
+  donoId?: string // responsável da LN pela conta
+  codigoConvite: string
+  documento?: string
   observacao?: string
+}
+
+export interface Equipe {
+  id: string
+  nome: string
+  descricao: string
+  cor: CorEquipe
+  acessos: Acessos
+  criadaEm: string
 }
 
 export interface Membro {
   id: string
   contaId: string
+  tipo: 'interno' | 'cliente'
   nome: string
   email: string
-  papel: Papel
-  ativo: boolean
+  telefone?: string
+  cargo?: string
+  status: 'ativo' | 'pendente' | 'bloqueado'
+  admin?: boolean
+  equipes: string[] // só internos
+  acessos: Acessos // acessos individuais (além das equipes)
+  papel?: PapelCliente // só membros de cliente
+  areaPedida?: string // o que a pessoa disse no cadastro
+  criadoEm: string
+  ultimoAcesso?: string
+}
+
+export type EtapaOportunidade = 'lead' | 'qualificacao' | 'proposta' | 'negociacao' | 'ganha' | 'perdida'
+
+export interface Oportunidade {
+  id: string
+  titulo: string
+  contaId?: string
+  empresa: string
+  contato: string
+  email: string
+  etapa: EtapaOportunidade
+  valorMensal: number
+  planoId?: string
+  origem: 'cadastro' | 'indicacao' | 'site' | 'manual'
+  donoId?: string
+  equipeId?: string // fila da equipe enquanto não tem dono
+  criadaEm: string
 }
 
 export interface Contrato {
@@ -61,13 +100,7 @@ export interface Consumo {
   custoWhats: number
 }
 
-export type StatusChamado =
-  | 'triagem'
-  | 'proposta'
-  | 'aprovado'
-  | 'desenvolvimento'
-  | 'entregue'
-  | 'recusado'
+export type StatusChamado = 'triagem' | 'proposta' | 'aprovado' | 'desenvolvimento' | 'entregue' | 'recusado'
 
 export interface Chamado {
   id: string
@@ -76,9 +109,23 @@ export interface Chamado {
   descricao: string
   tipo: 'sob_medida' | 'suporte'
   status: StatusChamado
+  prioridade: 'baixa' | 'media' | 'alta'
+  equipeId?: string // fila
+  responsavelId?: string
   criadoEm: string
+  prazo: string
   valorProjeto?: number
   valorMensal?: number
+}
+
+export interface Fatura {
+  id: string
+  contaId: string
+  competencia: string // AAAA-MM
+  valor: number
+  status: 'aberta' | 'paga' | 'vencida'
+  vencimento: string
+  itens: string[]
 }
 
 export type EtapaContato = 'novo' | 'conversando' | 'proposta' | 'cliente' | 'perdido'
@@ -111,6 +158,7 @@ export interface Auditoria {
   contaId: string
   acao: string
   detalhe: string
+  categoria?: 'acesso' | 'dados'
 }
 
 export interface Plano {
@@ -136,11 +184,14 @@ export interface Plano {
 export interface Banco {
   versao: number
   contas: Conta[]
+  equipes: Equipe[]
   membros: Membro[]
+  oportunidades: Oportunidade[]
   contratos: Contrato[]
   agentes: Agente[]
   consumo: Consumo[]
   chamados: Chamado[]
+  faturas: Fatura[]
   contatos: Contato[]
   vendas: Venda[]
   auditoria: Auditoria[]
