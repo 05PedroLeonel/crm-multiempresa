@@ -1,0 +1,94 @@
+import { useState } from 'react'
+import { useAcesso, useDados, efetivoDe } from '../lib/store'
+import { contarAcessos } from '../lib/acessos'
+import { Aviso, Cabecalho, Indicador, Painel } from '../components/ui'
+import { dataHora } from '../lib/formato'
+import { EMPRESA_PRINCIPAL } from '../data/seed'
+import type { Configuracoes } from '../types'
+
+type Politicas = Configuracoes['politicas']
+
+const DIA = 86400000
+
+export function RegrasSeguranca() {
+  const { banco, alterar } = useDados()
+  const acesso = useAcesso()
+  const pode = acesso.pode('configuracoes', 'editar')
+  const [p, setP] = useState<Politicas>(banco.config.politicas)
+  const mudou = JSON.stringify(p) !== JSON.stringify(banco.config.politicas)
+  const internos = banco.membros.filter((m) => m.tipo === 'interno')
+  const ativos = internos.filter((m) => m.status === 'ativo')
+  const admins = ativos.filter((m) => m.admin)
+  const inativos = ativos.filter((m) => m.ultimoAcesso && Date.now() - new Date(m.ultimoAcesso).getTime() > p.bloquearAposInatividadeDias * DIA)
+  const foraDominio = ativos.filter((m) => p.dominioInterno && !m.email.toLowerCase().endsWith('@' + p.dominioInterno.toLowerCase()))
+  const individuais = ativos.filter((m) => !m.admin && contarAcessos(m.acessos).apps + contarAcessos(m.acessos).tabelas > 0)
+  const amplos = ativos.filter((m) => !m.admin && contarAcessos(efetivoDe(banco, m)).apps >= 5)
+  const salvar = () => alterar((b) => ({ ...b, config: { ...b.config, politicas: p } }), 'Regras de segurança alteradas', resumoMudancas(banco.config.politicas, p), EMPRESA_PRINCIPAL, 'acesso')
+  const set = <K extends keyof Politicas>(k: K, v: Politicas[K]) => setP({ ...p, [k]: v })
+
+  const riscos = [
+    admins.length > 2 && { t: `${admins.length} administradores`, d: 'Quanto menos gente com acesso total, melhor. O ideal é 1 ou 2.' },
+    inativos.length > 0 && { t: `${inativos.length} pessoa${inativos.length > 1 ? 's' : ''} sem entrar há mais de ${p.bloquearAposInatividadeDias} dias`, d: inativos.map((m) => m.nome).join(', ') },
+    foraDominio.length > 0 && { t: `${foraDominio.length} usuário${foraDominio.length > 1 ? 's' : ''} interno${foraDominio.length > 1 ? 's' : ''} fora do domínio @${p.dominioInterno}`, d: foraDominio.map((m) => `${m.nome} (${m.email})`).join(', ') },
+    individuais.length > 0 && { t: `${individuais.length} pessoa${individuais.length > 1 ? 's' : ''} com acesso individual`, d: `${individuais.map((m) => m.nome).join(', ')}. Acesso individual é exceção: revise se ainda faz sentido ou se deveria ser uma equipe.` },
+    amplos.length > 0 && { t: `${amplos.length} pessoa${amplos.length > 1 ? 's' : ''} com 5 aplicativos ou mais sem ser administrador`, d: amplos.map((m) => m.nome).join(', ') },
+    !p.doisFatores && { t: 'Verificação em duas etapas desligada', d: 'Sem ela, uma senha vazada abre o CRM inteiro.' },
+  ].filter(Boolean) as { t: string; d: string }[]
+
+  const ultimaRevisao = banco.auditoria.find((a) => a.acao === 'Revisão de acessos concluída')
+
+  return (
+    <>
+      <Cabecalho titulo="Regras de segurança" sub="Valem para toda a equipe da LN. Clientes seguem as regras do portal." acoes={pode && <button onClick={salvar} disabled={!mudou}>Salvar regras</button>} />
+      <div className="grade-indicadores">
+        <Indicador rotulo="Usuários internos ativos" valor={String(ativos.length)} detalhe={`${internos.length - ativos.length} pendentes ou bloqueados`} />
+        <Indicador rotulo="Administradores" valor={String(admins.length)} tom={admins.length > 2 ? 'ruim' : 'bom'} />
+        <Indicador rotulo="Pontos de atenção" valor={String(riscos.length)} tom={riscos.length ? 'ruim' : 'bom'} />
+        <Indicador rotulo="Última revisão de acessos" valor={ultimaRevisao ? dataHora(ultimaRevisao.quando).split(' ')[0] : 'Nunca'} detalhe={`a cada ${p.revisaoAcessosMeses} meses`} />
+      </div>
+      <div className="duas-colunas alinhar-topo">
+        <Painel titulo="Entrada e cadastro">
+          <div className="lista-regras">
+            <Regra titulo="Aprovar cadastro de quem trabalha na LN" texto="Quem escolhe “Trabalho na LN” fica pendente até alguém liberar.">
+              <input type="checkbox" className="chave" checked={p.aprovacaoInterna} disabled={!pode} onChange={(e) => set('aprovacaoInterna', e.target.checked)} aria-label="Aprovar cadastro interno" />
+            </Regra>
+            <Regra titulo="Domínio do e-mail da empresa" texto="Na versão real, só e-mails deste domínio podem se cadastrar como equipe interna.">
+              <span className="com-prefixo"><span>@</span><input value={p.dominioInterno} disabled={!pode} onChange={(e) => set('dominioInterno', e.target.value.replace(/^@/, '').trim())} aria-label="Domínio interno" /></span>
+            </Regra>
+            <Regra titulo="Verificação em duas etapas" texto="Código do aplicativo autenticador além da senha. Obrigatória para quem tem acesso ao Financeiro ou ao Painel de Acessos.">
+              <input type="checkbox" className="chave" checked={p.doisFatores} disabled={!pode} onChange={(e) => set('doisFatores', e.target.checked)} aria-label="Duas etapas" />
+            </Regra>
+          </div>
+        </Painel>
+        <Painel titulo="Sessão e inatividade">
+          <div className="lista-regras">
+            <Regra titulo="Pedir login de novo a cada" texto="Depois disso, a pessoa entra outra vez, mesmo sem ter saído.">
+              <select value={p.sessaoDias} disabled={!pode} onChange={(e) => set('sessaoDias', Number(e.target.value))} aria-label="Duração da sessão">{[1, 7, 14, 30].map((d) => <option key={d} value={d}>{d} dia{d > 1 ? 's' : ''}</option>)}</select>
+            </Regra>
+            <Regra titulo="Bloquear quem não entra há" texto="Conta parada é porta aberta. A pessoa pede liberação de novo.">
+              <select value={p.bloquearAposInatividadeDias} disabled={!pode} onChange={(e) => set('bloquearAposInatividadeDias', Number(e.target.value))} aria-label="Inatividade">{[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} dias</option>)}</select>
+            </Regra>
+            <Regra titulo="Revisar acessos a cada" texto="Um administrador confere equipe por equipe se cada pessoa ainda precisa do que tem.">
+              <select value={p.revisaoAcessosMeses} disabled={!pode} onChange={(e) => set('revisaoAcessosMeses', Number(e.target.value))} aria-label="Revisão">{[1, 3, 6, 12].map((d) => <option key={d} value={d}>{d} {d > 1 ? 'meses' : 'mês'}</option>)}</select>
+            </Regra>
+          </div>
+        </Painel>
+      </div>
+      <Painel titulo="Pontos de atenção" acoes={pode && <button className="secundario" onClick={() => alterar((b) => b, 'Revisão de acessos concluída', `${ativos.length} usuários conferidos`, EMPRESA_PRINCIPAL, 'acesso')}>Marcar revisão como feita</button>}>
+        {riscos.length === 0 ? <Aviso tom="ok">Tudo dentro das regras.</Aviso> : (
+          <ul className="lista-riscos">{riscos.map((r) => <li key={r.t}><span className="marca-tom ambar" /><span className="linha-principal"><strong>{r.t}</strong><span className="mini">{r.d}</span></span></li>)}</ul>
+        )}
+      </Painel>
+      <Aviso>O que já vem pronto na versão real: senhas guardadas pelo Supabase (nunca pela LN), regras do banco que impedem um cliente de ver dados de outro mesmo se o site tiver erro, chaves secretas só no servidor e registro de tudo na auditoria.</Aviso>
+    </>
+  )
+}
+
+function Regra({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
+  return <div className="regra"><div className="linha-principal"><strong>{titulo}</strong><span className="mini">{texto}</span></div><div className="regra-controle">{children}</div></div>
+}
+
+function resumoMudancas(a: Politicas, b: Politicas) {
+  const nomes: Record<keyof Politicas, string> = { aprovacaoInterna: 'aprovação de cadastro', dominioInterno: 'domínio', doisFatores: 'duas etapas', sessaoDias: 'sessão', bloquearAposInatividadeDias: 'inatividade', revisaoAcessosMeses: 'revisão' }
+  return (Object.keys(nomes) as (keyof Politicas)[]).filter((k) => a[k] !== b[k]).map((k) => `${nomes[k]}: ${String(a[k])} → ${String(b[k])}`).join('; ') || 'sem mudanças'
+}

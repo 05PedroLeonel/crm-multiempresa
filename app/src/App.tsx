@@ -7,16 +7,23 @@ import { COR_EQUIPE_HEX } from './lib/formato'
 import { Avatar, Tag } from './components/ui'
 import { Entrada } from './pages/Entrada'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
-import { ResumoVendas, Oportunidades, Contas } from './pages/Vendas'
+import { RegrasSeguranca } from './pages/Seguranca'
+import { Oportunidades } from './pages/Vendas'
+import { ResumoVendas, Atividades, Propostas, Metas } from './pages/VendasExtras'
 import { CatalogoInterno, ConsumoInterno } from './pages/Comum'
-import { FilaChamados, DadosClientes, Contratos, Modelos, Resultado, Faturas, AgentesInterno } from './pages/Operacao'
+import { ListaContas, UsuariosClientes } from './pages/Clientes'
+import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes, CentralAjuda } from './pages/Atendimento'
+import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './pages/Juridico'
+import { Resultado, ReceitaRecorrente, Faturas, Inadimplencia, CustosFixos } from './pages/Financeiro'
+import { SaudeAgentes, AgentesIA, Implantacoes, Incidentes } from './pages/IA'
+import { Inicio, BuscaGlobal, Sino } from './pages/Inicio'
 import { InicioPortal, CrmPortal, AgentesPortal, ConsumoPortal, ContratarPortal, ChamadosPortal, MembrosPortal, ContratosPortal } from './pages/Portal'
 
 function useRota() {
   const ler = () => window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   const [partes, setPartes] = useState(ler())
   useEffect(() => {
-    const ouvir = () => setPartes(ler())
+    const ouvir = () => { setPartes(ler()); document.querySelector('.conteudo')?.scrollTo(0, 0) }
     window.addEventListener('hashchange', ouvir)
     return () => window.removeEventListener('hashchange', ouvir)
   }, [])
@@ -26,60 +33,51 @@ function useRota() {
 const ir = (caminho: string) => { window.location.hash = `/${caminho}` }
 
 // ---------------- Tela interna (LN) ----------------
-const PAGINAS: Record<string, () => ReactElement> = {
+type Pagina = (id?: string) => ReactElement
+const PAGINAS: Record<string, Pagina> = {
   'vendas/resumo': () => <ResumoVendas />,
+  'vendas/atividades': () => <Atividades />,
   'vendas/oportunidades': () => <Oportunidades />,
-  'vendas/contas': () => <Contas />,
+  'vendas/propostas': () => <Propostas />,
+  'vendas/contas': (id) => <ListaContas key={id ?? 'lista'} base="vendas/contas" abrirId={id} modo="vendas" />,
+  'vendas/metas': () => <Metas />,
   'vendas/catalogo': () => <CatalogoInterno />,
-  'atendimento/fila': () => <FilaChamados />,
-  'atendimento/clientes': () => <Contas somenteLeitura />,
+  'atendimento/painel': () => <PainelAtendimento />,
+  'atendimento/fila': (id) => <FilaChamados key={id ?? 'fila'} abrirId={id} />,
+  'atendimento/clientes': (id) => <ListaContas key={id ?? 'lista'} base="atendimento/clientes" abrirId={id} modo="atendimento" />,
+  'atendimento/usuarios': () => <UsuariosClientes />,
+  'atendimento/conhecimento': () => <BaseConhecimento />,
+  'atendimento/sla': () => <PrazosSla />,
   'atendimento/dados': () => <DadosClientes />,
-  'contratos/contratos': () => <Contratos />,
+  'contratos/painel': () => <PainelJuridico />,
+  'contratos/contratos': () => <ContratosJuridico />,
+  'contratos/renovacoes': () => <Renovacoes />,
+  'contratos/lgpd': () => <Lgpd />,
   'contratos/modelos': () => <Modelos />,
   'financeiro/resultado': () => <Resultado />,
+  'financeiro/recorrente': () => <ReceitaRecorrente />,
   'financeiro/faturas': () => <Faturas />,
+  'financeiro/inadimplencia': () => <Inadimplencia />,
+  'financeiro/custos': () => <CustosFixos />,
   'financeiro/consumo': () => <ConsumoInterno />,
-  'ia/agentes': () => <AgentesInterno />,
+  'ia/saude': () => <SaudeAgentes />,
+  'ia/agentes': (id) => <AgentesIA key={id ?? 'lista'} abrirId={id} />,
+  'ia/implantacoes': () => <Implantacoes />,
+  'ia/incidentes': () => <Incidentes />,
   'ia/consumo': () => <ConsumoInterno />,
   'ia/catalogo': () => <CatalogoInterno />,
   'acessos/usuarios': () => <Usuarios />,
   'acessos/equipes': () => <Equipes />,
   'acessos/solicitacoes': () => <Solicitacoes />,
+  'acessos/seguranca': () => <RegrasSeguranca />,
   'acessos/auditoria': () => <AuditoriaAcessos />,
 }
 
-function Inicio() {
-  const { banco } = useDados()
-  const acesso = useAcesso()
-  const apps = acesso.appsDisponiveis()
-  const u = acesso.usuario!
-  const pedidos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'pendente').length
-  const meusChamados = banco.chamados.filter((c) => c.responsavelId === u.id && !['entregue', 'recusado'].includes(c.status)).length
+function IconeApps() {
   return (
-    <div className="inicio">
-      <h1>Olá, {u.nome.split(' ')[0]}</h1>
-      <p className="sub">
-        {u.admin ? 'Administrador · acesso total' : u.equipes.map((id) => banco.equipes.find((e) => e.id === id)).filter(Boolean).map((e) => e!.nome).join(' · ') || 'Sem equipe'}
-      </p>
-      {(pedidos > 0 && acesso.pode('usuarios', 'editar')) || meusChamados > 0 ? (
-        <div className="pendencias">
-          {pedidos > 0 && acesso.pode('usuarios', 'editar') && <button className="pendencia" onClick={() => ir('acessos/solicitacoes')}><strong>{pedidos}</strong> pedido{pedidos > 1 ? 's' : ''} de acesso esperando liberação</button>}
-          {meusChamados > 0 && acesso.temApp('atendimento') && <button className="pendencia" onClick={() => ir('atendimento/fila')}><strong>{meusChamados}</strong> chamado{meusChamados > 1 ? 's' : ''} com você</button>}
-        </div>
-      ) : null}
-      <h2>Seus aplicativos</h2>
-      {apps.length === 0 ? <p className="vazio">Você ainda não tem acesso a nenhum aplicativo. Fale com um administrador.</p> : (
-        <div className="grade-apps">
-          {apps.map((a) => (
-            <button key={a.id} className="cartao-app" onClick={() => ir(`${a.id}/${acesso.areasDe(a.id)[0].id}`)}>
-              <span className="app-sigla grande" style={{ background: a.cor }}>{a.sigla}</span>
-              <strong>{a.nome}</strong>
-              <span>{a.descricao}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      {[0, 6, 12].flatMap((y) => [0, 6, 12].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" fill="currentColor" />))}
+    </svg>
   )
 }
 
@@ -95,6 +93,7 @@ function Interno({ partes }: { partes: string[] }) {
   const pedidos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'pendente').length
   useEffect(() => setMenuApps(false), [appId])
 
+  const ajuda = partes[0] === 'ajuda'
   const pagina = app && area ? PAGINAS[`${app.id}/${area.id}`] : null
   return (
     <div className="sistema">
@@ -102,11 +101,15 @@ function Interno({ partes }: { partes: string[] }) {
         <button className="marca-topo" onClick={() => ir('')}>{NOME_EMPRESA}</button>
         <div className="seletor-app">
           <button className="botao-apps" onClick={() => setMenuApps(!menuApps)} aria-expanded={menuApps} aria-label="Trocar de aplicativo">
-            <span className="grade-icone" aria-hidden="true">⋮⋮⋮</span>
-            {app ? app.nome : 'Aplicativos'}
+            <IconeApps />
+            {app ? app.nome : ajuda ? 'Central de ajuda' : 'Aplicativos'}
           </button>
           {menuApps && (
             <div className="menu-apps" role="menu">
+              <button role="menuitem" className={!app && !ajuda ? 'ativo' : ''} onClick={() => { ir(''); setMenuApps(false) }}>
+                <span className="app-sigla" style={{ background: '#444441' }}>⌂</span>
+                <span>Início</span>
+              </button>
               {apps.map((a) => (
                 <button key={a.id} role="menuitem" className={a.id === app?.id ? 'ativo' : ''} onClick={() => ir(`${a.id}/${acesso.areasDe(a.id)[0].id}`)}>
                   <span className="app-sigla" style={{ background: a.cor }}>{a.sigla}</span>
@@ -117,7 +120,10 @@ function Interno({ partes }: { partes: string[] }) {
             </div>
           )}
         </div>
+        <BuscaGlobal />
         <div className="topo-direita">
+          <a className="botao-icone" href="#/ajuda" title="Central de ajuda interna" aria-label="Central de ajuda">?</a>
+          <Sino />
           {usuario?.admin && <Tag cor="coral">Administrador</Tag>}
           {!usuario?.admin && usuario?.equipes.map((id) => {
             const e = banco.equipes.find((x) => x.id === id)
@@ -127,6 +133,7 @@ function Interno({ partes }: { partes: string[] }) {
           <button className="secundario pequeno" onClick={sair}>Sair</button>
         </div>
       </header>
+      {menuApps && <div className="fundo-invisivel" onClick={() => setMenuApps(false)} />}
       <div className={`corpo ${app ? '' : 'sem-lateral'}`}>
         {app && (
           <nav className="lateral" aria-label={app.nome}>
@@ -137,11 +144,12 @@ function Interno({ partes }: { partes: string[] }) {
                 {a.id === 'solicitacoes' && pedidos > 0 && <span className="bolinha">{pedidos}</span>}
               </a>
             ))}
+            <a className="lateral-rodape" href="#/">← Início</a>
           </nav>
         )}
         <main className="conteudo">
           <div className="faixa-maquete">Maquete · dados de exemplo salvos só neste navegador</div>
-          {pagina ? pagina() : <>{appId && !app && <div className="aviso alerta">Você não tem acesso a esse aplicativo. Estes são os seus:</div>}<Inicio /></>}
+          {ajuda ? <CentralAjuda /> : pagina ? pagina(partes[2]) : <Inicio aviso={appId && !app ? 'Você não tem acesso a esse aplicativo. Estes são os seus:' : undefined} />}
         </main>
       </div>
     </div>
@@ -161,7 +169,7 @@ const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal }[] = [
 ]
 
 function Portal({ partes }: { partes: string[] }) {
-  const { usuario, visivel, sair } = useDados()
+  const { usuario, visivel, sair, espiando, pararDeVer, usuarioReal } = useDados()
   const areas = AREAS_PORTAL.filter((a) => !a.acao || podePortal(usuario?.papel, a.acao))
   const area = areas.find((a) => a.id === partes[0]) ?? areas[0]
   const conta = visivel.contas[0]
@@ -178,13 +186,19 @@ function Portal({ partes }: { partes: string[] }) {
     membros: <MembrosPortal />,
   }
   return (
-    <div className="sistema portal">
+    <div className={`sistema portal ${espiando ? 'espiando' : ''}`}>
+      {espiando && (
+        <div className="faixa-espiando" role="status">
+          <span><strong>{usuarioReal?.nome}</strong>, você está vendo o portal do jeito que <strong>{conta?.nome}</strong> enxerga. Só leitura, e esta visita fica na auditoria.</span>
+          <button className="pequeno" onClick={pararDeVer}>Voltar para o CRM</button>
+        </div>
+      )}
       <header className="topo">
         <span className="marca-topo">{conta?.nome}</span>
         <span className="mini claro">Portal do cliente · {NOME_EMPRESA}</span>
         <div className="topo-direita">
           <span className="nome-topo"><Avatar nome={usuario?.nome ?? ''} /> {usuario?.nome} · {usuario?.papel ? NOME_PAPEL[usuario.papel] : ''}</span>
-          <button className="secundario pequeno" onClick={sair}>Sair</button>
+          {!espiando && <button className="secundario pequeno" onClick={sair}>Sair</button>}
         </div>
       </header>
       <div className="corpo">
@@ -219,4 +233,3 @@ export default function App() {
     </ProvedorDados>
   )
 }
-

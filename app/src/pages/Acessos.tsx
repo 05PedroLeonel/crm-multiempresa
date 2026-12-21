@@ -498,7 +498,7 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
       </div>
 
       {aba === 'resumo' && (
-        <div className="duas-colunas topo">
+        <div className="duas-colunas alinhar-topo">
           <Painel titulo="Equipes">
             <ul className="lista-check">
               {banco.equipes.map((e) => {

@@ -72,6 +72,9 @@ export interface Contrato {
   inicio: string
   valorMensal: number
   desconto: number
+  fim?: string
+  renovacaoAutomatica?: boolean
+  assinaturas?: { nome: string; papel: string; quando: string }[]
 }
 
 export type Canal = 'whatsapp' | 'crm' | 'site' | 'crm+whatsapp'
@@ -85,6 +88,10 @@ export interface Agente {
   canal: Canal
   status: 'ativo' | 'ativando' | 'pausado'
   chave: string
+  modelo?: string
+  promptVersao?: number
+  tom?: string
+  horario?: string
 }
 
 export interface Consumo {
@@ -107,13 +114,21 @@ export interface Chamado {
   contaId: string
   titulo: string
   descricao: string
-  tipo: 'sob_medida' | 'suporte'
+  tipo: 'sob_medida' | 'suporte' | 'interno'
+  origem: 'externo' | 'interno'
+  canal: 'portal' | 'whatsapp' | 'email' | 'telefone' | 'interno'
+  categoria: string
+  nivel: 1 | 2
+  solicitanteId?: string // quem pediu (membro do cliente ou colaborador da LN)
   status: StatusChamado
   prioridade: 'baixa' | 'media' | 'alta'
   equipeId?: string // fila
   responsavelId?: string
   criadoEm: string
   prazo: string
+  primeiraRespostaEm?: string
+  resolvidoEm?: string
+  avaliacao?: number // 1 a 5, dada pelo solicitante
   valorProjeto?: number
   valorMensal?: number
 }
@@ -181,6 +196,111 @@ export interface Plano {
   margem_pct: number
 }
 
+export interface Atividade {
+  id: string
+  tipo: 'tarefa' | 'ligacao' | 'reuniao' | 'email'
+  titulo: string
+  contaId?: string
+  oportunidadeId?: string
+  donoId: string
+  quando: string // AAAA-MM-DD
+  concluida: boolean
+  notas?: string
+}
+
+export interface Proposta {
+  id: string
+  numero: string
+  oportunidadeId: string
+  empresa: string
+  itens: { planoId: string; qtd: number }[]
+  desconto: number
+  validade: string
+  status: 'rascunho' | 'enviada' | 'aceita' | 'recusada'
+  donoId?: string
+  criadaEm: string
+}
+
+export interface Meta {
+  id: string
+  donoId: string
+  mes: string // AAAA-MM
+  valor: number
+}
+
+export interface Artigo {
+  id: string
+  titulo: string
+  categoria: string
+  conteudo: string
+  publico: boolean
+  autorId: string
+  atualizadoEm: string
+  usos: number
+}
+
+export interface Mensagem {
+  id: string
+  chamadoId: string
+  autor: string
+  tipo: 'cliente' | 'resposta' | 'nota'
+  texto: string
+  quando: string
+}
+
+export interface SolicitacaoLgpd {
+  id: string
+  contaId: string
+  titular: string
+  email: string
+  tipo: 'acesso' | 'correcao' | 'exclusao' | 'portabilidade'
+  status: 'aberta' | 'em_analise' | 'concluida' | 'negada'
+  abertaEm: string
+  prazo: string
+  responsavelId?: string
+}
+
+export interface Custo {
+  id: string
+  descricao: string
+  categoria: 'infra' | 'ferramenta' | 'pessoal' | 'outros'
+  valorMensal: number
+  desde: string
+}
+
+export interface Implantacao {
+  id: string
+  contaId: string
+  agenteId?: string
+  titulo: string
+  etapa: 'configurar' | 'testar' | 'homologar' | 'publicado'
+  responsavelId?: string
+  checklist: { item: string; feito: boolean }[]
+  criadaEm: string
+}
+
+export interface Incidente {
+  id: string
+  agenteId: string
+  contaId: string
+  quando: string
+  tipo: 'erro' | 'lentidao' | 'fora_do_ar' | 'resposta_ruim'
+  descricao: string
+  resolvido: boolean
+}
+
+export interface Configuracoes {
+  sla: Record<'alta' | 'media' | 'baixa', { resposta: number; solucao: number }> // horas
+  politicas: {
+    aprovacaoInterna: boolean
+    dominioInterno: string
+    doisFatores: boolean
+    sessaoDias: number
+    bloquearAposInatividadeDias: number
+    revisaoAcessosMeses: number
+  }
+}
+
 export interface Banco {
   versao: number
   contas: Conta[]
@@ -195,4 +315,14 @@ export interface Banco {
   contatos: Contato[]
   vendas: Venda[]
   auditoria: Auditoria[]
+  atividades: Atividade[]
+  propostas: Proposta[]
+  metas: Meta[]
+  artigos: Artigo[]
+  mensagens: Mensagem[]
+  lgpd: SolicitacaoLgpd[]
+  custos: Custo[]
+  implantacoes: Implantacao[]
+  incidentes: Incidente[]
+  config: Configuracoes
 }

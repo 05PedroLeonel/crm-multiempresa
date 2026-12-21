@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, ETAPAS_OPORTUNIDADE, NOME_TIPO, data, receitaConta, custoConta } from '../lib/formato'
-import { Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Sensivel, Tag, Vazio, Aviso } from '../components/ui'
+import { reais, ETAPAS_OPORTUNIDADE, NOME_TIPO, data } from '../lib/formato'
+import { Busca, Cabecalho, Gaveta, Sensivel, Tag, Aviso } from '../components/ui'
 import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
-import type { Conta, EtapaOportunidade, Oportunidade, TipoConta } from '../types'
+import type { EtapaOportunidade, Oportunidade, TipoConta } from '../types'
 
 function useInternos() {
   const { banco } = useDados()
@@ -13,44 +13,6 @@ function useInternos() {
 export function TagTipo({ tipo }: { tipo: TipoConta }) {
   const cor = tipo === 'parceiro' ? 'roxo' : tipo === 'cliente' ? 'azul' : tipo === 'direto' ? 'verde' : 'cinza'
   return <Tag cor={cor}>{NOME_TIPO[tipo]}</Tag>
-}
-
-export function ResumoVendas() {
-  const { banco } = useDados()
-  const acesso = useAcesso()
-  const ops = acesso.filtrar('oportunidades', banco.oportunidades)
-  const valor = acesso.campo('oportunidades.valor')
-  const abertas = ops.filter((o) => !['ganha', 'perdida'].includes(o.etapa))
-  const previsto = abertas.reduce((s, o) => s + o.valorMensal * (ETAPAS_OPORTUNIDADE.find((e) => e.id === o.etapa)?.chance ?? 0), 0)
-  const ganhas = ops.filter((o) => o.etapa === 'ganha')
-  const fechadas = ops.filter((o) => ['ganha', 'perdida'].includes(o.etapa)).length
-  const nivel = acesso.nivel('oportunidades', 'ler')
-  return (
-    <>
-      <Cabecalho titulo="Resumo de vendas" sub={nivel === 3 ? 'Todo o funil da LN' : nivel === 2 ? 'Funil das suas equipes' : 'Seu funil'} />
-      <div className="grade-indicadores">
-        <Indicador rotulo="Oportunidades abertas" valor={String(abertas.length)} />
-        <Indicador rotulo="Previsão (ponderada)" valor={<Sensivel acesso={valor} mascara="R$ ••••">{reais(previsto)}/mês</Sensivel>} detalhe="valor × chance da etapa" />
-        <Indicador rotulo="Ganhas" valor={<Sensivel acesso={valor} mascara="R$ ••••">{reais(ganhas.reduce((s, o) => s + o.valorMensal, 0))}/mês</Sensivel>} detalhe={`${ganhas.length} negócios`} />
-        <Indicador rotulo="Taxa de conversão" valor={fechadas ? `${Math.round((ganhas.length / fechadas) * 100)}%` : '—'} />
-      </div>
-      <Painel titulo="Funil por etapa">
-        <div className="funil-barras">
-          {ETAPAS_OPORTUNIDADE.map((e) => {
-            const n = ops.filter((o) => o.etapa === e.id).length
-            const max = Math.max(1, ...ETAPAS_OPORTUNIDADE.map((x) => ops.filter((o) => o.etapa === x.id).length))
-            return (
-              <div key={e.id} className="funil-linha">
-                <span>{e.nome}</span>
-                <div className="funil-trilho"><div className={`funil-cheio ${e.id}`} style={{ width: `${(n / max) * 100}%` }} /></div>
-                <strong>{n}</strong>
-              </div>
-            )
-          })}
-        </div>
-      </Painel>
-    </>
-  )
 }
 
 export function Oportunidades() {
@@ -176,111 +138,3 @@ export function Oportunidades() {
   )
 }
 
-export function Contas({ somenteLeitura }: { somenteLeitura?: boolean }) {
-  const { banco, alterar } = useDados()
-  const acesso = useAcesso()
-  const internos = useInternos()
-  const contas = acesso.filtrar('contas', banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL))
-  const desconto = acesso.campo('contas.desconto')
-  const custoCampo = acesso.campo('consumo.custo')
-  const [aberta, setAberta] = useState<string | null>(null)
-  const [busca, setBusca] = useState('')
-  const [tipo, setTipo] = useState<'' | TipoConta>('')
-  const [nova, setNova] = useState(false)
-  const [nome, setNome] = useState('')
-  const [novoTipo, setNovoTipo] = useState<TipoConta>('cliente')
-  const conta = banco.contas.find((c) => c.id === aberta)
-  const podeCriar = !somenteLeitura && acesso.pode('contas', 'criar')
-
-  function criar() {
-    if (!nome.trim()) return
-    const c: Conta = { id: novoId('conta'), nome: nome.trim(), tipo: novoTipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: acesso.usuario?.id, codigoConvite: gerarCodigoConvite(nome) }
-    alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id)
-    setNome('')
-    setNova(false)
-  }
-
-  const lista = contas.filter((c) => c.nome.toLowerCase().includes(busca.toLowerCase()) && (!tipo || c.tipo === tipo))
-  return (
-    <>
-      <Cabecalho titulo={somenteLeitura ? 'Clientes' : 'Contas'} sub="Cada cliente tem a própria conta, isolada das outras" acoes={podeCriar && <button onClick={() => setNova(true)}>Nova conta</button>} />
-      <div className="barra-filtros">
-        <Busca valor={busca} onChange={setBusca} placeholder="Buscar conta" />
-        <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} aria-label="Tipo de conta">
-          <option value="">Todos os tipos</option>
-          <option value="parceiro">Parceiros</option>
-          <option value="cliente">Clientes</option>
-          <option value="direto">Usuários finais diretos</option>
-        </select>
-      </div>
-      <div className="lista-linhas">
-        {lista.map((c) => {
-          const dono = internos.find((m) => m.id === c.donoId)
-          return (
-            <button key={c.id} className="linha-item" onClick={() => setAberta(c.id)}>
-              <Avatar nome={c.nome} cor="#185FA5" />
-              <span className="linha-principal">
-                <strong>{c.nome}</strong>
-                <span className="linha-tags"><TagTipo tipo={c.tipo} /><Tag cor={c.status === 'ativa' ? 'verde' : c.status === 'negociacao' ? 'ambar' : 'cinza'}>{c.status === 'negociacao' ? 'Em negociação' : c.status === 'ativa' ? 'Ativa' : 'Pausada'}</Tag></span>
-              </span>
-              <span className="mini">{banco.agentes.filter((a) => a.contaId === c.id).length} agentes · {banco.membros.filter((m) => m.contaId === c.id).length} membros</span>
-              <span className="mini">Responsável: {dono?.nome ?? '—'}</span>
-              <span className="seta" aria-hidden="true">›</span>
-            </button>
-          )
-        })}
-        {lista.length === 0 && <Vazio>Nenhuma conta visível para você.</Vazio>}
-      </div>
-
-      <Gaveta aberta={!!conta} titulo={conta?.nome ?? ''} sub={conta ? NOME_TIPO[conta.tipo] : ''} onFechar={() => setAberta(null)} largura={560}>
-        {conta && (
-          <>
-            {conta.observacao && <Aviso>{conta.observacao}</Aviso>}
-            <dl className="ficha-dados">
-              <dt>Desde</dt><dd>{data(conta.criadaEm)}</dd>
-              <dt>Desconto</dt><dd><Sensivel acesso={desconto}>{Math.round(conta.desconto * 100)}%</Sensivel></dd>
-              <dt>Cobrado por mês</dt><dd><Sensivel acesso={acesso.campo('contratos.valor')} mascara="R$ ••••">{reais(receitaConta(banco, conta.id))}</Sensivel></dd>
-              <dt>Custo (30 dias)</dt><dd><Sensivel acesso={custoCampo} mascara="R$ ••••">{reais(custoConta(banco, conta).total)}</Sensivel></dd>
-              <dt>Código de convite</dt><dd><code>{conta.codigoConvite}</code></dd>
-              <dt>Responsável</dt>
-              <dd>
-                {!somenteLeitura && acesso.pode('contas', 'atribuir', conta) ? (
-                  <select value={conta.donoId ?? ''} onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === conta.id ? { ...x, donoId: e.target.value } : x)) }), 'Responsável da conta alterado', `${conta.nome} → ${internos.find((m) => m.id === e.target.value)?.nome}`, conta.id)} aria-label="Responsável da conta">
-                    <option value="" disabled>Escolher…</option>
-                    {internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                  </select>
-                ) : internos.find((m) => m.id === conta.donoId)?.nome ?? '—'}
-              </dd>
-            </dl>
-            {!somenteLeitura && desconto >= 3 && acesso.pode('contas', 'editar', conta) && (
-              <label className="campo">Alterar desconto
-                <select value={conta.desconto} onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === conta.id ? { ...x, desconto: Number(e.target.value) } : x)) }), 'Desconto alterado', `${conta.nome}: ${Math.round(Number(e.target.value) * 100)}%`, conta.id)}>
-                  {[0, 0.05, 0.1, 0.15, 0.2, 0.5, 1].map((d) => <option key={d} value={d}>{Math.round(d * 100)}%</option>)}
-                </select>
-              </label>
-            )}
-            <h3>Membros (fazem login no portal)</h3>
-            <ul className="simples">{banco.membros.filter((m) => m.contaId === conta.id).map((m) => <li key={m.id}>{m.nome} {m.status === 'pendente' && <Tag cor="ambar">Pendente</Tag>}</li>)}</ul>
-            <h3>Agentes</h3>
-            {banco.agentes.filter((a) => a.contaId === conta.id).length ? (
-              <ul className="simples">{banco.agentes.filter((a) => a.contaId === conta.id).map((a) => <li key={a.id}>{a.nome} <Tag>{planoPorId(a.planoId)?.nome}</Tag> <Tag cor={a.status === 'ativo' ? 'verde' : 'ambar'}>{a.status}</Tag></li>)}</ul>
-            ) : <Vazio>Nenhum agente.</Vazio>}
-          </>
-        )}
-      </Gaveta>
-
-      <Gaveta aberta={nova} titulo="Nova conta" onFechar={() => setNova(false)}>
-        <div className="form-coluna">
-          <label className="campo">Nome da empresa ou pessoa<input value={nome} onChange={(e) => setNome(e.target.value)} autoFocus /></label>
-          <label className="campo">Tipo<select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value as TipoConta)}>
-            <option value="parceiro">Parceiro</option>
-            <option value="cliente">Cliente</option>
-            <option value="direto">Usuário final direto</option>
-          </select></label>
-          <p className="mini">A conta já nasce com contrato-mestre em rascunho e um código de convite para o cliente.</p>
-          <button onClick={criar} disabled={!nome.trim()}>Criar conta</button>
-        </div>
-      </Gaveta>
-    </>
-  )
-}

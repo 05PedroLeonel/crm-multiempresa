@@ -133,13 +133,20 @@ create table chamados (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
   titulo text not null, descricao text not null default '',
-  tipo text not null check (tipo in ('sob_medida', 'suporte')),
+  tipo text not null check (tipo in ('sob_medida', 'suporte', 'interno')),
+  origem text not null default 'externo' check (origem in ('externo', 'interno')),   -- cliente ou equipe da LN
+  canal text not null default 'portal' check (canal in ('portal', 'whatsapp', 'email', 'telefone', 'interno')),
+  categoria text not null default 'Dúvida',
+  nivel int not null default 1 check (nivel in (1, 2)),                               -- N1 ou N2
+  solicitante_id uuid references membros(id),
   status status_chamado not null default 'triagem',
   prioridade text not null default 'media' check (prioridade in ('baixa', 'media', 'alta')),
   equipe_id uuid references equipes(id),          -- fila
   responsavel_id uuid references membros(id),
   prazo date,
   valor_projeto numeric(10,2), valor_mensal numeric(10,2),
+  primeira_resposta_em timestamptz, resolvido_em timestamptz,
+  avaliacao int check (avaliacao between 1 and 5),
   criado_em timestamptz not null default now()
 );
 
@@ -376,3 +383,138 @@ create or replace view v_contatos with (security_invoker = true) as
 -- Cadastro: "Trabalho na LN" entra como pendente e sem equipe; só um administrador libera.
 -- Consumo e escritas dos agentes passam por uma função no servidor (Edge Function)
 -- que confere a chave do agente e grava com a chave de serviço, sempre na conta dele.
+
+
+-- =====================================================================
+-- Tabelas da operação (atividades, propostas, metas, base de conhecimento,
+-- conversa dos chamados, LGPD, custos, implantações, incidentes, regras)
+-- =====================================================================
+create table atividades (
+  id uuid primary key default gen_random_uuid(),
+  tipo text not null check (tipo in ('tarefa', 'ligacao', 'reuniao', 'email')),
+  titulo text not null, notas text,
+  conta_id uuid references contas(id), oportunidade_id uuid references oportunidades(id),
+  dono_id uuid not null references membros(id),
+  quando date not null, concluida boolean not null default false
+);
+
+create table propostas (
+  id uuid primary key default gen_random_uuid(),
+  numero text not null unique,
+  oportunidade_id uuid not null references oportunidades(id),
+  itens jsonb not null,                       -- [{ "plano_id": "...", "qtd": 1 }]
+  desconto numeric(4,3) not null default 0 check (desconto between 0 and 1),
+  validade date not null,
+  status text not null default 'rascunho' check (status in ('rascunho', 'enviada', 'aceita', 'recusada')),
+  dono_id uuid references membros(id),
+  criada_em timestamptz not null default now()
+);
+
+create table metas (
+  id uuid primary key default gen_random_uuid(),
+  dono_id uuid not null references membros(id),
+  mes text not null,                           -- AAAA-MM
+  valor numeric(10,2) not null,
+  unique (dono_id, mes)
+);
+
+create table artigos (
+  id uuid primary key default gen_random_uuid(),
+  titulo text not null, categoria text not null, conteudo text not null,
+  publico boolean not null default false,      -- aparece para clientes no portal
+  autor_id uuid references membros(id), usos int not null default 0,
+  atualizado_em timestamptz not null default now()
+);
+
+create table mensagens (
+  id uuid primary key default gen_random_uuid(),
+  chamado_id uuid not null references chamados(id) on delete cascade,
+  autor_id uuid references membros(id),
+  tipo text not null check (tipo in ('cliente', 'resposta', 'nota')),   -- nota = só a equipe vê
+  texto text not null,
+  quando timestamptz not null default now()
+);
+
+create table pedidos_lgpd (
+  id uuid primary key default gen_random_uuid(),
+  conta_id uuid not null references contas(id),
+  titular text not null, email text not null,
+  tipo text not null check (tipo in ('acesso', 'correcao', 'exclusao', 'portabilidade')),
+  status text not null default 'aberta' check (status in ('aberta', 'em_analise', 'concluida', 'negada')),
+  aberta_em date not null default current_date,
+  prazo date not null default (current_date + 15),
+  responsavel_id uuid references membros(id)
+);
+
+create table custos_fixos (
+  id uuid primary key default gen_random_uuid(),
+  descricao text not null,
+  categoria text not null check (categoria in ('infra', 'ferramenta', 'pessoal', 'outros')),
+  valor_mensal numeric(10,2) not null, desde date not null default current_date
+);
+
+create table implantacoes (
+  id uuid primary key default gen_random_uuid(),
+  conta_id uuid not null references contas(id), agente_id uuid references agentes(id),
+  titulo text not null,
+  etapa text not null default 'configurar' check (etapa in ('configurar', 'testar', 'homologar', 'publicado')),
+  responsavel_id uuid references membros(id),
+  checklist jsonb not null default '[]',
+  criada_em timestamptz not null default now()
+);
+
+create table incidentes (
+  id uuid primary key default gen_random_uuid(),
+  agente_id uuid not null references agentes(id), conta_id uuid not null references contas(id),
+  tipo text not null check (tipo in ('erro', 'lentidao', 'fora_do_ar', 'resposta_ruim')),
+  descricao text not null, resolvido boolean not null default false,
+  quando timestamptz not null default now()
+);
+
+create table configuracoes (
+  id int primary key default 1 check (id = 1),  -- uma linha só
+  sla jsonb not null,                            -- { "alta": {"resposta": 2, "solucao": 24}, ... } em horas
+  politicas jsonb not null
+);
+
+alter table atividades enable row level security;
+alter table propostas enable row level security;
+alter table metas enable row level security;
+alter table artigos enable row level security;
+alter table mensagens enable row level security;
+alter table pedidos_lgpd enable row level security;
+alter table custos_fixos enable row level security;
+alter table implantacoes enable row level security;
+alter table incidentes enable row level security;
+alter table configuracoes enable row level security;
+
+-- Equipe da LN
+create policy ln_atividades on atividades for select using (alcanca(meu_nivel('atividades', 'ler'), dono_id));
+create policy ln_atividades_criar on atividades for insert with check (meu_nivel('atividades', 'criar') > 0 and dono_id = eu_id());
+create policy ln_atividades_editar on atividades for update using (alcanca(meu_nivel('atividades', 'editar'), dono_id));
+create policy ln_propostas on propostas for select using (alcanca(meu_nivel('propostas', 'ler'), dono_id));
+create policy ln_propostas_criar on propostas for insert with check (meu_nivel('propostas', 'criar') > 0);
+create policy ln_propostas_editar on propostas for update using (alcanca(meu_nivel('propostas', 'editar'), dono_id));
+create policy ln_metas on metas for select using (alcanca(meu_nivel('metas', 'ler'), dono_id));
+create policy ln_metas_editar on metas for all using (meu_nivel('metas', 'editar') = 3);
+create policy ln_artigos on artigos for select using (sou_interno() and meu_nivel('artigos', 'ler') > 0);
+create policy ln_artigos_editar on artigos for all using (meu_nivel('artigos', 'editar') > 0);
+create policy ln_mensagens on mensagens for select using (sou_interno() and exists (select 1 from chamados c where c.id = chamado_id));
+create policy ln_mensagens_criar on mensagens for insert with check (sou_interno() and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id));
+create policy ln_lgpd on pedidos_lgpd for select using (meu_nivel('lgpd', 'ler') > 0);
+create policy ln_lgpd_editar on pedidos_lgpd for all using (meu_nivel('lgpd', 'editar') > 0);
+create policy ln_custos on custos_fixos for select using (meu_nivel('custos', 'ler') > 0);
+create policy ln_custos_editar on custos_fixos for all using (meu_nivel('custos', 'editar') = 3);
+create policy ln_implantacoes on implantacoes for select using (alcanca(meu_nivel('implantacoes', 'ler'), responsavel_id));
+create policy ln_implantacoes_editar on implantacoes for update using (alcanca(meu_nivel('implantacoes', 'editar'), responsavel_id));
+create policy ln_incidentes on incidentes for select using (sou_interno() and meu_nivel('incidentes', 'ler') > 0);
+create policy ln_incidentes_editar on incidentes for all using (meu_nivel('incidentes', 'editar') > 0);
+create policy ln_config on configuracoes for select using (sou_interno());
+create policy ln_config_editar on configuracoes for update using (meu_nivel('configuracoes', 'editar') = 3);
+
+-- Clientes: artigos públicos e a conversa dos próprios chamados (nunca as notas internas)
+create policy cli_artigos on artigos for select using (publico and auth.uid() is not null);
+create policy cli_mensagens on mensagens for select using (
+  tipo <> 'nota' and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));
+create policy cli_mensagens_criar on mensagens for insert with check (
+  tipo = 'cliente' and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));

@@ -48,7 +48,8 @@ export function InicioPortal({ irPara }: { irPara: (r: string) => void }) {
 
 export function CrmPortal() {
   const { visivel: b, usuario, alterar } = useDados()
-  const podeEditar = podePortal(usuario?.papel, 'editar_crm')
+  const { espiando } = useDados()
+  const podeEditar = podePortal(usuario?.papel, 'editar_crm') && !espiando
   const [nome, setNome] = useState('')
   const [tel, setTel] = useState('')
   const [contatoVenda, setContatoVenda] = useState('')
@@ -190,7 +191,8 @@ export function ConsumoPortal() {
 export function ContratarPortal({ irPara }: { irPara: (r: string) => void }) {
   const { visivel: b, usuario, alterar } = useDados()
   const [feito, setFeito] = useState<string | null>(null)
-  const podeContratar = podePortal(usuario?.papel, 'contratar')
+  const { espiando } = useDados()
+  const podeContratar = podePortal(usuario?.papel, 'contratar') && !espiando
 
   function contratar(p: Plano) {
     if (!usuario) return
@@ -229,14 +231,15 @@ export function ContratarPortal({ irPara }: { irPara: (r: string) => void }) {
 
 export function ChamadosPortal() {
   const { visivel: b, usuario, alterar } = useDados()
-  const podeAbrir = podePortal(usuario?.papel, 'abrir_chamado')
+  const { espiando } = useDados()
+  const podeAbrir = podePortal(usuario?.papel, 'abrir_chamado') && !espiando
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tipo, setTipo] = useState<'sob_medida' | 'suporte'>('sob_medida')
 
   function abrir() {
     if (!usuario || !titulo.trim()) return
-    alterar((x) => ({ ...x, chamados: [{ id: novoId('ch'), contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, status: 'triagem', prioridade: tipo === 'suporte' ? 'alta' : 'media', equipeId: 'eq-atendimento', criadoEm: dia(0), prazo: dia(tipo === 'suporte' ? -1 : -3) }, ...x.chamados] }), 'Chamado aberto', titulo)
+    alterar((x) => ({ ...x, chamados: [{ id: novoId('ch'), contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'portal', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', nivel: 1, solicitanteId: usuario.id, status: 'triagem', prioridade: tipo === 'suporte' ? 'alta' : 'media', equipeId: 'eq-atendimento', criadoEm: dia(0), prazo: dia(tipo === 'suporte' ? -1 : -3) }, ...x.chamados] }), 'Chamado aberto', titulo)
     setTitulo('')
     setDescricao('')
   }
@@ -283,7 +286,8 @@ export function ChamadosPortal() {
 
 export function MembrosPortal() {
   const { visivel: b, usuario, alterar } = useDados()
-  const podeGerir = podePortal(usuario?.papel, 'gerir_membros')
+  const { espiando } = useDados()
+  const podeGerir = podePortal(usuario?.papel, 'gerir_membros') && !espiando
   const conta = b.contas[0]
   const pendentes = b.membros.filter((m) => m.status === 'pendente')
   const ativos = b.membros.filter((m) => m.status !== 'pendente')

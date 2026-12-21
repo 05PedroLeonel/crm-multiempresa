@@ -53,6 +53,11 @@ export interface DadosConvite { nome: string; email: string; codigo: string }
 interface Contexto {
   banco: Banco
   usuario: Membro | null
+  // "Ver como o cliente": a pessoa da LN abre o portal de uma conta só para olhar
+  espiando: string | null
+  usuarioReal: Membro | null
+  verComo: (contaId: string) => void
+  pararDeVer: () => void
   visivel: Banco
   entrar: (email: string) => ResultadoEntrada
   entrarComo: (id: string) => void
@@ -76,11 +81,16 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     return salvo && salvo.versao === VERSAO_BANCO ? salvo : bancoInicial()
   })
   const [usuarioId, setUsuarioId] = useState<string | null>(() => ler<string>(CHAVE_SESSAO))
+  const [espiando, setEspiando] = useState<string | null>(null)
 
   useEffect(() => gravar(CHAVE_BANCO, banco), [banco])
   useEffect(() => gravar(CHAVE_SESSAO, usuarioId), [usuarioId])
 
-  const usuario = banco.membros.find((m) => m.id === usuarioId && m.status === 'ativo') ?? null
+  const usuarioReal = banco.membros.find((m) => m.id === usuarioId && m.status === 'ativo') ?? null
+  const usuario: Membro | null =
+    espiando && usuarioReal?.tipo === 'interno'
+      ? { ...usuarioReal, tipo: 'cliente', contaId: espiando, papel: 'admin_cliente', equipes: [], admin: false }
+      : usuarioReal
 
   const visivel = useMemo<Banco>(() => {
     if (!usuario) return { ...banco, contas: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], faturas: [], contatos: [], vendas: [], auditoria: [] }
@@ -114,6 +124,19 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     banco,
     usuario,
     visivel,
+    espiando,
+    usuarioReal,
+    verComo: (contaId) => {
+      if (!usuarioReal || usuarioReal.tipo !== 'interno') return
+      const conta = banco.contas.find((c) => c.id === contaId)
+      setBanco((b) => auditar(b, usuarioReal.nome, contaId, 'Abriu o portal como o cliente', `${conta?.nome ?? contaId} · somente leitura`, 'acesso'))
+      setEspiando(contaId)
+      irParaInicio()
+    },
+    pararDeVer: () => {
+      setEspiando(null)
+      irParaInicio()
+    },
     entrar: (email) => {
       const m = banco.membros.find((x) => normalizar(x.email) === normalizar(email))
       if (!m) return { ok: false, motivo: 'Não encontramos esse e-mail. Se é seu primeiro acesso, crie seu cadastro.' }
@@ -127,6 +150,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       if (m) registrarAcesso(m)
     },
     sair: () => {
+      setEspiando(null)
       setUsuarioId(null)
       irParaInicio()
     },
@@ -169,6 +193,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       return { ok: true }
     },
     alterar: (mudanca, acao, detalhe, contaId, categoria = 'dados') => {
+      if (espiando) return // modo "ver como o cliente" é só leitura
       setBanco((atual) => auditar(mudanca(atual), usuario ? usuario.nome : 'Sistema', contaId ?? usuario?.contaId ?? EMPRESA_PRINCIPAL, acao, detalhe, categoria))
     },
   }

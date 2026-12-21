@@ -1,0 +1,454 @@
+import { useState, type ReactNode } from 'react'
+import { useAcesso, useDados, novoId } from '../lib/store'
+import { mascarar } from '../lib/acessos'
+import { NOME_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
+import {
+  reais, data, dataHora, numero, somaConsumo, receitaConta, custoConta, NOME_TIPO, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, mesAno,
+} from '../lib/formato'
+import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
+import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { TagTipo } from './Vendas'
+import type { Conta, Membro, PapelCliente, TipoConta } from '../types'
+
+
+export const irPara = (caminho: string) => { window.location.hash = `/${caminho}` }
+
+function TagStatusConta({ status }: { status: Conta['status'] }) {
+  return <Tag cor={status === 'ativa' ? 'verde' : status === 'negociacao' ? 'ambar' : 'cinza'}>{status === 'negociacao' ? 'Em negociação' : status === 'ativa' ? 'Ativa' : 'Pausada'}</Tag>
+}
+
+function TagStatusMembro({ status }: { status: Membro['status'] }) {
+  return status === 'ativo' ? <Tag cor="verde">Ativo</Tag> : status === 'pendente' ? <Tag cor="ambar">Esperando aprovação</Tag> : <Tag cor="vermelho">Bloqueado</Tag>
+}
+
+// =====================================================================
+// Lista de contas (Hub de Vendas e Atendimento) + visão 360 de cada uma
+// =====================================================================
+export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: string; modo: 'vendas' | 'atendimento' }) {
+  const { banco, alterar } = useDados()
+  const acesso = useAcesso()
+  const [busca, setBusca] = useState('')
+  const [tipo, setTipo] = useState<'' | TipoConta>('')
+  const [nova, setNova] = useState(false)
+  const [nome, setNome] = useState('')
+  const [novoTipo, setNovoTipo] = useState<TipoConta>('cliente')
+  const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
+  const contas = acesso.filtrar('contas', banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL))
+
+  if (abrirId && contas.some((c) => c.id === abrirId)) return <Cliente360 contaId={abrirId} voltar={() => irPara(base)} modo={modo} />
+
+  const podeCriar = modo === 'vendas' && acesso.pode('contas', 'criar')
+  function criar() {
+    if (!nome.trim()) return
+    const c: Conta = { id: novoId('conta'), nome: nome.trim(), tipo: novoTipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: acesso.usuario?.id, codigoConvite: gerarCodigoConvite(nome) }
+    alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id)
+    setNome('')
+    setNova(false)
+    irPara(`${base}/${c.id}`)
+  }
+
+  const lista = contas.filter((c) => c.nome.toLowerCase().includes(busca.toLowerCase()) && (!tipo || c.tipo === tipo))
+  return (
+    <>
+      <Cabecalho titulo={modo === 'vendas' ? 'Contas' : 'Clientes'} sub={modo === 'vendas' ? 'Cada cliente tem a própria conta, isolada das outras' : 'Abra um cliente para ver tudo dele num lugar só'} acoes={podeCriar && <button onClick={() => setNova(true)}>Nova conta</button>} />
+      <div className="barra-filtros">
+        <Busca valor={busca} onChange={setBusca} placeholder="Buscar cliente" />
+        <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} aria-label="Tipo de conta">
+          <option value="">Todos os tipos</option>
+          <option value="parceiro">Parceiros</option>
+          <option value="cliente">Clientes</option>
+          <option value="direto">Usuários finais diretos</option>
+        </select>
+      </div>
+      <div className="lista-linhas">
+        {lista.map((c) => {
+          const dono = internos.find((m) => m.id === c.donoId)
+          const abertos = banco.chamados.filter((x) => x.contaId === c.id && !['entregue', 'recusado'].includes(x.status)).length
+          const pendentes = banco.membros.filter((m) => m.contaId === c.id && m.status === 'pendente').length
+          return (
+            <button key={c.id} className="linha-item" onClick={() => irPara(`${base}/${c.id}`)}>
+              <Avatar nome={c.nome} cor="#185FA5" />
+              <span className="linha-principal">
+                <strong>{c.nome}</strong>
+                <span className="linha-tags"><TagTipo tipo={c.tipo} /><TagStatusConta status={c.status} />{pendentes > 0 && <Tag cor="ambar">{pendentes} usuário{pendentes > 1 ? 's' : ''} esperando</Tag>}</span>
+              </span>
+              <span className="mini">{banco.agentes.filter((a) => a.contaId === c.id).length} agentes · {banco.membros.filter((m) => m.contaId === c.id && m.status === 'ativo').length} usuários · {abertos} chamados abertos</span>
+              <span className="mini ultimo">Responsável: {dono?.nome ?? '—'}</span>
+              <span className="seta" aria-hidden="true">›</span>
+            </button>
+          )
+        })}
+        {lista.length === 0 && <Vazio>Nenhuma conta visível para você.</Vazio>}
+      </div>
+
+      <Gaveta aberta={nova} titulo="Nova conta" onFechar={() => setNova(false)}>
+        <div className="form-coluna">
+          <label className="campo">Nome da empresa ou pessoa<input value={nome} onChange={(e) => setNome(e.target.value)} autoFocus /></label>
+          <label className="campo">Tipo<select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value as TipoConta)}>
+            <option value="parceiro">Parceiro</option>
+            <option value="cliente">Cliente</option>
+            <option value="direto">Usuário final direto</option>
+          </select></label>
+          <p className="mini">A conta já nasce com contrato-mestre em rascunho e um código de convite para o cliente.</p>
+          <button onClick={criar} disabled={!nome.trim()}>Criar conta</button>
+        </div>
+      </Gaveta>
+    </>
+  )
+}
+
+type Aba = 'resumo' | 'usuarios' | 'agentes' | 'financeiro' | 'chamados' | 'crm'
+
+export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar: () => void; modo: 'vendas' | 'atendimento' }) {
+  const { banco, alterar, verComo, usuario } = useDados()
+  const acesso = useAcesso()
+  const [aba, setAba] = useState<Aba>('resumo')
+  const [novoChamado, setNovoChamado] = useState(false)
+  const conta = banco.contas.find((c) => c.id === contaId)!
+  const reg = { id: conta.id, contaId: conta.id, donoId: conta.donoId }
+  const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
+  const membros = banco.membros.filter((m) => m.contaId === conta.id)
+  const agentes = banco.agentes.filter((a) => a.contaId === conta.id)
+  const chamados = banco.chamados.filter((c) => c.contaId === conta.id)
+  const contratos = banco.contratos.filter((c) => c.contaId === conta.id)
+  const faturas = banco.faturas.filter((f) => f.contaId === conta.id).sort((a, b) => b.competencia.localeCompare(a.competencia))
+  const consumo = somaConsumo(banco.consumo.filter((c) => c.contaId === conta.id))
+  const franquia = agentes.reduce((s, a) => s + (planoPorId(a.planoId)?.respostas_incluidas ?? 0), 0)
+
+  const vUsuarios = acesso.pode('membrosclientes', 'ler', reg)
+  const vAgentes = acesso.pode('agentes', 'ler', reg)
+  const vFinanceiro = acesso.pode('contratos', 'ler', reg) || acesso.pode('faturas', 'ler', reg)
+  const vChamados = acesso.pode('chamados', 'ler')
+  const chamadosVisiveis = acesso.filtrar('chamados', chamados)
+  const vCrm = acesso.pode('dadosclientes', 'ler', reg)
+  const podeVerComo = acesso.pode('vercomo', 'ler', reg)
+
+  const abas: { id: Aba; nome: string; n?: number; mostrar: boolean }[] = [
+    { id: 'resumo', nome: 'Resumo', mostrar: true },
+    { id: 'usuarios', nome: 'Usuários', n: membros.length, mostrar: vUsuarios },
+    { id: 'agentes', nome: 'Agentes', n: agentes.length, mostrar: vAgentes },
+    { id: 'financeiro', nome: 'Contratos e faturas', mostrar: vFinanceiro },
+    { id: 'chamados', nome: 'Chamados', n: chamadosVisiveis.length, mostrar: vChamados },
+    { id: 'crm', nome: 'Dados do CRM', mostrar: vCrm },
+  ]
+
+  return (
+    <>
+      <button className="voltar" onClick={voltar}>‹ {modo === 'vendas' ? 'Contas' : 'Clientes'}</button>
+      <div className="cabecalho-pessoa">
+        <Avatar nome={conta.nome} cor="#185FA5" />
+        <div>
+          <h1>{conta.nome}</h1>
+          <div className="linha-tags"><TagTipo tipo={conta.tipo} /><TagStatusConta status={conta.status} /><span className="mini">cliente desde {data(conta.criadaEm)}</span></div>
+        </div>
+        <div className="acoes">
+          {acesso.pode('chamados', 'criar') && <button className="secundario" onClick={() => setNovoChamado(true)}>Abrir chamado</button>}
+          {podeVerComo && <button onClick={() => verComo(conta.id)} title="Abre o portal deste cliente só para olhar. Fica registrado.">Ver como o cliente</button>}
+        </div>
+      </div>
+      {conta.observacao && <Aviso>{conta.observacao}</Aviso>}
+
+      <div className="abas grandes" role="tablist">
+        {abas.filter((a) => a.mostrar).map((a) => (
+          <button key={a.id} role="tab" aria-selected={aba === a.id} className={aba === a.id ? 'ativa' : ''} onClick={() => setAba(a.id)}>
+            {a.nome}{a.n !== undefined && <span className="contagem">{a.n}</span>}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'resumo' && (
+        <>
+          <div className="grade-indicadores">
+            <Indicador rotulo="Usuários no portal" valor={String(membros.filter((m) => m.status === 'ativo').length)} detalhe={membros.some((m) => m.status === 'pendente') ? `${membros.filter((m) => m.status === 'pendente').length} esperando aprovação` : undefined} />
+            <Indicador rotulo="Agentes ativos" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.length} no total`} />
+            <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((consumo.respostas / franquia) * 100)}%` : '—'} detalhe={`${numero(consumo.respostas)} respostas em 30 dias`} tom={franquia && consumo.respostas / franquia > 0.9 ? 'ruim' : undefined} />
+            <Indicador rotulo="Chamados abertos" valor={String(chamados.filter((c) => !['entregue', 'recusado'].includes(c.status)).length)} />
+            <Indicador rotulo="Faturas" valor={faturas.some((f) => f.status === 'vencida') ? 'Em atraso' : 'Em dia'} tom={faturas.some((f) => f.status === 'vencida') ? 'ruim' : 'bom'} />
+          </div>
+          <div className="duas-colunas alinhar-topo">
+            <Painel titulo="Dados da conta">
+              <dl className="ficha-dados">
+                <dt>Tipo</dt><dd>{NOME_TIPO[conta.tipo]}</dd>
+                <dt>Desconto</dt><dd><Sensivel acesso={acesso.campo('contas.desconto')}>{Math.round(conta.desconto * 100)}%</Sensivel></dd>
+                <dt>Cobrado por mês</dt><dd><Sensivel acesso={acesso.campo('contratos.valor')} mascara="R$ ••••">{reais(receitaConta(banco, conta.id))}</Sensivel></dd>
+                {acesso.campo('consumo.custo') >= 2 && <><dt>Custo (30 dias)</dt><dd>{reais(custoConta(banco, conta).total)}</dd></>}
+                <dt>Código de convite</dt><dd><code>{conta.codigoConvite}</code></dd>
+                <dt>Responsável na LN</dt>
+                <dd>
+                  {acesso.pode('contas', 'atribuir', reg) ? (
+                    <select value={conta.donoId ?? ''} aria-label="Responsável" onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === conta.id ? { ...x, donoId: e.target.value } : x)) }), 'Responsável da conta alterado', `${conta.nome} → ${internos.find((m) => m.id === e.target.value)?.nome}`, conta.id)}>
+                      <option value="" disabled>Escolher…</option>
+                      {internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    </select>
+                  ) : internos.find((m) => m.id === conta.donoId)?.nome ?? '—'}
+                </dd>
+                {acesso.campo('contas.desconto') >= 3 && acesso.pode('contas', 'editar', reg) && (
+                  <>
+                    <dt>Mudar desconto</dt>
+                    <dd>
+                      <select value={conta.desconto} aria-label="Desconto" onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === conta.id ? { ...x, desconto: Number(e.target.value) } : x)) }), 'Desconto alterado', `${conta.nome}: ${Math.round(Number(e.target.value) * 100)}%`, conta.id)}>
+                        {[0, 0.05, 0.1, 0.15, 0.2, 0.5, 1].map((d) => <option key={d} value={d}>{Math.round(d * 100)}%</option>)}
+                      </select>
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Painel>
+            <Painel titulo="Últimos acontecimentos">
+              <Linha itens={banco.auditoria.filter((a) => a.contaId === conta.id).slice(0, 7).map((a) => ({ quando: a.quando, titulo: a.acao, detalhe: `${a.quem} · ${a.detalhe}` }))} />
+            </Painel>
+          </div>
+        </>
+      )}
+
+      {aba === 'usuarios' && <UsuariosDaConta contaId={conta.id} />}
+
+      {aba === 'agentes' && (
+        <div className="lista-cartoes">
+          {agentes.length === 0 && <Vazio>Este cliente ainda não tem agentes.</Vazio>}
+          {agentes.map((a) => {
+            const plano = planoPorId(a.planoId)
+            const c = somaConsumo(banco.consumo.filter((x) => x.agenteId === a.id))
+            const f = plano?.respostas_incluidas ?? 0
+            const uso = f ? Math.min(100, (c.respostas / f) * 100) : 0
+            return (
+              <article key={a.id} className="cartao">
+                <div className="cartao-topo estatico">
+                  <div>
+                    <strong>{a.nome}</strong>
+                    <div className="linha-tags"><Tag>{plano?.nome}</Tag><Tag cor={a.status === 'ativo' ? 'verde' : 'ambar'}>{a.status}</Tag></div>
+                  </div>
+                  {acesso.pode('agentes', 'editar', reg) && a.status !== 'ativando' && (
+                    <button className="secundario" onClick={() => alterar((b) => ({ ...b, agentes: b.agentes.map((y) => (y.id === a.id ? { ...y, status: y.status === 'ativo' ? 'pausado' : 'ativo' } : y)) }), a.status === 'ativo' ? 'Agente pausado' : 'Agente reativado', `${a.nome} — ${conta.nome}`, conta.id)}>{a.status === 'ativo' ? 'Pausar' : 'Reativar'}</button>
+                  )}
+                </div>
+                <div className="cartao-corpo">
+                  <div className="uso-texto"><span>{numero(c.respostas)} de {numero(f)} respostas (30 dias)</span><span className="mini">chave: <Sensivel acesso={acesso.campo('agentes.chave')} mascara={mascarar(a.chave)}><code>{a.chave}</code></Sensivel></span></div>
+                  <div className="uso-barra"><div style={{ width: `${uso}%` }} className={uso > 90 ? 'alto' : ''} /></div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+
+      {aba === 'financeiro' && (
+        <>
+          {acesso.pode('contratos', 'ler', reg) && (
+            <Painel titulo="Contratos">
+              <table>
+                <thead><tr><th>Documento</th><th>Início</th><th className="num">Valor/mês</th><th>Situação</th></tr></thead>
+                <tbody>{contratos.map((c) => <tr key={c.id}><td>{c.titulo}</td><td>{data(c.inicio)}</td><td className="num">{c.tipo === 'mestre' ? '—' : <Sensivel acesso={acesso.campo('contratos.valor')} mascara="R$ ••••">{reais(c.valorMensal * (1 - c.desconto))}</Sensivel>}</td><td><Tag cor={c.status === 'assinado' ? 'verde' : c.status === 'enviado' ? 'ambar' : 'cinza'}>{c.status}</Tag></td></tr>)}</tbody>
+              </table>
+            </Painel>
+          )}
+          {acesso.pode('faturas', 'ler', reg) && (
+            <Painel titulo="Faturas">
+              {faturas.length === 0 ? <Vazio>Nenhuma fatura ainda.</Vazio> : (
+                <table>
+                  <thead><tr><th>Mês</th><th>Itens</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th></tr></thead>
+                  <tbody>{faturas.map((f) => <tr key={f.id}><td className="nowrap">{mesAno(f.competencia)}</td><td className="mini">{f.itens.join(', ')}</td><td>{data(f.vencimento)}</td><td className="num"><Sensivel acesso={acesso.campo('faturas.valor')} mascara="R$ ••••">{reais(f.valor)}</Sensivel></td><td><Tag cor={f.status === 'paga' ? 'verde' : f.status === 'vencida' ? 'vermelho' : 'ambar'}>{f.status}</Tag></td></tr>)}</tbody>
+                </table>
+              )}
+            </Painel>
+          )}
+        </>
+      )}
+
+      {aba === 'chamados' && (
+        <Painel>
+          {chamadosVisiveis.length === 0 ? <Vazio>Nenhum chamado que você possa ver.</Vazio> : (
+            <table>
+              <thead><tr><th>Aberto</th><th>Chamado</th><th>Situação</th><th>Prioridade</th><th>Com quem</th></tr></thead>
+              <tbody>
+                {chamadosVisiveis.map((c) => (
+                  <tr key={c.id}>
+                    <td className="nowrap">{data(c.criadoEm)}</td>
+                    <td><strong>{c.titulo}</strong><div className="mini">{c.descricao}</div></td>
+                    <td><Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : 'azul'}>{NOME_STATUS_CHAMADO[c.status]}</Tag></td>
+                    <td>{NOME_PRIORIDADE[c.prioridade]}</td>
+                    <td>{internos.find((m) => m.id === c.responsavelId)?.nome ?? banco.equipes.find((e) => e.id === c.equipeId)?.nome ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {modo === 'atendimento' && <p className="mini">Para mexer num chamado, use a Fila de chamados.</p>}
+        </Painel>
+      )}
+
+      {aba === 'crm' && (
+        <>
+          <Aviso tom="alerta">Dados dos clientes deste cliente (LGPD). Use só para resolver o que o cliente pediu.</Aviso>
+          <Painel titulo="Contatos">
+            <table>
+              <thead><tr><th>Nome</th><th>Telefone</th><th>Origem</th><th>Etapa</th><th>Atualizado</th></tr></thead>
+              <tbody>{banco.contatos.filter((c) => c.contaId === conta.id).map((c) => <tr key={c.id}><td>{c.nome}</td><td><Sensivel acesso={acesso.campo('dadosclientes.telefone')} mascara={mascarar(c.telefone.replace(/\D/g, ''))}>{c.telefone}</Sensivel></td><td>{c.origem}</td><td>{c.etapa}</td><td>{data(c.atualizadoEm)}</td></tr>)}</tbody>
+            </table>
+          </Painel>
+          <Painel titulo="Vendas registradas">
+            <table>
+              <thead><tr><th>Data</th><th>Descrição</th><th>Registrada por</th><th className="num">Valor</th></tr></thead>
+              <tbody>{banco.vendas.filter((v) => v.contaId === conta.id).map((v) => <tr key={v.id}><td>{data(v.data)}</td><td>{v.descricao}</td><td>{v.registradaPor}</td><td className="num">{reais(v.valor)}</td></tr>)}</tbody>
+            </table>
+          </Painel>
+        </>
+      )}
+
+      <NovoChamado aberto={novoChamado} fechar={() => setNovoChamado(false)} contaId={conta.id} contaNome={conta.nome} quem={usuario?.id} />
+    </>
+  )
+}
+
+function NovoChamado({ aberto, fechar, contaId, contaNome, quem }: { aberto: boolean; fechar: () => void; contaId: string; contaNome: string; quem?: string }) {
+  const { banco, alterar } = useDados()
+  const [titulo, setTitulo] = useState('')
+  const [descricao, setDescricao] = useState('')
+  const [tipo, setTipo] = useState<'suporte' | 'sob_medida'>('suporte')
+  const [prioridade, setPrioridade] = useState<'baixa' | 'media' | 'alta'>('media')
+  const [equipe, setEquipe] = useState('eq-atendimento')
+  function criar() {
+    if (!titulo.trim()) return
+    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'telefone', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', nivel: equipe === 'eq-n2' ? 2 : 1, solicitanteId: b.membros.find((m) => m.contaId === contaId && m.papel === 'admin_cliente')?.id, status: 'triagem', prioridade, equipeId: equipe, responsavelId: quem, criadoEm: dia(0), prazo: dia(prioridade === 'alta' ? -1 : -3) }, ...b.chamados] }), 'Chamado aberto pela LN', `${titulo} — ${contaNome}`, contaId)
+    setTitulo('')
+    setDescricao('')
+    fechar()
+  }
+  return (
+    <Gaveta aberta={aberto} titulo="Abrir chamado" sub={contaNome} onFechar={fechar}>
+      <div className="form-coluna">
+        <label className="campo">Assunto<input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: cliente não consegue entrar no portal" autoFocus /></label>
+        <label className="campo">Detalhes<textarea rows={4} value={descricao} onChange={(e) => setDescricao(e.target.value)} /></label>
+        <div className="campo">Tipo<Segmentado rotulo="Tipo" opcoes={[{ valor: 'suporte', nome: 'Suporte' }, { valor: 'sob_medida', nome: 'Sob medida' }]} valor={tipo} onChange={setTipo} /></div>
+        <div className="campo">Prioridade<Segmentado rotulo="Prioridade" opcoes={[{ valor: 'baixa', nome: 'Baixa' }, { valor: 'media', nome: 'Média' }, { valor: 'alta', nome: 'Alta' }]} valor={prioridade} onChange={setPrioridade} /></div>
+        <label className="campo">Fila<select value={equipe} onChange={(e) => setEquipe(e.target.value)}>{banco.equipes.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>
+        <p className="mini">O chamado já fica com você. Dá para passar para outra pessoa na fila.</p>
+        <button onClick={criar} disabled={!titulo.trim()}>Abrir chamado</button>
+      </div>
+    </Gaveta>
+  )
+}
+
+function Linha({ itens }: { itens: { quando: string; titulo: string; detalhe: string }[] }) {
+  if (!itens.length) return <Vazio>Nada registrado ainda.</Vazio>
+  return (
+    <ol className="linha-tempo">
+      {itens.map((i, n) => (
+        <li key={n}>
+          <span className="linha-tempo-ponto" aria-hidden="true" />
+          <div><strong>{i.titulo}</strong><div className="mini">{i.detalhe}</div><div className="mini">{dataHora(i.quando)}</div></div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// Usuários (membros) de uma conta, com as ações de suporte
+function UsuariosDaConta({ contaId }: { contaId: string }) {
+  const { banco } = useDados()
+  const acesso = useAcesso()
+  const conta = banco.contas.find((c) => c.id === contaId)!
+  const reg = { id: conta.id, contaId: conta.id, donoId: conta.donoId }
+  const [convidar, setConvidar] = useState(false)
+  const membros = banco.membros.filter((m) => m.contaId === contaId).sort((a, b) => (a.status === 'pendente' ? -1 : 0) - (b.status === 'pendente' ? -1 : 0))
+  return (
+    <Painel titulo="Quem entra no portal deste cliente" acoes={acesso.pode('membrosclientes', 'criar', reg) && <button className="secundario" onClick={() => setConvidar(true)}>Convidar usuário</button>}>
+      <ul className="lista-pessoas">
+        {membros.map((m) => <LinhaUsuarioCliente key={m.id} m={m} />)}
+      </ul>
+      <ConvidarUsuario aberto={convidar} fechar={() => setConvidar(false)} contaId={contaId} />
+    </Painel>
+  )
+}
+
+function LinhaUsuarioCliente({ m, mostrarConta, extra }: { m: Membro; mostrarConta?: boolean; extra?: ReactNode }) {
+  const { banco, alterar } = useDados()
+  const acesso = useAcesso()
+  const conta = banco.contas.find((c) => c.id === m.contaId)
+  const reg = { id: m.id, contaId: m.contaId }
+  const podeEditar = acesso.pode('membrosclientes', 'editar', reg)
+  const email = acesso.campo('membrosclientes.email')
+  const mudar = (mud: Partial<Membro>, acao: string, detalhe = '') =>
+    alterar((b) => ({ ...b, membros: b.membros.map((x) => (x.id === m.id ? { ...x, ...mud } : x)) }), acao, `${m.nome} · ${conta?.nome}${detalhe ? ' · ' + detalhe : ''}`, m.contaId, 'acesso')
+  return (
+    <li>
+      <Avatar nome={m.nome} cor="#0F6E56" />
+      <span className="linha-principal">
+        <strong>{m.nome} <TagStatusMembro status={m.status} /></strong>
+        <span className="mini">
+          <Sensivel acesso={email} mascara={mascarar(m.email)}>{m.email}</Sensivel>
+          {mostrarConta && <> · <button className="link" onClick={() => irPara(`atendimento/clientes/${m.contaId}`)}>{conta?.nome}</button></>}
+          {' · '}{m.ultimoAcesso ? `entrou ${dataHora(m.ultimoAcesso)}` : 'nunca entrou'}
+        </span>
+      </span>
+      {extra}
+      {podeEditar ? (
+        <span className="acoes-linha">
+          <select value={m.papel} onChange={(e) => mudar({ papel: e.target.value as PapelCliente }, 'Perfil do usuário alterado pela LN', NOME_PAPEL[e.target.value as PapelCliente])} aria-label={`Perfil de ${m.nome}`}>
+            {PAPEIS_CLIENTE.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}
+          </select>
+          {m.status === 'pendente' && <button onClick={() => mudar({ status: 'ativo' }, 'Usuário aprovado pela LN')}>Aprovar</button>}
+          {m.status === 'ativo' && <button className="secundario" onClick={() => mudar({}, 'Novo link de acesso enviado', m.email)}>Reenviar acesso</button>}
+          {m.status !== 'pendente' && <button className={m.status === 'ativo' ? 'perigo' : 'secundario'} onClick={() => mudar({ status: m.status === 'ativo' ? 'bloqueado' : 'ativo' }, m.status === 'ativo' ? 'Usuário bloqueado pela LN' : 'Usuário desbloqueado pela LN')}>{m.status === 'ativo' ? 'Bloquear' : 'Desbloquear'}</button>}
+        </span>
+      ) : <Tag>{m.papel ? NOME_PAPEL[m.papel] : ''}</Tag>}
+    </li>
+  )
+}
+
+function ConvidarUsuario({ aberto, fechar, contaId }: { aberto: boolean; fechar: () => void; contaId: string }) {
+  const { banco, alterar } = useDados()
+  const [f, setF] = useState({ nome: '', email: '', papel: 'operador' as PapelCliente })
+  const [erro, setErro] = useState('')
+  const conta = banco.contas.find((c) => c.id === contaId)
+  function criar() {
+    if (!f.nome.trim() || !f.email.includes('@')) return setErro('Preencha nome e e-mail.')
+    if (banco.membros.some((m) => m.email.toLowerCase() === f.email.trim().toLowerCase())) return setErro('Já existe alguém com esse e-mail.')
+    alterar((b) => ({ ...b, membros: [...b.membros, { id: novoId('m'), contaId, tipo: 'cliente', nome: f.nome.trim(), email: f.email.trim().toLowerCase(), papel: f.papel, status: 'ativo', equipes: [], acessos: { apps: [], tabelas: {}, campos: {} }, criadoEm: new Date().toISOString() }] }), 'Usuário convidado pela LN', `${f.nome} · ${conta?.nome} · ${NOME_PAPEL[f.papel]}`, contaId, 'acesso')
+    setF({ nome: '', email: '', papel: 'operador' })
+    setErro('')
+    fechar()
+  }
+  return (
+    <Gaveta aberta={aberto} titulo="Convidar usuário" sub={conta?.nome} onFechar={fechar}>
+      <div className="form-coluna">
+        <label className="campo">Nome<input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></label>
+        <label className="campo">E-mail<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label className="campo">Perfil<select value={f.papel} onChange={(e) => setF({ ...f, papel: e.target.value as PapelCliente })}>{PAPEIS_CLIENTE.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}</select></label>
+        {erro && <p className="erro" role="alert">{erro}</p>}
+        <p className="mini">Na versão real, a pessoa recebe um e-mail com o link de acesso.</p>
+        <button onClick={criar}>Convidar</button>
+      </div>
+    </Gaveta>
+  )
+}
+
+// =====================================================================
+// Todos os usuários de todos os clientes (para o suporte achar rápido)
+// =====================================================================
+export function UsuariosClientes() {
+  const { banco } = useDados()
+  const acesso = useAcesso()
+  const [busca, setBusca] = useState('')
+  const [status, setStatus] = useState<'todos' | Membro['status']>('todos')
+  const lista = acesso
+    .filtrar('membrosclientes', banco.membros.filter((m) => m.tipo === 'cliente').map((m) => ({ ...m, donoId: undefined })))
+    .filter((m) => status === 'todos' || m.status === status)
+    .filter((m) => (m.nome + m.email + (banco.contas.find((c) => c.id === m.contaId)?.nome ?? '')).toLowerCase().includes(busca.toLowerCase()))
+    .sort((a, b) => (a.status === 'pendente' ? -1 : 1) - (b.status === 'pendente' ? -1 : 1))
+  const pendentes = lista.filter((m) => m.status === 'pendente').length
+  return (
+    <>
+      <Cabecalho titulo="Usuários dos clientes" sub="Quem entra no portal de cada cliente. Aprove, bloqueie, troque o perfil ou reenvie o acesso." />
+      {pendentes > 0 && <Aviso tom="alerta">{pendentes} {pendentes === 1 ? 'pessoa está esperando' : 'pessoas estão esperando'} aprovação. Normalmente quem aprova é o administrador da empresa cliente, mas o atendimento pode ajudar.</Aviso>}
+      <div className="barra-filtros">
+        <Busca valor={busca} onChange={setBusca} placeholder="Buscar por nome, e-mail ou empresa" />
+        <Segmentado rotulo="Situação" opcoes={[{ valor: 'todos', nome: 'Todos' }, { valor: 'pendente', nome: 'Esperando' }, { valor: 'ativo', nome: 'Ativos' }, { valor: 'bloqueado', nome: 'Bloqueados' }]} valor={status} onChange={setStatus} />
+      </div>
+      <Painel>
+        {lista.length === 0 ? <Vazio>Ninguém encontrado.</Vazio> : <ul className="lista-pessoas">{lista.map((m) => <LinhaUsuarioCliente key={m.id} m={m} mostrarConta />)}</ul>}
+      </Painel>
+    </>
+  )
+}
+

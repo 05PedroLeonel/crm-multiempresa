@@ -19,15 +19,24 @@ Na versão real: quem é da LN entra com a conta Microsoft ou Google da empresa 
 
 ## Aplicativos (como no Dynamics 365)
 
-| Aplicativo | Para quem |
+| Aplicativo | O que tem |
 |---|---|
-| Hub de Vendas | Funil de oportunidades, contas, catálogo |
-| Atendimento | Fila de chamados por equipe, prazos, dados dos clientes (LGPD) |
-| Contratos e Jurídico | Contrato-mestre, anexos, modelos |
-| Financeiro | Resultado por conta, faturas, custos |
-| Operação de IA | Agentes, chaves, consumo de tokens |
-| Painel de Acessos | Usuários, equipes, pedidos de acesso, auditoria |
-| Portal do Cliente | O CRM do cliente, agentes, contratar, chamados, membros |
+| Início | O dia da pessoa: pendências, números das áreas dela, movimento recente e atalhos. Busca global (tecla /) e sino de avisos no topo |
+| Hub de Vendas | Resumo, atividades (ligação, reunião, e-mail, tarefa), oportunidades em quadro, propostas (aceita vira contrato + implantação), contas, metas por vendedor, catálogo |
+| Atendimento | Painel com prazos, fila com N1 → N2 e Central interna, conversa com nota interna e respostas prontas, visão 360 do cliente, usuários dos clientes, “ver como o cliente”, base de conhecimento, prazos (SLA), dados dos clientes |
+| Central de ajuda (?) | Qualquer pessoa da LN abre pedido interno (acesso, equipamento, dúvida do CRM), recebe sugestões de artigos e avalia o atendimento |
+| Contratos e Jurídico | Painel jurídico, contratos com assinaturas e renovação automática, renovações por prazo, pedidos de titulares (LGPD, 15 dias), modelos com campos automáticos |
+| Financeiro | Resultado, receita recorrente, faturas, inadimplência por faixa de atraso, custos fixos e ponto de equilíbrio, consumo de IA |
+| Operação de IA | Saúde dos agentes, configuração (modelo, tom, horário, versão do prompt, chave), implantações com checklist, incidentes, consumo |
+| Painel de Acessos | Usuários, equipes, pedidos de acesso, regras de segurança, auditoria |
+| Portal do Cliente | O CRM do cliente, agentes, consumo, contratar, chamados, contratos, membros |
+
+### Equipes de atendimento
+
+- **Atendimento ao Cliente (N1):** primeira resposta a clientes (portal, WhatsApp, e-mail, telefone).
+- **Suporte Técnico (N2):** recebe o que o N1 escala (erro de agente, integração).
+- **Central interna:** atende a própria equipe da LN.
+- Uma pessoa pode estar em mais de uma (ex.: Davi está no N1 e na Central).
 
 ## Painel de Acessos
 

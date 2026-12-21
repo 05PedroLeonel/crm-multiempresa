@@ -22,6 +22,17 @@ export type TabelaId =
   | 'chamados'
   | 'faturas'
   | 'dadosclientes'
+  | 'membrosclientes'
+  | 'vercomo'
+  | 'atividades'
+  | 'propostas'
+  | 'metas'
+  | 'artigos'
+  | 'lgpd'
+  | 'custos'
+  | 'implantacoes'
+  | 'incidentes'
+  | 'configuracoes'
   | 'usuarios'
   | 'equipes'
   | 'auditoria'
@@ -39,6 +50,7 @@ export type CampoId =
   | 'faturas.valor'
   | 'agentes.chave'
   | 'dadosclientes.telefone'
+  | 'membrosclientes.email'
   | 'usuarios.email'
 
 export interface Acessos {
@@ -68,56 +80,73 @@ export interface InfoApp {
 export const APPS: InfoApp[] = [
   {
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
-    descricao: 'Funil de oportunidades, contas de clientes e catálogo de planos.',
+    descricao: 'Atividades, funil, propostas, contas, metas e catálogo.',
     areas: [
       { id: 'resumo', nome: 'Resumo de vendas', tabela: 'oportunidades' },
+      { id: 'atividades', nome: 'Atividades', tabela: 'atividades' },
       { id: 'oportunidades', nome: 'Oportunidades', tabela: 'oportunidades' },
+      { id: 'propostas', nome: 'Propostas', tabela: 'propostas' },
       { id: 'contas', nome: 'Contas', tabela: 'contas' },
+      { id: 'metas', nome: 'Metas', tabela: 'metas' },
       { id: 'catalogo', nome: 'Catálogo e preços', tabela: 'planos' },
     ],
   },
   {
     id: 'atendimento', nome: 'Atendimento', sigla: 'AT', cor: '#0F6E56',
-    descricao: 'Fila de chamados por equipe, prazos e casos de sob medida.',
+    descricao: 'Chamados, visão completa de cada cliente, usuários dos clientes e “ver como o cliente”.',
     areas: [
+      { id: 'painel', nome: 'Painel do atendimento', tabela: 'chamados' },
       { id: 'fila', nome: 'Fila de chamados', tabela: 'chamados' },
       { id: 'clientes', nome: 'Clientes', tabela: 'contas' },
+      { id: 'usuarios', nome: 'Usuários dos clientes', tabela: 'membrosclientes' },
+      { id: 'conhecimento', nome: 'Base de conhecimento', tabela: 'artigos' },
+      { id: 'sla', nome: 'Prazos (SLA)', tabela: 'chamados' },
       { id: 'dados', nome: 'Dados dos clientes', tabela: 'dadosclientes' },
     ],
   },
   {
     id: 'contratos', nome: 'Contratos e Jurídico', sigla: 'CJ', cor: '#854F0B',
-    descricao: 'Contrato-mestre, anexos por plano, assinaturas e modelos.',
+    descricao: 'Contratos, assinaturas, renovações, modelos e pedidos de LGPD.',
     areas: [
+      { id: 'painel', nome: 'Painel jurídico', tabela: 'contratos' },
       { id: 'contratos', nome: 'Contratos', tabela: 'contratos' },
+      { id: 'renovacoes', nome: 'Renovações', tabela: 'contratos' },
+      { id: 'lgpd', nome: 'LGPD: pedidos de titulares', tabela: 'lgpd' },
       { id: 'modelos', nome: 'Modelos de documento', tabela: 'contratos' },
     ],
   },
   {
     id: 'financeiro', nome: 'Financeiro', sigla: 'FI', cor: '#3B6D11',
-    descricao: 'Resultado por conta, faturas e custo de IA e WhatsApp.',
+    descricao: 'Receita recorrente, faturas, inadimplência, custos e margem.',
     areas: [
       { id: 'resultado', nome: 'Resultado', tabela: 'faturas' },
+      { id: 'recorrente', nome: 'Receita recorrente', tabela: 'faturas' },
       { id: 'faturas', nome: 'Faturas', tabela: 'faturas' },
-      { id: 'consumo', nome: 'Consumo e custos', tabela: 'consumo' },
+      { id: 'inadimplencia', nome: 'Inadimplência', tabela: 'faturas' },
+      { id: 'custos', nome: 'Custos fixos', tabela: 'custos' },
+      { id: 'consumo', nome: 'Consumo de IA', tabela: 'consumo' },
     ],
   },
   {
     id: 'ia', nome: 'Operação de IA', sigla: 'IA', cor: '#534AB7',
-    descricao: 'Agentes ativos, chaves, consumo de tokens e implantação.',
+    descricao: 'Saúde dos agentes, implantações, incidentes e consumo de tokens.',
     areas: [
+      { id: 'saude', nome: 'Saúde dos agentes', tabela: 'agentes' },
       { id: 'agentes', nome: 'Agentes', tabela: 'agentes' },
+      { id: 'implantacoes', nome: 'Implantações', tabela: 'implantacoes' },
+      { id: 'incidentes', nome: 'Incidentes', tabela: 'incidentes' },
       { id: 'consumo', nome: 'Consumo de tokens', tabela: 'consumo' },
       { id: 'catalogo', nome: 'Planos e modelos', tabela: 'planos' },
     ],
   },
   {
     id: 'acessos', nome: 'Painel de Acessos', sigla: 'PA', cor: '#26215C',
-    descricao: 'Usuários, equipes, o que cada um acessa e pedidos de cadastro.',
+    descricao: 'Usuários, equipes, pedidos de cadastro, regras de segurança e auditoria.',
     areas: [
       { id: 'usuarios', nome: 'Usuários', tabela: 'usuarios' },
       { id: 'equipes', nome: 'Equipes', tabela: 'equipes' },
       { id: 'solicitacoes', nome: 'Pedidos de acesso', tabela: 'usuarios' },
+      { id: 'seguranca', nome: 'Regras de segurança', tabela: 'configuracoes' },
       { id: 'auditoria', nome: 'Auditoria', tabela: 'auditoria' },
     ],
   },
@@ -135,9 +164,20 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'chamados', nome: 'Chamados', descricao: 'Suporte e sob medida', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'faturas', nome: 'Faturas', descricao: 'Cobrança mensal', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'dadosclientes', nome: 'Dados dos clientes', descricao: 'Contatos e vendas dentro do CRM de cada cliente (LGPD)', privilegios: ['ler'] },
+  { id: 'membrosclientes', nome: 'Usuários dos clientes', descricao: 'Quem entra no portal de cada cliente: aprovar, bloquear, trocar perfil', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'vercomo', nome: 'Ver como o cliente', descricao: 'Abrir o portal de um cliente em modo só leitura (fica na auditoria)', privilegios: ['ler'] },
   { id: 'usuarios', nome: 'Usuários', descricao: 'Pessoas da empresa e pedidos de cadastro', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'equipes', nome: 'Equipes', descricao: 'Equipes e os acessos delas', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'auditoria', nome: 'Auditoria', descricao: 'Registro de quem fez o quê', privilegios: ['ler'] },
+  { id: 'atividades', nome: 'Atividades', descricao: 'Ligações, reuniões e tarefas de vendas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'propostas', nome: 'Propostas', descricao: 'Propostas comerciais enviadas aos clientes', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'metas', nome: 'Metas', descricao: 'Metas mensais de venda por pessoa', privilegios: ['ler', 'editar'] },
+  { id: 'artigos', nome: 'Base de conhecimento', descricao: 'Artigos de ajuda e respostas prontas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'lgpd', nome: 'Pedidos de titulares', descricao: 'Pedidos de acesso, correção e exclusão de dados (LGPD)', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'configuracoes', nome: 'Regras de segurança', descricao: 'Políticas de acesso, prazos e sessões', privilegios: ['ler', 'editar'] },
 ]
 
 export const NOME_PRIVILEGIO: Record<Privilegio, string> = {
@@ -161,6 +201,7 @@ export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: stri
   { id: 'faturas.valor', tabela: 'faturas', nome: 'Valor das faturas', porque: 'Financeiro' },
   { id: 'agentes.chave', tabela: 'agentes', nome: 'Chave do agente', porque: 'Segredo técnico' },
   { id: 'dadosclientes.telefone', tabela: 'dadosclientes', nome: 'Telefone dos contatos dos clientes', porque: 'Dado pessoal (LGPD)' },
+  { id: 'membrosclientes.email', tabela: 'membrosclientes', nome: 'E-mail dos usuários dos clientes', porque: 'Dado pessoal' },
   { id: 'usuarios.email', tabela: 'usuarios', nome: 'E-mail dos usuários', porque: 'Dado pessoal' },
 ]
 
