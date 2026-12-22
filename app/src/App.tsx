@@ -17,6 +17,8 @@ import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './
 import { Resultado, ReceitaRecorrente, Faturas, Inadimplencia, CustosFixos } from './pages/Financeiro'
 import { SaudeAgentes, AgentesIA, Implantacoes, Incidentes } from './pages/IA'
 import { Inicio, BuscaGlobal, Sino } from './pages/Inicio'
+import { PaineisDoApp } from './pages/Paineis'
+import { Desenvolvimento } from './pages/Desenvolvimento'
 import { InicioPortal, CrmPortal, AgentesPortal, ConsumoPortal, ContratarPortal, ChamadosPortal, MembrosPortal, ContratosPortal } from './pages/Portal'
 
 function useRota() {
@@ -35,6 +37,13 @@ const ir = (caminho: string) => { window.location.hash = `/${caminho}` }
 // ---------------- Tela interna (LN) ----------------
 type Pagina = (id?: string) => ReactElement
 const PAGINAS: Record<string, Pagina> = {
+  'vendas/paineis': (id) => <PaineisDoApp app="vendas" abrirId={id} />,
+  'atendimento/paineis': (id) => <PaineisDoApp app="atendimento" abrirId={id} />,
+  'contratos/paineis': (id) => <PaineisDoApp app="contratos" abrirId={id} />,
+  'financeiro/paineis': (id) => <PaineisDoApp app="financeiro" abrirId={id} />,
+  'ia/paineis': (id) => <PaineisDoApp app="ia" abrirId={id} />,
+  'ia/desenvolvimento': () => <Desenvolvimento />,
+  'acessos/paineis': (id) => <PaineisDoApp app="acessos" abrirId={id} />,
   'vendas/resumo': () => <ResumoVendas />,
   'vendas/atividades': () => <Atividades />,
   'vendas/oportunidades': () => <Oportunidades />,

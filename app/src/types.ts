@@ -1,4 +1,4 @@
-import type { Acessos } from './lib/acessos'
+import type { Acessos, AppId } from './lib/acessos'
 
 export type TipoConta = 'principal' | 'parceiro' | 'cliente' | 'direto'
 export type PapelCliente = 'admin_cliente' | 'gestor' | 'operador' | 'leitura'
@@ -301,6 +301,75 @@ export interface Configuracoes {
   }
 }
 
+// ---------------- Exibições e painéis (personalização) ----------------
+export type Operador =
+  | 'igual' | 'diferente' | 'contem' | 'nao_contem' | 'comeca' | 'termina'
+  | 'maior' | 'maior_igual' | 'menor' | 'menor_igual' | 'entre'
+  | 'em' | 'antes' | 'depois' | 'hoje' | 'ontem' | 'amanha' | 'ultimos_dias' | 'proximos_dias' | 'mais_de_dias'
+  | 'esta_semana' | 'este_mes' | 'mes_passado' | 'proximo_mes' | 'este_ano'
+  | 'um_de' | 'nenhum_de' | 'sou_eu' | 'minhas_equipes'
+  | 'sim' | 'nao' | 'vazio' | 'preenchido'
+
+export interface Condicao {
+  tipo: 'condicao'
+  id: string
+  campo: string
+  operador: Operador
+  valor?: string | number | string[]
+  valor2?: string | number
+}
+
+export interface GrupoFiltro {
+  tipo: 'grupo'
+  id: string
+  juncao: 'e' | 'ou'
+  itens: (Condicao | GrupoFiltro)[]
+}
+
+export interface Exibicao {
+  id: string
+  nome: string
+  descricao?: string
+  tabela: string // id da tabela no catálogo de metadados
+  colunas: string[]
+  filtro: GrupoFiltro
+  ordem?: { campo: string; direcao: 'asc' | 'desc' }
+  sistema: boolean // true = vale para todos; false = pessoal
+  donoId?: string
+  atualizadaEm: string
+}
+
+export type TipoVisual = 'numero' | 'lista' | 'barras' | 'colunas' | 'rosca' | 'linha'
+export type Agregacao = 'contagem' | 'soma' | 'media' | 'minimo' | 'maximo'
+
+export interface ComponentePainel {
+  id: string
+  titulo: string
+  exibicaoId?: string // vazio = espaço reservado do formato
+  visual: TipoVisual
+  agruparPor?: string
+  periodo?: 'dia' | 'semana' | 'mes'
+  agregacao: Agregacao
+  campoValor?: string
+  limite?: number
+  largura: 1 | 2 | 3 | 4
+}
+
+export type FormatoPainel = 'visao4' | 'regular3' | 'destaque3' | 'duas2' | 'branco'
+
+export interface Painel {
+  id: string
+  nome: string
+  descricao?: string
+  app: AppId | 'geral'
+  formato: FormatoPainel
+  colunas: 2 | 3 | 4
+  componentes: ComponentePainel[]
+  sistema: boolean
+  donoId?: string
+  atualizadoEm: string
+}
+
 export interface Banco {
   versao: number
   contas: Conta[]
@@ -324,5 +393,7 @@ export interface Banco {
   custos: Custo[]
   implantacoes: Implantacao[]
   incidentes: Incidente[]
+  exibicoes: Exibicao[]
+  paineis: Painel[]
   config: Configuracoes
 }

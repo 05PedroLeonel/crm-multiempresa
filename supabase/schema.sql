@@ -518,3 +518,43 @@ create policy cli_mensagens on mensagens for select using (
   tipo <> 'nota' and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));
 create policy cli_mensagens_criar on mensagens for insert with check (
   tipo = 'cliente' and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));
+
+-- =====================================================================
+-- Exibições (filtros salvos) e painéis — área Desenvolvimento
+-- O filtro é guardado em JSON e aplicado DEPOIS das regras acima:
+-- a mesma exibição traz registros diferentes para cada pessoa.
+-- =====================================================================
+create table exibicoes (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, descricao text,
+  tabela text not null,                  -- id da tabela no catálogo de metadados
+  colunas text[] not null default '{}',
+  filtro jsonb not null,                 -- { juncao: 'e'|'ou', itens: [condição | grupo] }
+  ordem jsonb,
+  sistema boolean not null default false, -- true = para todos
+  dono_id uuid references membros(id),
+  atualizada_em timestamptz not null default now()
+);
+
+create table paineis (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, descricao text,
+  app text not null,                      -- 'geral' (Início) ou o aplicativo
+  formato text not null, colunas int not null check (colunas between 2 and 4),
+  componentes jsonb not null default '[]',
+  sistema boolean not null default false,
+  dono_id uuid references membros(id),
+  atualizado_em timestamptz not null default now()
+);
+
+alter table exibicoes enable row level security;
+alter table paineis enable row level security;
+
+-- Todo mundo da LN lê as do sistema e as suas; cria e mexe nas suas.
+-- Publicar para todos exige o acesso "Personalização do sistema".
+create policy ln_exibicoes on exibicoes for select using (sou_interno() and (sistema or dono_id = eu_id()));
+create policy ln_exibicoes_minhas on exibicoes for all using (sou_interno() and not sistema and dono_id = eu_id()) with check (not sistema and dono_id = eu_id());
+create policy ln_exibicoes_sistema on exibicoes for all using (sistema and meu_nivel('personalizacao', 'editar') > 0) with check (meu_nivel('personalizacao', 'editar') > 0);
+create policy ln_paineis on paineis for select using (sou_interno() and (sistema or dono_id = eu_id()));
+create policy ln_paineis_meus on paineis for all using (sou_interno() and not sistema and dono_id = eu_id()) with check (not sistema and dono_id = eu_id());
+create policy ln_paineis_sistema on paineis for all using (sistema and meu_nivel('personalizacao', 'editar') > 0) with check (meu_nivel('personalizacao', 'editar') > 0);

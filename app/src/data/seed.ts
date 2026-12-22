@@ -8,7 +8,8 @@ export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 
 export const EMPRESA_PRINCIPAL = 'ln'
 export const NOME_EMPRESA = 'LN'
-export const VERSAO_BANCO = 6
+import { exibicoesIniciais, paineisIniciais } from './personalizacao'
+export const VERSAO_BANCO = 7
 
 function aleatorio(semente: number) {
   let s = semente
@@ -129,6 +130,7 @@ const EQUIPES: Equipe[] = [
       implantacoes: { ler: 3, criar: 3, editar: 3 },
       incidentes: { ler: 3, criar: 3, editar: 3 },
       artigos: { ler: 3, criar: 3, editar: 3 },
+      personalizacao: { ler: 3, criar: 3, editar: 3, apagar: 3 },
     }, { 'agentes.chave': 3, 'consumo.custo': 1 }),
   },
   {
@@ -305,7 +307,7 @@ function mesAtual(delta = 0) {
   return d.toISOString().slice(0, 7)
 }
 
-function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' | 'mensagens' | 'lgpd' | 'custos' | 'implantacoes' | 'incidentes' | 'config'> {
+function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' | 'mensagens' | 'lgpd' | 'custos' | 'implantacoes' | 'incidentes' | 'exibicoes' | 'paineis' | 'config'> {
   return {
     atividades: [
       { id: 'at-1', tipo: 'ligacao', titulo: 'Ligar para a Luana sobre o desconto', oportunidadeId: 'op-4', donoId: 'u-rafael', quando: dia(0), concluida: false },
@@ -368,6 +370,8 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'in-2', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(4, 19), tipo: 'lentidao', descricao: 'Respostas levando mais de 20 segundos entre 19h e 19h30.', resolvido: true },
       { id: 'in-3', agenteId: 'ag-uai-atendimento', contaId: 'uai', quando: hora(6, 3), tipo: 'erro', descricao: 'Falha ao enviar mensagem pelo WhatsApp (número desconectado por 12 min).', resolvido: true },
     ],
+    exibicoes: exibicoesIniciais(),
+    paineis: paineisIniciais(),
     config: {
       sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
       politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3 },

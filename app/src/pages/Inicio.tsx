@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAcesso, useDados } from '../lib/store'
-import { reais, numero, data, dataHora, receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE } from '../lib/formato'
+import { data, dataHora } from '../lib/formato'
 import { type AppId } from '../lib/acessos'
 import { Avatar, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL, dia } from '../data/seed'
 import { sla } from './Atendimento'
 import { irPara } from './Clientes'
+import { PainelApp } from './Paineis'
 
 const DIA = 86400000
 
@@ -90,14 +91,14 @@ export function Inicio({ aviso }: { aviso?: string }) {
   const acesso = useAcesso()
   const u = acesso.usuario!
   const apps = acesso.appsDisponiveis()
-  const pendencias = usePendencias()
+  // No início ficam de fora cobranças e atividades (elas aparecem nos aplicativos e no sino)
+  const pendencias = usePendencias().filter((p) => p.id !== 'vencidas' && p.id !== 'atividades')
   const hora = new Date().getHours()
   const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'
   const hojeTxt = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
   const hoje = hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1)
   const equipes = u.equipes.map((id) => banco.equipes.find((e) => e.id === id)).filter(Boolean)
   const historico = (acesso.pode('auditoria', 'ler') ? banco.auditoria : banco.auditoria.filter((a) => a.quem === u.nome)).slice(0, 6)
-  const kpis = useKpis()
 
   return (
     <div className="inicio">
@@ -113,24 +114,15 @@ export function Inicio({ aviso }: { aviso?: string }) {
           </div>
         </div>
         <div className="atalhos">
-          {acesso.pode('atividades', 'criar') && <a className="atalho" href="#/vendas/atividades">+ Atividade</a>}
           {acesso.pode('oportunidades', 'criar') && <a className="atalho" href="#/vendas/oportunidades">+ Oportunidade</a>}
           {acesso.pode('chamados', 'criar') && <a className="atalho" href="#/atendimento/fila">+ Chamado</a>}
           <a className="atalho" href="#/ajuda">Preciso de ajuda</a>
         </div>
       </section>
 
-      {kpis.length > 0 && (
-        <div className="grade-indicadores inicio-kpis">
-          {kpis.map((k) => (
-            <a key={k.rotulo} className="indicador clicavel" href={`#/${k.ir}`}>
-              <span className="rotulo">{k.rotulo}</span>
-              <strong className="valor">{k.valor}</strong>
-              {k.detalhe && <span className="detalhe">{k.detalhe}</span>}
-            </a>
-          ))}
-        </div>
-      )}
+      <section className="inicio-painel">
+        <PainelApp app="geral" compacto />
+      </section>
 
       <div className="inicio-colunas">
         <section className="painel">
@@ -187,41 +179,6 @@ export function Inicio({ aviso }: { aviso?: string }) {
       )}
     </div>
   )
-}
-
-function useKpis() {
-  const { banco, usuario } = useDados()
-  const acesso = useAcesso()
-  const k: { rotulo: string; valor: string; detalhe?: string; ir: string }[] = []
-  if (!usuario) return k
-  if (acesso.temApp('atendimento')) {
-    const ch = acesso.filtrar('chamados', banco.chamados).filter((c) => !['entregue', 'recusado'].includes(c.status))
-    const estourados = ch.filter((c) => piorSla(c, banco.config) === 'estourado').length
-    k.push({ rotulo: 'Chamados abertos', valor: String(ch.length), detalhe: estourados ? `${estourados} fora do prazo` : 'todos no prazo', ir: 'atendimento/painel' })
-  }
-  if (acesso.temApp('vendas')) {
-    const ops = acesso.filtrar('oportunidades', banco.oportunidades).filter((o) => !['ganha', 'perdida'].includes(o.etapa))
-    const prev = ops.reduce((s, o) => s + o.valorMensal * (ETAPAS_OPORTUNIDADE.find((e) => e.id === o.etapa)?.chance ?? 0), 0)
-    k.push({ rotulo: 'Oportunidades em aberto', valor: String(ops.length), detalhe: acesso.campo('oportunidades.valor') >= 2 ? `${reais(prev)}/mês previstos` : undefined, ir: 'vendas/oportunidades' })
-  }
-  if (acesso.temApp('financeiro') && acesso.campo('faturas.valor') >= 2) {
-    const mrr = banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL).reduce((s, c) => s + receitaConta(banco, c.id), 0)
-    k.push({ rotulo: 'Receita mensal', valor: reais(mrr), detalhe: 'contratos assinados', ir: 'financeiro/recorrente' })
-  }
-  if (acesso.temApp('ia')) {
-    const ag = acesso.filtrar('agentes', banco.agentes)
-    const r = somaConsumo(banco.consumo.filter((c) => ag.some((a) => a.id === c.agenteId)))
-    k.push({ rotulo: 'Agentes no ar', valor: String(ag.filter((a) => a.status === 'ativo').length), detalhe: `${numero(r.respostas)} respostas em 30 dias`, ir: 'ia/saude' })
-  }
-  if (acesso.temApp('contratos')) {
-    const c = acesso.filtrar('contratos', banco.contratos)
-    k.push({ rotulo: 'Contratos assinados', valor: String(c.filter((x) => x.status === 'assinado').length), detalhe: `${c.filter((x) => x.status === 'enviado').length} esperando assinatura`, ir: 'contratos/painel' })
-  }
-  if (acesso.temApp('acessos')) {
-    const ativos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo').length
-    k.push({ rotulo: 'Pessoas na LN', valor: String(ativos), detalhe: `${banco.equipes.length} equipes`, ir: 'acessos/usuarios' })
-  }
-  return k
 }
 
 // ---------------------------------------------------------------------

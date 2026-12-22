@@ -1,0 +1,404 @@
+// =====================================================================
+// Catálogo de tabelas e campos (os "metadados" do CRM, como no Dataverse).
+// É daqui que a área Desenvolvimento tira as tabelas, os campos e os tipos
+// para montar exibições (filtros salvos) e os painéis.
+// =====================================================================
+import type { Banco } from '../types'
+import type { AppId, CampoId, TabelaId } from './acessos'
+import { receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, NOME_TIPO } from './formato'
+import { PLANOS, planoPorId, EMPRESA_PRINCIPAL } from '../data/seed'
+import { sla } from '../pages/Atendimento'
+
+export type TipoCampo = 'texto' | 'numero' | 'moeda' | 'data' | 'opcao' | 'booleano' | 'referencia'
+export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas'
+
+export interface Opcao { valor: string; nome: string }
+
+export interface CampoMeta {
+  id: string
+  nome: string
+  tipo: TipoCampo
+  opcoes?: Opcao[]
+  ref?: TabelaRef
+  sensivel?: CampoId
+  calculado?: boolean
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ler: (r: any, b: Banco) => unknown
+}
+
+export interface TabelaMeta {
+  id: string
+  nome: string // singular
+  plural: string
+  descricao: string
+  acesso: TabelaId // tabela do Painel de Acessos que controla quem lê
+  app: AppId
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  linhas: (b: Banco) => any[]
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  titulo: (r: any, b: Banco) => string
+  campos: CampoMeta[]
+}
+
+const op = (m: Record<string, string>): Opcao[] => Object.entries(m).map(([valor, nome]) => ({ valor, nome }))
+const DIA = 86400000
+const diasEntre = (iso?: string) => (iso ? Math.round((new Date((iso.length === 10 ? iso + 'T12:00:00' : iso)).getTime() - Date.now()) / DIA) : null)
+
+const STATUS_CONTA = op({ ativa: 'Ativa', negociacao: 'Em negociação', pausada: 'Pausada' })
+const TIPO_CONTA = op(NOME_TIPO)
+const ETAPA_OP = ETAPAS_OPORTUNIDADE.map((e) => ({ valor: e.id, nome: e.nome }))
+const ORIGEM_OP = op({ cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual' })
+const STATUS_CONTRATO = op({ rascunho: 'Rascunho', enviado: 'Enviado', assinado: 'Assinado', encerrado: 'Encerrado' })
+const STATUS_FATURA = op({ aberta: 'Aberta', paga: 'Paga', vencida: 'Vencida' })
+const STATUS_CHAMADO = op(NOME_STATUS_CHAMADO)
+const PRIORIDADE = op({ alta: 'Alta', media: 'Média', baixa: 'Baixa' })
+const CANAL_CHAMADO = op({ portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' })
+const SITUACAO_SLA = op({ ok: 'No prazo', risco: 'Perto de vencer', estourado: 'Estourado', cumprido: 'Cumprido', perdido: 'Cumprido com atraso' })
+const STATUS_AGENTE = op({ ativo: 'Ativo', ativando: 'Ativando', pausado: 'Pausado' })
+const CANAL_AGENTE = op({ whatsapp: 'WhatsApp', crm: 'CRM', site: 'Site', 'crm+whatsapp': 'CRM + WhatsApp' })
+const ETAPA_IMPL = op({ configurar: 'Configurar', testar: 'Testar', homologar: 'Cliente homologa', publicado: 'No ar' })
+const TIPO_INCIDENTE = op({ erro: 'Erro', lentidao: 'Lentidão', fora_do_ar: 'Fora do ar', resposta_ruim: 'Resposta ruim' })
+const TIPO_LGPD = op({ acesso: 'Acesso aos dados', correcao: 'Correção', exclusao: 'Exclusão', portabilidade: 'Portabilidade' })
+const STATUS_LGPD = op({ aberta: 'Aberto', em_analise: 'Em análise', concluida: 'Concluído', negada: 'Negado' })
+const CATEGORIA_CUSTO = op({ infra: 'Infraestrutura', ferramenta: 'Ferramentas', pessoal: 'Pessoal', outros: 'Outros' })
+const TIPO_ATIVIDADE = op({ tarefa: 'Tarefa', ligacao: 'Ligação', reuniao: 'Reunião', email: 'E-mail' })
+const STATUS_PROPOSTA = op({ rascunho: 'Rascunho', enviada: 'Enviada', aceita: 'Aceita', recusada: 'Recusada' })
+const STATUS_MEMBRO = op({ ativo: 'Ativo', pendente: 'Esperando liberação', bloqueado: 'Bloqueado' })
+const PAPEL_CLIENTE = op({ admin_cliente: 'Administrador da empresa', gestor: 'Gestor', operador: 'Operador', leitura: 'Só leitura' })
+
+const ref = (id: string, nome: string, r: TabelaRef, ler: CampoMeta['ler']): CampoMeta => ({ id, nome, tipo: 'referencia', ref: r, ler })
+const conta = (): CampoMeta => ref('contaId', 'Conta', 'contas', (r) => r.contaId)
+const criadoEm = (campo: string, nome = 'Criado em'): CampoMeta => ({ id: campo, nome, tipo: 'data', ler: (r) => r[campo] })
+
+export const TABELAS_META: TabelaMeta[] = [
+  {
+    id: 'contas', nome: 'Conta', plural: 'Contas', app: 'vendas', acesso: 'contas', descricao: 'Empresas e pessoas que são clientes ou parceiras',
+    linhas: (b) => b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL), titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_CONTA.filter((o) => o.valor !== 'principal'), ler: (r) => r.tipo },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_CONTA, ler: (r) => r.status },
+      { id: 'desconto', nome: 'Desconto (%)', tipo: 'numero', sensivel: 'contas.desconto', ler: (r) => Math.round(r.desconto * 100) },
+      ref('donoId', 'Responsável na LN', 'usuarios', (r) => r.donoId),
+      { id: 'codigoConvite', nome: 'Código de convite', tipo: 'texto', ler: (r) => r.codigoConvite },
+      { id: 'documento', nome: 'CPF/CNPJ', tipo: 'texto', ler: (r) => r.documento },
+      criadoEm('criadaEm', 'Criada em'),
+      { id: 'receita', nome: 'Receita mensal', tipo: 'moeda', calculado: true, sensivel: 'faturas.valor', ler: (r, b) => receitaConta(b, r.id) },
+      { id: 'agentes', nome: 'Agentes contratados', tipo: 'numero', calculado: true, ler: (r, b) => b.agentes.filter((a) => a.contaId === r.id).length },
+      { id: 'usuarios', nome: 'Usuários no portal', tipo: 'numero', calculado: true, ler: (r, b) => b.membros.filter((m) => m.contaId === r.id && m.status === 'ativo').length },
+      { id: 'chamadosAbertos', nome: 'Chamados abertos', tipo: 'numero', calculado: true, ler: (r, b) => b.chamados.filter((c) => c.contaId === r.id && !['entregue', 'recusado'].includes(c.status)).length },
+      { id: 'faturaVencida', nome: 'Tem fatura vencida', tipo: 'booleano', calculado: true, ler: (r, b) => b.faturas.some((f) => f.contaId === r.id && f.status === 'vencida') },
+    ],
+  },
+  {
+    id: 'oportunidades', nome: 'Oportunidade', plural: 'Oportunidades', app: 'vendas', acesso: 'oportunidades', descricao: 'Negócios no funil de vendas',
+    linhas: (b) => b.oportunidades, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'empresa', nome: 'Empresa', tipo: 'texto', ler: (r) => r.empresa },
+      { id: 'contato', nome: 'Contato', tipo: 'texto', ler: (r) => r.contato },
+      { id: 'email', nome: 'E-mail do contato', tipo: 'texto', ler: (r) => r.email },
+      { id: 'etapa', nome: 'Etapa', tipo: 'opcao', opcoes: ETAPA_OP, ler: (r) => r.etapa },
+      { id: 'valorMensal', nome: 'Valor mensal', tipo: 'moeda', sensivel: 'oportunidades.valor', ler: (r) => r.valorMensal },
+      { id: 'valorPonderado', nome: 'Valor ponderado (× chance)', tipo: 'moeda', calculado: true, sensivel: 'oportunidades.valor', ler: (r) => r.valorMensal * (ETAPAS_OPORTUNIDADE.find((e) => e.id === r.etapa)?.chance ?? 0) },
+      { id: 'chance', nome: 'Chance de fechar (%)', tipo: 'numero', calculado: true, ler: (r) => Math.round((ETAPAS_OPORTUNIDADE.find((e) => e.id === r.etapa)?.chance ?? 0) * 100) },
+      ref('planoId', 'Plano de interesse', 'planos', (r) => r.planoId),
+      { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: ORIGEM_OP, ler: (r) => r.origem },
+      ref('donoId', 'Responsável', 'usuarios', (r) => r.donoId),
+      ref('equipeId', 'Fila da equipe', 'equipes', (r) => r.equipeId),
+      conta(),
+      criadoEm('criadaEm', 'Criada em'),
+      { id: 'aberta', nome: 'Em aberto', tipo: 'booleano', calculado: true, ler: (r) => !['ganha', 'perdida'].includes(r.etapa) },
+    ],
+  },
+  {
+    id: 'propostas', nome: 'Proposta', plural: 'Propostas', app: 'vendas', acesso: 'propostas', descricao: 'Propostas comerciais',
+    linhas: (b) => b.propostas, titulo: (r) => `${r.numero} · ${r.empresa}`,
+    campos: [
+      { id: 'numero', nome: 'Número', tipo: 'texto', ler: (r) => r.numero },
+      { id: 'empresa', nome: 'Empresa', tipo: 'texto', ler: (r) => r.empresa },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_PROPOSTA, ler: (r) => r.status },
+      { id: 'total', nome: 'Total mensal', tipo: 'moeda', calculado: true, sensivel: 'oportunidades.valor', ler: (r) => r.itens.reduce((s: number, i: { planoId: string; qtd: number }) => s + (planoPorId(i.planoId)?.preco_mensal ?? 0) * i.qtd, 0) * (1 - r.desconto) },
+      { id: 'desconto', nome: 'Desconto (%)', tipo: 'numero', ler: (r) => Math.round(r.desconto * 100) },
+      { id: 'itens', nome: 'Quantidade de itens', tipo: 'numero', calculado: true, ler: (r) => r.itens.reduce((s: number, i: { qtd: number }) => s + i.qtd, 0) },
+      { id: 'validade', nome: 'Validade', tipo: 'data', ler: (r) => r.validade },
+      ref('oportunidadeId', 'Oportunidade', 'oportunidades', (r) => r.oportunidadeId),
+      ref('donoId', 'Responsável', 'usuarios', (r) => r.donoId),
+      criadoEm('criadaEm', 'Criada em'),
+    ],
+  },
+  {
+    id: 'atividades', nome: 'Atividade', plural: 'Atividades', app: 'vendas', acesso: 'atividades', descricao: 'Ligações, reuniões, e-mails e tarefas',
+    linhas: (b) => b.atividades, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Assunto', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_ATIVIDADE, ler: (r) => r.tipo },
+      { id: 'quando', nome: 'Data', tipo: 'data', ler: (r) => r.quando },
+      { id: 'concluida', nome: 'Concluída', tipo: 'booleano', ler: (r) => r.concluida },
+      { id: 'atrasada', nome: 'Atrasada', tipo: 'booleano', calculado: true, ler: (r) => !r.concluida && (diasEntre(r.quando) ?? 0) < 0 },
+      ref('donoId', 'Responsável', 'usuarios', (r) => r.donoId),
+      ref('oportunidadeId', 'Oportunidade', 'oportunidades', (r) => r.oportunidadeId),
+      conta(),
+      { id: 'notas', nome: 'Anotações', tipo: 'texto', ler: (r) => r.notas },
+    ],
+  },
+  {
+    id: 'metas', nome: 'Meta', plural: 'Metas', app: 'vendas', acesso: 'metas', descricao: 'Metas mensais por vendedor',
+    linhas: (b) => b.metas, titulo: (r, b) => `${b.membros.find((m) => m.id === r.donoId)?.nome} · ${r.mes}`,
+    campos: [
+      ref('donoId', 'Vendedor', 'usuarios', (r) => r.donoId),
+      { id: 'mes', nome: 'Mês (AAAA-MM)', tipo: 'texto', ler: (r) => r.mes },
+      { id: 'valor', nome: 'Meta', tipo: 'moeda', sensivel: 'oportunidades.valor', ler: (r) => r.valor },
+    ],
+  },
+  {
+    id: 'chamados', nome: 'Chamado', plural: 'Chamados', app: 'atendimento', acesso: 'chamados', descricao: 'Suporte, sob medida e pedidos internos',
+    linhas: (b) => b.chamados, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: op({ suporte: 'Suporte', sob_medida: 'Sob medida', interno: 'Interno' }), ler: (r) => r.tipo },
+      { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: op({ externo: 'Cliente', interno: 'Equipe da LN' }), ler: (r) => r.origem },
+      { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: CANAL_CHAMADO, ler: (r) => r.canal },
+      { id: 'categoria', nome: 'Categoria', tipo: 'texto', ler: (r) => r.categoria },
+      { id: 'nivel', nome: 'Nível', tipo: 'opcao', opcoes: op({ '1': 'N1', '2': 'N2' }), ler: (r) => String(r.nivel) },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_CHAMADO, ler: (r) => r.status },
+      { id: 'prioridade', nome: 'Prioridade', tipo: 'opcao', opcoes: PRIORIDADE, ler: (r) => r.prioridade },
+      ref('equipeId', 'Fila', 'equipes', (r) => r.equipeId),
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      ref('solicitanteId', 'Solicitante', 'pessoas', (r) => r.solicitanteId),
+      conta(),
+      criadoEm('criadoEm', 'Aberto em'),
+      { id: 'prazo', nome: 'Prazo combinado', tipo: 'data', ler: (r) => r.prazo },
+      { id: 'primeiraRespostaEm', nome: 'Primeira resposta em', tipo: 'data', ler: (r) => r.primeiraRespostaEm },
+      { id: 'resolvidoEm', nome: 'Resolvido em', tipo: 'data', ler: (r) => r.resolvidoEm },
+      { id: 'avaliacao', nome: 'Avaliação (1 a 5)', tipo: 'numero', ler: (r) => r.avaliacao },
+      { id: 'aberto', nome: 'Em aberto', tipo: 'booleano', calculado: true, ler: (r) => !['entregue', 'recusado'].includes(r.status) },
+      { id: 'slaResposta', nome: 'Prazo de resposta', tipo: 'opcao', opcoes: SITUACAO_SLA, calculado: true, ler: (r, b) => sla(r, b.config).resposta },
+      { id: 'slaSolucao', nome: 'Prazo de solução', tipo: 'opcao', opcoes: SITUACAO_SLA, calculado: true, ler: (r, b) => sla(r, b.config).solucao },
+      { id: 'idadeDias', nome: 'Dias em aberto', tipo: 'numero', calculado: true, ler: (r) => Math.max(0, -(diasEntre(r.criadoEm) ?? 0)) },
+      { id: 'mensagens', nome: 'Mensagens na conversa', tipo: 'numero', calculado: true, ler: (r, b) => b.mensagens.filter((m) => m.chamadoId === r.id).length },
+      { id: 'valorProjeto', nome: 'Valor do projeto', tipo: 'moeda', sensivel: 'contratos.valor', ler: (r) => r.valorProjeto },
+      { id: 'valorMensal', nome: 'Mensalidade do projeto', tipo: 'moeda', sensivel: 'contratos.valor', ler: (r) => r.valorMensal },
+    ],
+  },
+  {
+    id: 'artigos', nome: 'Artigo', plural: 'Artigos de ajuda', app: 'atendimento', acesso: 'artigos', descricao: 'Base de conhecimento e respostas prontas',
+    linhas: (b) => b.artigos, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'categoria', nome: 'Categoria', tipo: 'texto', ler: (r) => r.categoria },
+      { id: 'publico', nome: 'Visível para clientes', tipo: 'booleano', ler: (r) => r.publico },
+      { id: 'usos', nome: 'Vezes usado', tipo: 'numero', ler: (r) => r.usos },
+      ref('autorId', 'Autor', 'usuarios', (r) => r.autorId),
+      criadoEm('atualizadoEm', 'Atualizado em'),
+    ],
+  },
+  {
+    id: 'membrosclientes', nome: 'Usuário de cliente', plural: 'Usuários dos clientes', app: 'atendimento', acesso: 'membrosclientes', descricao: 'Pessoas que entram no portal de cada cliente',
+    linhas: (b) => b.membros.filter((m) => m.tipo === 'cliente'), titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'email', nome: 'E-mail', tipo: 'texto', sensivel: 'membrosclientes.email', ler: (r) => r.email },
+      { id: 'papel', nome: 'Perfil', tipo: 'opcao', opcoes: PAPEL_CLIENTE, ler: (r) => r.papel },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_MEMBRO, ler: (r) => r.status },
+      conta(),
+      criadoEm('criadoEm', 'Cadastrado em'),
+      { id: 'ultimoAcesso', nome: 'Último acesso', tipo: 'data', ler: (r) => r.ultimoAcesso },
+    ],
+  },
+  {
+    id: 'contratos', nome: 'Contrato', plural: 'Contratos', app: 'contratos', acesso: 'contratos', descricao: 'Contrato-mestre e anexos de plano',
+    linhas: (b) => b.contratos, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: op({ mestre: 'Contrato-mestre', anexo: 'Anexo' }), ler: (r) => r.tipo },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_CONTRATO, ler: (r) => r.status },
+      conta(),
+      ref('planoId', 'Plano', 'planos', (r) => r.planoId),
+      { id: 'inicio', nome: 'Início', tipo: 'data', ler: (r) => r.inicio },
+      { id: 'fim', nome: 'Fim', tipo: 'data', ler: (r) => r.fim },
+      { id: 'diasParaVencer', nome: 'Dias para vencer', tipo: 'numero', calculado: true, ler: (r) => diasEntre(r.fim) },
+      { id: 'renovacaoAutomatica', nome: 'Renova sozinho', tipo: 'booleano', ler: (r) => !!r.renovacaoAutomatica },
+      { id: 'valorMensal', nome: 'Valor mensal (cheio)', tipo: 'moeda', sensivel: 'contratos.valor', ler: (r) => r.valorMensal },
+      { id: 'valorFinal', nome: 'Valor mensal com desconto', tipo: 'moeda', calculado: true, sensivel: 'contratos.valor', ler: (r) => r.valorMensal * (1 - r.desconto) },
+      { id: 'desconto', nome: 'Desconto (%)', tipo: 'numero', ler: (r) => Math.round(r.desconto * 100) },
+      { id: 'assinaturas', nome: 'Assinaturas', tipo: 'numero', calculado: true, ler: (r) => r.assinaturas?.length ?? 0 },
+    ],
+  },
+  {
+    id: 'lgpd', nome: 'Pedido de titular', plural: 'Pedidos de titulares (LGPD)', app: 'contratos', acesso: 'lgpd', descricao: 'Acesso, correção, portabilidade e exclusão de dados',
+    linhas: (b) => b.lgpd, titulo: (r) => `${r.titular} · ${r.tipo}`,
+    campos: [
+      { id: 'titular', nome: 'Titular', tipo: 'texto', ler: (r) => r.titular },
+      { id: 'email', nome: 'E-mail do titular', tipo: 'texto', ler: (r) => r.email },
+      { id: 'tipo', nome: 'Pedido', tipo: 'opcao', opcoes: TIPO_LGPD, ler: (r) => r.tipo },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_LGPD, ler: (r) => r.status },
+      conta(),
+      { id: 'abertaEm', nome: 'Aberto em', tipo: 'data', ler: (r) => r.abertaEm },
+      { id: 'prazo', nome: 'Prazo', tipo: 'data', ler: (r) => r.prazo },
+      { id: 'diasPrazo', nome: 'Dias até o prazo', tipo: 'numero', calculado: true, ler: (r) => diasEntre(r.prazo) },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+    ],
+  },
+  {
+    id: 'faturas', nome: 'Fatura', plural: 'Faturas', app: 'financeiro', acesso: 'faturas', descricao: 'Cobrança mensal das contas',
+    linhas: (b) => b.faturas, titulo: (r, b) => `${b.contas.find((c) => c.id === r.contaId)?.nome} · ${r.competencia}`,
+    campos: [
+      conta(),
+      { id: 'competencia', nome: 'Mês de referência', tipo: 'texto', ler: (r) => r.competencia },
+      { id: 'valor', nome: 'Valor', tipo: 'moeda', sensivel: 'faturas.valor', ler: (r) => r.valor },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_FATURA, ler: (r) => r.status },
+      { id: 'vencimento', nome: 'Vencimento', tipo: 'data', ler: (r) => r.vencimento },
+      { id: 'diasAtraso', nome: 'Dias de atraso', tipo: 'numero', calculado: true, ler: (r) => (r.status === 'paga' ? 0 : Math.max(0, -(diasEntre(r.vencimento) ?? 0))) },
+      { id: 'itens', nome: 'Itens', tipo: 'texto', ler: (r) => r.itens.join(', ') },
+      { id: 'tipoConta', nome: 'Tipo da conta', tipo: 'opcao', opcoes: TIPO_CONTA, calculado: true, ler: (r, b) => b.contas.find((c) => c.id === r.contaId)?.tipo },
+    ],
+  },
+  {
+    id: 'custos', nome: 'Custo fixo', plural: 'Custos fixos', app: 'financeiro', acesso: 'custos', descricao: 'Despesas mensais da LN',
+    linhas: (b) => b.custos, titulo: (r) => r.descricao,
+    campos: [
+      { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
+      { id: 'categoria', nome: 'Categoria', tipo: 'opcao', opcoes: CATEGORIA_CUSTO, ler: (r) => r.categoria },
+      { id: 'valorMensal', nome: 'Valor mensal', tipo: 'moeda', ler: (r) => r.valorMensal },
+      { id: 'desde', nome: 'Desde', tipo: 'data', ler: (r) => r.desde },
+    ],
+  },
+  {
+    id: 'consumo', nome: 'Registro de consumo', plural: 'Consumo de IA', app: 'ia', acesso: 'consumo', descricao: 'Respostas, tokens e custo por agente e por dia',
+    linhas: (b) => b.consumo, titulo: (r, b) => `${b.agentes.find((a) => a.id === r.agenteId)?.nome} · ${r.data}`,
+    campos: [
+      { id: 'data', nome: 'Dia', tipo: 'data', ler: (r) => r.data },
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
+      conta(),
+      { id: 'respostas', nome: 'Respostas', tipo: 'numero', ler: (r) => r.respostas },
+      { id: 'tokensEntrada', nome: 'Tokens de entrada', tipo: 'numero', ler: (r) => r.tokensEntrada },
+      { id: 'tokensCache', nome: 'Tokens em cache', tipo: 'numero', ler: (r) => r.tokensCache },
+      { id: 'tokensSaida', nome: 'Tokens de saída', tipo: 'numero', ler: (r) => r.tokensSaida },
+      { id: 'custoIA', nome: 'Custo de IA', tipo: 'moeda', sensivel: 'consumo.custo', ler: (r) => r.custoIA },
+      { id: 'custoWhats', nome: 'Custo de WhatsApp', tipo: 'moeda', sensivel: 'consumo.custo', ler: (r) => r.custoWhats },
+      { id: 'custoTotal', nome: 'Custo total', tipo: 'moeda', calculado: true, sensivel: 'consumo.custo', ler: (r) => r.custoIA + r.custoWhats },
+    ],
+  },
+  {
+    id: 'agentes', nome: 'Agente', plural: 'Agentes', app: 'ia', acesso: 'agentes', descricao: 'Agentes rodando nos clientes',
+    linhas: (b) => b.agentes, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      conta(),
+      ref('planoId', 'Plano', 'planos', (r) => r.planoId),
+      { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: CANAL_AGENTE, ler: (r) => r.canal },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_AGENTE, ler: (r) => r.status },
+      { id: 'modelo', nome: 'Modelo', tipo: 'opcao', opcoes: op({ 'Claude Haiku 5.5': 'Claude Haiku 5.5', 'Claude Sonnet 5.5': 'Claude Sonnet 5.5' }), ler: (r) => r.modelo ?? 'Claude Haiku 5.5' },
+      { id: 'promptVersao', nome: 'Versão do prompt', tipo: 'numero', ler: (r) => r.promptVersao ?? 1 },
+      { id: 'chave', nome: 'Chave', tipo: 'texto', sensivel: 'agentes.chave', ler: (r) => r.chave },
+      { id: 'respostas30', nome: 'Respostas (30 dias)', tipo: 'numero', calculado: true, ler: (r, b) => somaConsumo(b.consumo.filter((c) => c.agenteId === r.id)).respostas },
+      { id: 'usoFranquia', nome: 'Uso da franquia (%)', tipo: 'numero', calculado: true, ler: (r, b) => { const f = planoPorId(r.planoId)?.respostas_incluidas ?? 0; return f ? Math.round((somaConsumo(b.consumo.filter((c) => c.agenteId === r.id)).respostas / f) * 100) : 0 } },
+      { id: 'incidentesAbertos', nome: 'Incidentes abertos', tipo: 'numero', calculado: true, ler: (r, b) => b.incidentes.filter((i) => i.agenteId === r.id && !i.resolvido).length },
+    ],
+  },
+  {
+    id: 'implantacoes', nome: 'Implantação', plural: 'Implantações', app: 'ia', acesso: 'implantacoes', descricao: 'Projetos de colocar agentes no ar',
+    linhas: (b) => b.implantacoes, titulo: (r) => r.titulo,
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      conta(),
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
+      { id: 'etapa', nome: 'Etapa', tipo: 'opcao', opcoes: ETAPA_IMPL, ler: (r) => r.etapa },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      { id: 'progresso', nome: 'Checklist concluído (%)', tipo: 'numero', calculado: true, ler: (r) => (r.checklist.length ? Math.round((r.checklist.filter((c: { feito: boolean }) => c.feito).length / r.checklist.length) * 100) : 0) },
+      criadoEm('criadaEm', 'Aberta em'),
+    ],
+  },
+  {
+    id: 'incidentes', nome: 'Incidente', plural: 'Incidentes', app: 'ia', acesso: 'incidentes', descricao: 'Erros e falhas dos agentes',
+    linhas: (b) => b.incidentes, titulo: (r) => r.descricao,
+    campos: [
+      { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_INCIDENTE, ler: (r) => r.tipo },
+      { id: 'resolvido', nome: 'Resolvido', tipo: 'booleano', ler: (r) => r.resolvido },
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
+      conta(),
+      { id: 'quando', nome: 'Quando', tipo: 'data', ler: (r) => r.quando },
+    ],
+  },
+  {
+    id: 'planos', nome: 'Plano', plural: 'Planos', app: 'ia', acesso: 'planos', descricao: 'Catálogo de planos e preços',
+    linhas: () => PLANOS, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'grupo', nome: 'Grupo', tipo: 'texto', ler: (r) => r.grupo },
+      { id: 'preco_mensal', nome: 'Preço mensal', tipo: 'moeda', ler: (r) => r.preco_mensal },
+      { id: 'respostas_incluidas', nome: 'Respostas incluídas', tipo: 'numero', ler: (r) => r.respostas_incluidas },
+      { id: 'whatsapp', nome: 'Tem WhatsApp', tipo: 'booleano', ler: (r) => r.whatsapp },
+      { id: 'custo_total_mes', nome: 'Custo total por mês', tipo: 'moeda', sensivel: 'planos.custo', ler: (r) => r.custo_total_mes },
+      { id: 'margem_mes', nome: 'Margem por mês', tipo: 'moeda', sensivel: 'planos.custo', ler: (r) => r.margem_mes },
+      { id: 'margem_pct', nome: 'Margem (%)', tipo: 'numero', sensivel: 'planos.custo', ler: (r) => Math.round(r.margem_pct * 100) },
+    ],
+  },
+  {
+    id: 'usuarios', nome: 'Usuário', plural: 'Usuários da LN', app: 'acessos', acesso: 'usuarios', descricao: 'Pessoas da empresa',
+    linhas: (b) => b.membros.filter((m) => m.tipo === 'interno'), titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'email', nome: 'E-mail', tipo: 'texto', sensivel: 'usuarios.email', ler: (r) => r.email },
+      { id: 'cargo', nome: 'Cargo', tipo: 'texto', ler: (r) => r.cargo },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_MEMBRO, ler: (r) => r.status },
+      { id: 'admin', nome: 'Administrador', tipo: 'booleano', ler: (r) => !!r.admin },
+      { id: 'equipes', nome: 'Quantidade de equipes', tipo: 'numero', calculado: true, ler: (r) => r.equipes.length },
+      { id: 'temIndividual', nome: 'Tem acesso individual', tipo: 'booleano', calculado: true, ler: (r) => r.acessos.apps.length + Object.keys(r.acessos.tabelas).length > 0 },
+      criadoEm('criadoEm', 'Cadastrado em'),
+      { id: 'ultimoAcesso', nome: 'Último acesso', tipo: 'data', ler: (r) => r.ultimoAcesso },
+    ],
+  },
+  {
+    id: 'equipes', nome: 'Equipe', plural: 'Equipes', app: 'acessos', acesso: 'equipes', descricao: 'Equipes e seus acessos',
+    linhas: (b) => b.equipes, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'membros', nome: 'Membros', tipo: 'numero', calculado: true, ler: (r, b) => b.membros.filter((m) => m.equipes.includes(r.id)).length },
+      { id: 'apps', nome: 'Aplicativos liberados', tipo: 'numero', calculado: true, ler: (r) => r.acessos.apps.length },
+      criadoEm('criadaEm', 'Criada em'),
+    ],
+  },
+  {
+    id: 'auditoria', nome: 'Registro de auditoria', plural: 'Auditoria', app: 'acessos', acesso: 'auditoria', descricao: 'Quem fez o quê e quando',
+    linhas: (b) => b.auditoria, titulo: (r) => r.acao,
+    campos: [
+      { id: 'quando', nome: 'Quando', tipo: 'data', ler: (r) => r.quando },
+      { id: 'quem', nome: 'Quem', tipo: 'texto', ler: (r) => r.quem },
+      { id: 'acao', nome: 'Ação', tipo: 'texto', ler: (r) => r.acao },
+      { id: 'detalhe', nome: 'Detalhe', tipo: 'texto', ler: (r) => r.detalhe },
+      { id: 'categoria', nome: 'Categoria', tipo: 'opcao', opcoes: op({ acesso: 'Acesso', dados: 'Dados' }), ler: (r) => r.categoria ?? 'dados' },
+      conta(),
+    ],
+  },
+]
+
+export const tabelaMeta = (id: string) => TABELAS_META.find((t) => t.id === id)
+export const campoMeta = (t: TabelaMeta | undefined, id: string) => t?.campos.find((c) => c.id === id)
+
+// Nome de um registro referenciado (conta, pessoa, equipe…)
+export function opcoesRef(b: Banco, ref: TabelaRef): Opcao[] {
+  switch (ref) {
+    case 'contas': return b.contas.map((c) => ({ valor: c.id, nome: c.id === EMPRESA_PRINCIPAL ? `${c.nome} (interno)` : c.nome }))
+    case 'usuarios': return b.membros.filter((m) => m.tipo === 'interno').map((m) => ({ valor: m.id, nome: m.nome }))
+    case 'pessoas': return b.membros.map((m) => ({ valor: m.id, nome: m.nome }))
+    case 'equipes': return b.equipes.map((e) => ({ valor: e.id, nome: e.nome }))
+    case 'agentes': return b.agentes.map((a) => ({ valor: a.id, nome: `${a.nome} (${b.contas.find((c) => c.id === a.contaId)?.nome ?? ''})` }))
+    case 'planos': return PLANOS.map((p) => ({ valor: p.id, nome: p.nome }))
+    case 'oportunidades': return b.oportunidades.map((o) => ({ valor: o.id, nome: `${o.empresa} — ${o.titulo}` }))
+  }
+}
+
+export function opcoesCampo(b: Banco, c: CampoMeta): Opcao[] {
+  if (c.opcoes) return c.opcoes
+  if (c.ref) return opcoesRef(b, c.ref)
+  if (c.tipo === 'booleano') return [{ valor: 'true', nome: 'Sim' }, { valor: 'false', nome: 'Não' }]
+  return []
+}
+
+export const NOME_TIPO_CAMPO: Record<TipoCampo, string> = {
+  texto: 'Texto', numero: 'Número', moeda: 'Moeda (R$)', data: 'Data', opcao: 'Opções', booleano: 'Sim/Não', referencia: 'Ligação com outra tabela',
+}

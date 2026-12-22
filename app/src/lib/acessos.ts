@@ -33,6 +33,7 @@ export type TabelaId =
   | 'implantacoes'
   | 'incidentes'
   | 'configuracoes'
+  | 'personalizacao'
   | 'usuarios'
   | 'equipes'
   | 'auditoria'
@@ -82,6 +83,7 @@ export const APPS: InfoApp[] = [
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
     descricao: 'Atividades, funil, propostas, contas, metas e catálogo.',
     areas: [
+      { id: 'paineis', nome: 'Painéis', tabela: 'oportunidades' },
       { id: 'resumo', nome: 'Resumo de vendas', tabela: 'oportunidades' },
       { id: 'atividades', nome: 'Atividades', tabela: 'atividades' },
       { id: 'oportunidades', nome: 'Oportunidades', tabela: 'oportunidades' },
@@ -95,7 +97,8 @@ export const APPS: InfoApp[] = [
     id: 'atendimento', nome: 'Atendimento', sigla: 'AT', cor: '#0F6E56',
     descricao: 'Chamados, visão completa de cada cliente, usuários dos clientes e “ver como o cliente”.',
     areas: [
-      { id: 'painel', nome: 'Painel do atendimento', tabela: 'chamados' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'chamados' },
+      { id: 'painel', nome: 'Atendimento de hoje', tabela: 'chamados' },
       { id: 'fila', nome: 'Fila de chamados', tabela: 'chamados' },
       { id: 'clientes', nome: 'Clientes', tabela: 'contas' },
       { id: 'usuarios', nome: 'Usuários dos clientes', tabela: 'membrosclientes' },
@@ -108,7 +111,8 @@ export const APPS: InfoApp[] = [
     id: 'contratos', nome: 'Contratos e Jurídico', sigla: 'CJ', cor: '#854F0B',
     descricao: 'Contratos, assinaturas, renovações, modelos e pedidos de LGPD.',
     areas: [
-      { id: 'painel', nome: 'Painel jurídico', tabela: 'contratos' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'contratos' },
+      { id: 'painel', nome: 'Pendências jurídicas', tabela: 'contratos' },
       { id: 'contratos', nome: 'Contratos', tabela: 'contratos' },
       { id: 'renovacoes', nome: 'Renovações', tabela: 'contratos' },
       { id: 'lgpd', nome: 'LGPD: pedidos de titulares', tabela: 'lgpd' },
@@ -119,6 +123,7 @@ export const APPS: InfoApp[] = [
     id: 'financeiro', nome: 'Financeiro', sigla: 'FI', cor: '#3B6D11',
     descricao: 'Receita recorrente, faturas, inadimplência, custos e margem.',
     areas: [
+      { id: 'paineis', nome: 'Painéis', tabela: 'faturas' },
       { id: 'resultado', nome: 'Resultado', tabela: 'faturas' },
       { id: 'recorrente', nome: 'Receita recorrente', tabela: 'faturas' },
       { id: 'faturas', nome: 'Faturas', tabela: 'faturas' },
@@ -129,12 +134,14 @@ export const APPS: InfoApp[] = [
   },
   {
     id: 'ia', nome: 'Operação de IA', sigla: 'IA', cor: '#534AB7',
-    descricao: 'Saúde dos agentes, implantações, incidentes e consumo de tokens.',
+    descricao: 'Saúde dos agentes, implantações, incidentes, desenvolvimento de exibições e painéis, consumo.',
     areas: [
+      { id: 'paineis', nome: 'Painéis', tabela: 'agentes' },
       { id: 'saude', nome: 'Saúde dos agentes', tabela: 'agentes' },
       { id: 'agentes', nome: 'Agentes', tabela: 'agentes' },
       { id: 'implantacoes', nome: 'Implantações', tabela: 'implantacoes' },
       { id: 'incidentes', nome: 'Incidentes', tabela: 'incidentes' },
+      { id: 'desenvolvimento', nome: 'Desenvolvimento', tabela: 'personalizacao' },
       { id: 'consumo', nome: 'Consumo de tokens', tabela: 'consumo' },
       { id: 'catalogo', nome: 'Planos e modelos', tabela: 'planos' },
     ],
@@ -143,6 +150,7 @@ export const APPS: InfoApp[] = [
     id: 'acessos', nome: 'Painel de Acessos', sigla: 'PA', cor: '#26215C',
     descricao: 'Usuários, equipes, pedidos de cadastro, regras de segurança e auditoria.',
     areas: [
+      { id: 'paineis', nome: 'Painéis', tabela: 'usuarios' },
       { id: 'usuarios', nome: 'Usuários', tabela: 'usuarios' },
       { id: 'equipes', nome: 'Equipes', tabela: 'equipes' },
       { id: 'solicitacoes', nome: 'Pedidos de acesso', tabela: 'usuarios' },
@@ -177,6 +185,7 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'personalizacao', nome: 'Personalização do sistema', descricao: 'Criar e publicar exibições e painéis para todos (área Desenvolvimento)', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'configuracoes', nome: 'Regras de segurança', descricao: 'Políticas de acesso, prazos e sessões', privilegios: ['ler', 'editar'] },
 ]
 
