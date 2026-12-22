@@ -2,7 +2,7 @@ import planosJson from './planos.json'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
 import { configMarketing, contatosDasCampanhas, dadosMarketing } from './marketing'
 import { aleatorio, dia, hora, mes } from '../lib/datas'
-import type { Agente, Banco, Consumo, Contato, Equipe, Fatura, Membro, Plano } from '../types'
+import type { Agente, Banco, Chamado, Consumo, Contato, Equipe, Fatura, Membro, Plano, Problema } from '../types'
 import { ACESSO_VAZIO, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId } from '../lib/acessos'
 
 export const PLANOS = planosJson.planos as Plano[]
@@ -11,7 +11,7 @@ export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 
 export const EMPRESA_PRINCIPAL = 'ln'
 export const NOME_EMPRESA = 'LN'
-export const VERSAO_BANCO = 9
+export const VERSAO_BANCO = 10
 
 export { dia } from '../lib/datas'
 
@@ -51,54 +51,69 @@ function gerarConsumo(agentes: Agente[]): Consumo[] {
   return linhas
 }
 
+// Todo mundo monta exibição e painel só para si; quem cuida do sistema publica para todos
+const SO_PARA_SI = { criar: 1, editar: 1, apagar: 1 } as const
+// Fila da própria equipe. Para as outras, só as que estão em "enviaPara".
+const FILA_DA_EQUIPE = { ler: 2, criar: 2, editar: 2, atribuir: 2 } as const
+
 const EQUIPES: Equipe[] = [
   {
-    id: 'eq-diretoria', nome: 'Diretoria', cor: 'coral', criadaEm: '2026-12-01',
+    id: 'eq-diretoria', nome: 'Diretoria', cor: 'coral', criadaEm: '2026-12-01', protegida: true, enviaPara: [],
     descricao: 'Vê o resumo geral da empresa e todas as áreas, sem mexer no dia a dia. Aprova a verba de marketing.',
     acessos: acessos(['vendas', 'marketing', 'atendimento', 'contratos', 'financeiro', 'ia'], {
       iniciogeral: { ler: 3 }, campanhas: { ler: 3 }, criativos: { ler: 3 }, leadsmkt: { ler: 3 }, verbamkt: { ler: 3, editar: 3 }, integracoes: { ler: 3 },
       contas: { ler: 3 }, oportunidades: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 }, agentes: { ler: 3 },
-      consumo: { ler: 3 }, chamados: { ler: 3 }, faturas: { ler: 3 }, auditoria: { ler: 3 }, membrosclientes: { ler: 3 },
+      consumo: { ler: 3 }, chamados: { ler: 3, criar: 3 }, problemas: { ler: 3 }, faturas: { ler: 3 }, auditoria: { ler: 3 }, membrosclientes: { ler: 3 },
       atividades: { ler: 3 }, propostas: { ler: 3 }, metas: { ler: 3, editar: 3 }, artigos: { ler: 3 }, lgpd: { ler: 3 }, custos: { ler: 3 }, implantacoes: { ler: 3 }, incidentes: { ler: 3 },
+      personalizacao: SO_PARA_SI,
     }, { 'contas.desconto': 2, 'oportunidades.valor': 2, 'contratos.valor': 2, 'planos.custo': 2, 'consumo.custo': 2, 'faturas.valor': 2, 'campanhas.gasto': 2, 'leadsmkt.contato': 1 }),
   },
   {
     id: 'eq-comercial', nome: 'Comercial', cor: 'azul', criadaEm: '2026-12-01',
     descricao: 'Vende planos e agentes: cuida do funil, das contas e das propostas.',
+    fila: { app: 'vendas', atende: 'interno', ajuda: 'Cliente quer proposta, desconto ou trocar de plano', assuntos: ['Pedido de proposta', 'Desconto', 'Dúvida de cliente', 'Outro'] },
+    enviaPara: ['eq-atendimento', 'eq-juridico', 'eq-financeiro', 'eq-marketing', 'eq-ia'],
     acessos: acessos(['vendas', 'contratos'], {
-      contas: { ler: 3, criar: 3, editar: 2, atribuir: 2 },
-      oportunidades: { ler: 2, criar: 3, editar: 1, apagar: 1, atribuir: 2 },
-      contratos: { ler: 2, criar: 2 },
+      contas: { ler: 3, criar: 2, editar: 2, atribuir: 2 },
+      oportunidades: { ler: 2, criar: 2, editar: 1, apagar: 1, atribuir: 2 },
+      contratos: { ler: 2 },
       planos: { ler: 3 },
       agentes: { ler: 2 },
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      chamados: FILA_DA_EQUIPE,
       membrosclientes: { ler: 2, criar: 2 },
-      atividades: { ler: 2, criar: 3, editar: 1, apagar: 1 },
-      propostas: { ler: 2, criar: 3, editar: 1 },
+      atividades: { ler: 2, criar: 2, editar: 1, apagar: 1 },
+      propostas: { ler: 2, criar: 2, editar: 1 },
       metas: { ler: 2 },
       artigos: { ler: 3 },
+      personalizacao: SO_PARA_SI,
     }, { 'contas.desconto': 3, 'oportunidades.valor': 3, 'contratos.valor': 2, 'membrosclientes.email': 2 }),
   },
   {
     id: 'eq-marketing', nome: 'Marketing', cor: 'rosa', criadaEm: '2026-12-22',
     descricao: 'Cuida das campanhas, dos criativos e dos leads. Só gasta depois que a verba é aprovada.',
+    fila: { app: 'marketing', atende: 'interno', ajuda: 'Divulgar um projeto, fazer uma arte ou um texto', assuntos: ['Divulgar projeto', 'Arte ou texto', 'Postagem', 'Outro'] },
+    enviaPara: ['eq-comercial', 'eq-juridico', 'eq-financeiro', 'eq-ia'],
     acessos: acessos(['marketing'], {
-      campanhas: { ler: 3, criar: 3, editar: 3, apagar: 3 },
-      criativos: { ler: 3, criar: 3, editar: 3, apagar: 3 },
-      leadsmkt: { ler: 3, criar: 3, editar: 3 },
+      campanhas: { ler: 3, criar: 3, editar: 3, apagar: 3, atribuir: 2 },
+      criativos: { ler: 3, criar: 3, editar: 3, apagar: 3, atribuir: 2 },
+      leadsmkt: { ler: 3, criar: 3, editar: 3, atribuir: 2 },
       verbamkt: { ler: 3 },
       integracoes: { ler: 3, editar: 3 },
       planos: { ler: 3 },
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      chamados: FILA_DA_EQUIPE,
       artigos: { ler: 3 },
+      personalizacao: SO_PARA_SI,
     }, { 'campanhas.gasto': 3, 'leadsmkt.contato': 2, 'oportunidades.valor': 2 }),
   },
   {
     id: 'eq-atendimento', nome: 'Atendimento ao Cliente (N1)', cor: 'teal', criadaEm: '2026-12-01',
     descricao: 'Primeiro contato dos clientes: vê tudo do cliente para ajudar, resolve ou escala para o N2.',
+    fila: { app: 'atendimento', atende: 'ambos', ajuda: 'Um cliente precisa de ajuda ou de retorno', assuntos: ['Cliente precisa de ajuda', 'Retorno para cliente', 'Outro'] },
+    enviaPara: ['eq-n2', 'eq-comercial', 'eq-financeiro', 'eq-juridico', 'eq-ia'],
     acessos: acessos(['atendimento'], {
       contas: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 }, agentes: { ler: 3 }, consumo: { ler: 3 }, faturas: { ler: 3 },
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      chamados: FILA_DA_EQUIPE,
+      problemas: FILA_DA_EQUIPE,
       membrosclientes: { ler: 3, criar: 3, editar: 3 },
       dadosclientes: { ler: 3 },
       vercomo: { ler: 3 },
@@ -106,38 +121,50 @@ const EQUIPES: Equipe[] = [
       lgpd: { ler: 3, criar: 3 },
       incidentes: { ler: 3, criar: 3 },
       implantacoes: { ler: 3 },
+      personalizacao: SO_PARA_SI,
     }, { 'agentes.chave': 1, 'contratos.valor': 2, 'faturas.valor': 2, 'contas.desconto': 2, 'dadosclientes.telefone': 1, 'membrosclientes.email': 2 }),
   },
   {
     id: 'eq-n2', nome: 'Suporte Técnico (N2)', cor: 'azul', criadaEm: '2026-12-01',
-    descricao: 'Recebe os casos escalados pelo N1: investiga agentes, integrações e erros.',
-    acessos: acessos(['atendimento', 'ia'], {
+    descricao: 'Recebe os casos escalados pelo N1 e os pedidos de acesso: investiga agentes, integrações e erros, e entrega acesso.',
+    fila: { app: 'atendimento', atende: 'ambos', ajuda: 'Acesso a sistema, erro no CRM ou em um agente', assuntos: ['Acesso a sistema', 'Erro no CRM', 'Erro em agente', 'Outro'] },
+    enviaPara: ['eq-atendimento', 'eq-ia', 'eq-central'],
+    acessos: acessos(['atendimento', 'ia', 'acessos'], {
       contas: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 }, agentes: { ler: 3, editar: 3 }, consumo: { ler: 3 },
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      chamados: FILA_DA_EQUIPE,
+      problemas: FILA_DA_EQUIPE,
       membrosclientes: { ler: 3, editar: 3 }, dadosclientes: { ler: 3 }, vercomo: { ler: 3 },
-      artigos: { ler: 3, criar: 3, editar: 3 }, incidentes: { ler: 3, criar: 3, editar: 3 }, implantacoes: { ler: 3 },
-    }, { 'agentes.chave': 2, 'dadosclientes.telefone': 1, 'membrosclientes.email': 2 }),
+      artigos: { ler: 3, criar: 3, editar: 3 }, incidentes: { ler: 3, criar: 3, editar: 3, atribuir: 2 }, implantacoes: { ler: 3 },
+      usuarios: { ler: 3, criar: 3, editar: 3, atribuir: 3 }, equipes: { ler: 3 },
+      personalizacao: SO_PARA_SI,
+    }, { 'agentes.chave': 2, 'dadosclientes.telefone': 1, 'membrosclientes.email': 2, 'usuarios.email': 2 }),
   },
   {
     id: 'eq-central', nome: 'Central interna', cor: 'cinza', criadaEm: '2026-12-01',
-    descricao: 'Atende os colaboradores da LN: acessos, equipamentos e dúvidas sobre o CRM.',
+    descricao: 'Atende os colaboradores da LN: equipamentos e dúvidas sobre o CRM.',
+    fila: { app: 'atendimento', atende: 'interno', ajuda: 'Equipamento e dúvida sobre como usar o CRM', assuntos: ['Equipamento', 'Dúvida sobre o CRM', 'Outro'] },
+    enviaPara: ['eq-n2', 'eq-financeiro', 'eq-juridico'],
     acessos: acessos(['atendimento'], {
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
-      usuarios: { ler: 3 }, equipes: { ler: 3 },
+      chamados: FILA_DA_EQUIPE,
+      problemas: FILA_DA_EQUIPE,
       artigos: { ler: 3, criar: 3, editar: 3 },
-    }, { 'usuarios.email': 2 }),
+      personalizacao: SO_PARA_SI,
+    }),
   },
   {
     id: 'eq-ia', nome: 'Técnico de IA', cor: 'roxo', criadaEm: '2026-12-01',
     descricao: 'Constrói, implanta e mantém agentes e automações.',
+    fila: { app: 'ia', atende: 'ambos', ajuda: 'Ajuste em agente ou automação nova', assuntos: ['Ajuste em agente', 'Nova automação', 'Outro'] },
+    enviaPara: ['eq-n2', 'eq-atendimento', 'eq-comercial', 'eq-marketing', 'eq-juridico'],
     acessos: acessos(['ia', 'atendimento'], {
       contas: { ler: 3 }, planos: { ler: 3 },
-      agentes: { ler: 3, criar: 3, editar: 3 },
+      agentes: { ler: 3, editar: 3 },
       consumo: { ler: 3 },
-      chamados: { ler: 3, editar: 2, atribuir: 2 },
+      chamados: FILA_DA_EQUIPE,
+      problemas: FILA_DA_EQUIPE,
       vercomo: { ler: 3 },
-      implantacoes: { ler: 3, criar: 3, editar: 3 },
-      incidentes: { ler: 3, criar: 3, editar: 3 },
+      implantacoes: { ler: 3, editar: 3, atribuir: 2 },
+      incidentes: { ler: 3, criar: 3, editar: 3, atribuir: 2 },
       artigos: { ler: 3, criar: 3, editar: 3 },
       personalizacao: { ler: 3, criar: 3, editar: 3, apagar: 3 },
     }, { 'agentes.chave': 3, 'consumo.custo': 1 }),
@@ -145,20 +172,26 @@ const EQUIPES: Equipe[] = [
   {
     id: 'eq-financeiro', nome: 'Financeiro', cor: 'verde', criadaEm: '2026-12-01',
     descricao: 'Faturas, recebimentos, custo de IA e margem por cliente.',
+    fila: { app: 'financeiro', atende: 'interno', ajuda: 'Nota fiscal, reembolso, cobrança de cliente', assuntos: ['Nota fiscal', 'Reembolso', 'Cobrança de cliente', 'Outro'] },
+    enviaPara: ['eq-comercial', 'eq-juridico', 'eq-atendimento', 'eq-ia'],
     acessos: acessos(['financeiro', 'contratos'], {
       contas: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 },
       consumo: { ler: 3 }, faturas: { ler: 3, criar: 3, editar: 3 },
-      custos: { ler: 3, criar: 3, editar: 3, apagar: 3 }, propostas: { ler: 3 }, metas: { ler: 3 },
-      campanhas: { ler: 3 }, chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      custos: { ler: 3, criar: 3, apagar: 3 }, propostas: { ler: 3 }, metas: { ler: 3 },
+      campanhas: { ler: 3 }, chamados: FILA_DA_EQUIPE,
+      personalizacao: SO_PARA_SI,
     }, { 'contas.desconto': 2, 'contratos.valor': 2, 'planos.custo': 2, 'consumo.custo': 2, 'faturas.valor': 3, 'campanhas.gasto': 2 }),
   },
   {
     id: 'eq-juridico', nome: 'Jurídico', cor: 'ambar', criadaEm: '2026-12-01',
     descricao: 'Contrato-mestre, anexos, LGPD e assinaturas.',
+    fila: { app: 'contratos', atende: 'interno', ajuda: 'Revisar contrato, dúvida de LGPD, assinatura', assuntos: ['Revisar contrato', 'Dúvida de LGPD', 'Assinatura', 'Outro'] },
+    enviaPara: ['eq-comercial', 'eq-financeiro', 'eq-atendimento', 'eq-ia'],
     acessos: acessos(['contratos'], {
-      contas: { ler: 3 }, contratos: { ler: 3, criar: 3, editar: 3, apagar: 3 },
-      lgpd: { ler: 3, criar: 3, editar: 3 }, propostas: { ler: 3 }, artigos: { ler: 3 },
-      chamados: { ler: 2, criar: 3, editar: 2, atribuir: 2 },
+      contas: { ler: 3 }, contratos: { ler: 3, editar: 3 },
+      lgpd: { ler: 3, criar: 3, editar: 3, atribuir: 2 }, propostas: { ler: 3 }, artigos: { ler: 3 },
+      chamados: FILA_DA_EQUIPE,
+      personalizacao: SO_PARA_SI,
     }, { 'contratos.valor': 2 }),
   },
 ]
@@ -295,27 +328,7 @@ export function bancoInicial(): Banco {
     ],
     agentes,
     consumo: gerarConsumo(agentes),
-    chamados: [
-      { id: 'ch-1', contaId: 'loja', titulo: 'Agente que consulta estoque e manda orçamento', descricao: 'Cliente pergunta no WhatsApp se tem o produto; o agente consulta o estoque e manda orçamento com link de pagamento.', tipo: 'sob_medida', origem: 'externo', canal: 'portal', categoria: 'Novo agente', nivel: 2, solicitanteId: 'm-loja', status: 'proposta', prioridade: 'media', equipeId: 'eq-ia', responsavelId: 'u-leo', criadoEm: dia(3), primeiraRespostaEm: dia(3), prazo: dia(-4), valorProjeto: 4500, valorMensal: 697 },
-      { id: 'ch-2', contaId: 'clinica', titulo: 'Agendar consulta direto na agenda', descricao: 'Hoje o agente só tira dúvidas. Queremos que ele marque na agenda da clínica.', tipo: 'sob_medida', origem: 'externo', canal: 'portal', categoria: 'Novo agente', nivel: 1, solicitanteId: 'm-cli-adm', status: 'triagem', prioridade: 'media', equipeId: 'eq-atendimento', criadoEm: hora(0, 10), prazo: dia(-2) },
-      { id: 'ch-3', contaId: 'ana', titulo: 'Agente respondeu horário errado', descricao: 'No sábado ele disse que eu atendo até 18h, mas é até 12h.', tipo: 'suporte', origem: 'externo', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-ana', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-n2', responsavelId: 'u-leo', criadoEm: dia(2), primeiraRespostaEm: dia(2), prazo: dia(1) },
-      { id: 'ch-4', contaId: 'uai', titulo: 'Novo relatório semanal do Agente de Pesquisa', descricao: 'Resumo da semana enviado toda segunda para os assinantes.', tipo: 'sob_medida', origem: 'externo', canal: 'email', categoria: 'Novo agente', nivel: 2, solicitanteId: 'm-uai-adm', status: 'aprovado', prioridade: 'baixa', equipeId: 'eq-ia', criadoEm: dia(5), primeiraRespostaEm: dia(5), prazo: dia(-10), valorProjeto: 0, valorMensal: 0 },
-      { id: 'ch-5', contaId: 'clinica', titulo: 'Recepcionista não consegue entrar no portal', descricao: 'Ela diz que o link de acesso expirou.', tipo: 'suporte', origem: 'externo', canal: 'telefone', categoria: 'Acesso ao portal', nivel: 1, solicitanteId: 'm-cli-rec', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoEm: dia(0), prazo: dia(0) },
-      { id: 'ch-6', contaId: 'ana', titulo: 'Dúvida sobre a fatura de dezembro', descricao: 'A fatura veio com 10% de desconto, queria confirmar se vale para sempre.', tipo: 'suporte', origem: 'externo', canal: 'email', categoria: 'Cobrança', nivel: 1, solicitanteId: 'm-ana', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-atendimento', responsavelId: 'u-davi', criadoEm: dia(8), primeiraRespostaEm: dia(8), resolvidoEm: dia(7), avaliacao: 5, prazo: dia(1) },
-      { id: 'ch-7', contaId: 'uai', titulo: 'Exportar conversas do mês para relatório', descricao: 'Precisamos das conversas do Agente de Atendimento em planilha.', tipo: 'suporte', origem: 'externo', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-uai-adm', status: 'entregue', prioridade: 'media', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoEm: dia(12), primeiraRespostaEm: dia(12), resolvidoEm: dia(10), avaliacao: 4, prazo: dia(9) },
-      { id: 'ch-8', contaId: 'escola', titulo: 'Alguns pais não recebem o boleto', descricao: 'O agente diz que enviou, mas o boleto não chega para quem tem o número antigo.', tipo: 'suporte', origem: 'externo', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-escola', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-n2', responsavelId: 'u-bruno', criadoEm: hora(1, 9), primeiraRespostaEm: hora(1, 10), prazo: dia(-2) },
-      { id: 'ch-9', contaId: 'pousada', titulo: 'Trocar a foto do perfil no WhatsApp', descricao: 'Mudamos a logo da pousada.', tipo: 'suporte', origem: 'externo', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-pousada', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-atendimento', responsavelId: 'u-davi', criadoEm: hora(6, 11), primeiraRespostaEm: hora(6, 12), resolvidoEm: hora(6, 16), avaliacao: 5, prazo: dia(1) },
-      { id: 'ch-10', contaId: 'pet', titulo: 'Incluir o preço da tosa por tamanho', descricao: 'Hoje ele passa um preço só. Queremos pequeno, médio e grande.', tipo: 'suporte', origem: 'externo', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-pet', status: 'triagem', prioridade: 'media', equipeId: 'eq-atendimento', criadoEm: hora(0, 7), prazo: dia(-3) },
-      { id: 'ch-i1', contaId: 'ln', titulo: 'Acesso ao Financeiro para acompanhar comissões', descricao: 'Preciso ver as faturas pagas dos meus clientes para calcular comissão.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Acesso a sistema', nivel: 1, solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-central', criadoEm: hora(0, 13), prazo: dia(-1) },
-      { id: 'ch-i2', contaId: 'ln', titulo: 'Notebook novo para o Bruno', descricao: 'Começou no N2 e ainda usa o computador pessoal.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Equipamento', nivel: 1, solicitanteId: 'u-pedro', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-central', responsavelId: 'u-davi', criadoEm: dia(4), primeiraRespostaEm: dia(4), prazo: dia(-3) },
-      { id: 'ch-i3', contaId: 'ln', titulo: 'Como filtro oportunidades por responsável?', descricao: 'Não achei o filtro no Hub de Vendas.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Dúvida sobre o CRM', nivel: 1, solicitanteId: 'u-rafael', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-central', responsavelId: 'u-davi', criadoEm: dia(6), primeiraRespostaEm: dia(6), resolvidoEm: dia(6), avaliacao: 5, prazo: dia(-1) },
-      { id: 'ch-i4', contaId: 'ln', titulo: 'Revisar cláusula de multa da Imóveis Serra Azul', descricao: 'A Luana pediu multa menor se cancelar antes de 6 meses. Pode?', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Revisar contrato', nivel: 1, solicitanteId: 'u-rafael', status: 'triagem', prioridade: 'media', equipeId: 'eq-juridico', criadoEm: hora(0, 9), prazo: dia(-3) },
-      { id: 'ch-i5', contaId: 'ln', titulo: 'Nota da Clínica Bem Viver saiu sem o CNPJ', descricao: 'O contador da clínica devolveu. Precisa emitir de novo com o CNPJ.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Nota fiscal', nivel: 1, solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-financeiro', criadoEm: hora(1, 15), prazo: dia(-2) },
-      { id: 'ch-i6', contaId: 'ln', titulo: 'Ana Souza quer saber do plano com WhatsApp', descricao: 'Ela perguntou no atendimento quanto fica para trocar o Agente Essencial pelo Agente WhatsApp.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Pedido de proposta', nivel: 1, solicitanteId: 'u-davi', status: 'triagem', prioridade: 'media', equipeId: 'eq-comercial', criadoEm: hora(0, 8), prazo: dia(-3) },
-      { id: 'ch-i7', contaId: 'ln', titulo: 'Arte para a proposta da Loja Ponto Certo', descricao: 'Uma capa com o agente de orçamento funcionando no celular.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Arte ou texto', nivel: 1, solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-marketing', criadoEm: hora(0, 10), prazo: dia(-3) },
-      { id: 'ch-i8', contaId: 'ln', titulo: 'Divulgar o agente de orçamento para lojas', descricao: 'A Loja Ponto Certo está testando e deu certo. Dá para anunciar para outras lojas?', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Divulgar projeto', nivel: 1, solicitanteId: 'u-leo', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-marketing', responsavelId: 'u-livia', criadoEm: hora(2, 14), primeiraRespostaEm: hora(2, 16), prazo: dia(-1) },
-      { id: 'ch-i9', contaId: 'ln', titulo: 'Tirar telefone do relatório de conversas', descricao: 'O relatório do Agente de Atendimento mostra o telefone inteiro. Precisa mascarar.', tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Ajuste em agente', nivel: 1, solicitanteId: 'u-marina', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-ia', responsavelId: 'u-leo', criadoEm: hora(0, 9), primeiraRespostaEm: hora(0, 10), prazo: dia(-1) },
-    ],
+    ...atendimentos(),
     faturas,
     contatos: [
       ...contatosBase.map((c, i) => ({ ...c, id: `ctt-uai-${i}`, contaId: 'uai' })),
@@ -334,6 +347,62 @@ export function bancoInicial(): Banco {
     ...marketing,
     ...extras(),
   }
+}
+
+// ---------------------------------------------------------------------
+// Chamados, ocorrências internas e problemas de exemplo
+// ---------------------------------------------------------------------
+type SemNumero<T> = Omit<T, 'numero'>
+
+function atendimentos(): Pick<Banco, 'chamados' | 'problemas'> {
+  const N1 = ['eq-atendimento']
+  const cliente = { origem: 'externo' } as const
+  const interno = { contaId: EMPRESA_PRINCIPAL, tipo: 'interno', origem: 'interno', canal: 'interno', nivel: 1 } as const
+  const chamados: SemNumero<Chamado>[] = [
+    // Atendimento ao Cliente (N1)
+    { ...cliente, id: 'ch-2', contaId: 'clinica', titulo: 'Agendar consulta direto na agenda', descricao: 'Hoje o agente só tira dúvidas. Queremos que ele marque na agenda da clínica.', tipo: 'sob_medida', canal: 'portal', categoria: 'Novo agente', nivel: 1, solicitanteId: 'm-cli-adm', status: 'triagem', prioridade: 'media', equipeId: 'eq-atendimento', criadoEm: hora(0, 10), prazo: dia(-2) },
+    { ...cliente, id: 'ch-10', contaId: 'pet', titulo: 'Incluir o preço da tosa por tamanho', descricao: 'Hoje ele passa um preço só. Queremos pequeno, médio e grande.', tipo: 'suporte', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-pet', status: 'triagem', prioridade: 'media', equipeId: 'eq-atendimento', criadoEm: hora(0, 7), prazo: dia(-3) },
+    { ...cliente, id: 'ch-5', contaId: 'clinica', titulo: 'Recepcionista não consegue entrar no portal', descricao: 'Ela diz que o link de acesso expirou.', tipo: 'suporte', canal: 'telefone', categoria: 'Acesso ao portal', nivel: 1, solicitanteId: 'm-cli-rec', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoEm: hora(0, 8), primeiraRespostaEm: hora(0, 9), prazo: dia(-1), problemaId: 'pb-4' },
+    { ...cliente, id: 'ch-11', contaId: 'pousada', titulo: 'Mudar o horário de atendimento no feriado', descricao: 'No fim do ano a recepção funciona em outro horário. O agente precisa avisar.', tipo: 'suporte', canal: 'whatsapp', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-pousada', status: 'aguardando', prioridade: 'media', equipeId: 'eq-atendimento', responsavelId: 'u-davi', criadoEm: hora(2, 10), primeiraRespostaEm: hora(2, 11), pausadoEm: hora(2, 11), prazo: dia(-1) },
+    { ...cliente, id: 'ch-6', contaId: 'ana', titulo: 'Dúvida sobre a fatura de dezembro', descricao: 'A fatura veio com 10% de desconto, queria confirmar se vale para sempre.', tipo: 'suporte', canal: 'email', categoria: 'Cobrança', nivel: 1, solicitanteId: 'm-ana', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-atendimento', responsavelId: 'u-davi', criadoEm: dia(8), primeiraRespostaEm: dia(8), resolvidoEm: dia(7), avaliacao: 5, prazo: dia(1) },
+    { ...cliente, id: 'ch-7', contaId: 'uai', titulo: 'Exportar conversas do mês para relatório', descricao: 'Precisamos das conversas do Agente de Atendimento em planilha.', tipo: 'suporte', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-uai-adm', status: 'entregue', prioridade: 'media', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoEm: dia(12), primeiraRespostaEm: dia(12), resolvidoEm: dia(10), avaliacao: 4, prazo: dia(9) },
+    { ...cliente, id: 'ch-9', contaId: 'pousada', titulo: 'Trocar a foto do perfil no WhatsApp', descricao: 'Mudamos a logo da pousada.', tipo: 'suporte', canal: 'portal', categoria: 'Dúvida', nivel: 1, solicitanteId: 'm-pousada', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-atendimento', responsavelId: 'u-davi', criadoEm: hora(6, 11), primeiraRespostaEm: hora(6, 12), resolvidoEm: hora(6, 16), avaliacao: 5, prazo: dia(1) },
+    // Suporte Técnico (N2): o que o N1 escalou e os pedidos de acesso
+    { ...cliente, id: 'ch-12', contaId: 'pet', titulo: 'Lembrete de banho não chega para alguns clientes', descricao: 'Uns recebem, outros não. Parece que são os números mais antigos.', tipo: 'suporte', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-pet', status: 'triagem', prioridade: 'media', equipeId: 'eq-n2', passouPor: N1, criadoEm: hora(0, 8), primeiraRespostaEm: hora(0, 9), prazo: dia(-3), problemaId: 'pb-1' },
+    { ...cliente, id: 'ch-3', contaId: 'ana', titulo: 'Agente respondeu horário errado', descricao: 'No sábado ele disse que eu atendo até 18h, mas é até 12h.', tipo: 'suporte', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-ana', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-n2', passouPor: N1, responsavelId: 'u-leo', criadoEm: dia(2), primeiraRespostaEm: dia(2), prazo: dia(1), problemaId: 'pb-3' },
+    { ...cliente, id: 'ch-8', contaId: 'escola', titulo: 'Alguns pais não recebem o boleto', descricao: 'O agente diz que enviou, mas o boleto não chega para quem tem o número antigo.', tipo: 'suporte', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-escola', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-n2', passouPor: N1, responsavelId: 'u-bruno', criadoEm: hora(1, 9), primeiraRespostaEm: hora(1, 10), prazo: dia(-2), problemaId: 'pb-1' },
+    { ...cliente, id: 'ch-13', contaId: 'clinica', titulo: 'Agente não consegue ler a agenda', descricao: 'Desde ontem ele responde que a agenda está fora do ar.', tipo: 'suporte', canal: 'telefone', categoria: 'Integração', nivel: 2, solicitanteId: 'm-cli-adm', status: 'aguardando', prioridade: 'alta', equipeId: 'eq-n2', passouPor: N1, responsavelId: 'u-bruno', criadoEm: hora(1, 15), primeiraRespostaEm: hora(1, 16), pausadoEm: hora(1, 16), prazo: dia(0), problemaId: 'pb-2' },
+    { ...cliente, id: 'ch-14', contaId: 'uai', titulo: 'Agente não respondeu entre 2h e 4h', descricao: 'Três clientes escreveram de madrugada e ficaram sem resposta.', tipo: 'suporte', canal: 'portal', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-uai-adm', status: 'entregue', prioridade: 'alta', equipeId: 'eq-n2', passouPor: N1, responsavelId: 'u-bruno', criadoEm: hora(9, 9), primeiraRespostaEm: hora(9, 10), resolvidoEm: hora(9, 17), avaliacao: 5, prazo: dia(8) },
+    { ...cliente, id: 'ch-15', contaId: 'pet', titulo: 'Foto enviada pelo cliente trava a conversa', descricao: 'Quando mandam foto do cachorro o agente para de responder.', tipo: 'suporte', canal: 'whatsapp', categoria: 'Agente com erro', nivel: 2, solicitanteId: 'm-pet', status: 'entregue', prioridade: 'media', equipeId: 'eq-n2', passouPor: N1, responsavelId: 'u-leo', criadoEm: hora(15, 10), primeiraRespostaEm: hora(15, 14), resolvidoEm: hora(11, 16), avaliacao: 3, prazo: dia(12) },
+    { ...interno, id: 'ch-i13', titulo: 'Lívia não vê as campanhas', descricao: 'Mudei de área e o Hub de Marketing não aparece.', categoria: 'Acesso a sistema', nivel: 2, solicitanteId: 'u-livia', status: 'entregue', prioridade: 'media', equipeId: 'eq-n2', responsavelId: 'u-bruno', criadoEm: hora(4, 9), primeiraRespostaEm: hora(4, 10), resolvidoEm: hora(4, 10), avaliacao: 5, prazo: dia(1) },
+    { ...interno, id: 'ch-i1', titulo: 'Acesso ao Financeiro para acompanhar comissões', descricao: 'Preciso ver as faturas pagas dos meus clientes para calcular comissão.', categoria: 'Acesso a sistema', nivel: 2, solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-n2', criadoEm: hora(0, 11), prazo: dia(-3) },
+    { ...interno, id: 'ch-i12', titulo: 'Cadastro novo: Joana Prado', descricao: 'Se cadastrou como colaboradora da LN. Cargo: Vendas. Disse que trabalha em: Comercial.', categoria: 'Acesso a sistema', nivel: 2, solicitanteId: 'u-joana', membroId: 'u-joana', status: 'triagem', prioridade: 'alta', equipeId: 'eq-n2', criadoEm: hora(0, 9), prazo: dia(-1) },
+    // Central interna
+    { ...interno, id: 'ch-i10', titulo: 'Monitor piscando na mesa do Rafael', descricao: 'Começou hoje cedo. Já troquei o cabo.', categoria: 'Equipamento', solicitanteId: 'u-rafael', status: 'triagem', prioridade: 'media', equipeId: 'eq-central', criadoEm: hora(0, 9), prazo: dia(-3) },
+    { ...interno, id: 'ch-i2', titulo: 'Notebook novo para o Bruno', descricao: 'Começou no N2 e ainda usa o computador pessoal.', categoria: 'Equipamento', solicitanteId: 'u-pedro', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-central', responsavelId: 'u-davi', criadoEm: hora(2, 9), primeiraRespostaEm: hora(2, 10), prazo: dia(-1) },
+    { ...interno, id: 'ch-i11', titulo: 'Como exporto as faturas do mês?', descricao: 'Quero mandar para o contador.', categoria: 'Dúvida sobre o CRM', solicitanteId: 'u-carla', status: 'aguardando', prioridade: 'baixa', equipeId: 'eq-central', responsavelId: 'u-davi', criadoEm: hora(1, 14), primeiraRespostaEm: hora(1, 15), pausadoEm: hora(1, 15), prazo: dia(-6) },
+    { ...interno, id: 'ch-i3', titulo: 'Como filtro oportunidades por responsável?', descricao: 'Não achei o filtro no Hub de Vendas.', categoria: 'Dúvida sobre o CRM', solicitanteId: 'u-rafael', status: 'entregue', prioridade: 'baixa', equipeId: 'eq-central', responsavelId: 'u-davi', criadoEm: dia(6), primeiraRespostaEm: dia(6), resolvidoEm: dia(6), avaliacao: 5, prazo: dia(-1) },
+    // Técnico de IA
+    { ...cliente, id: 'ch-1', contaId: 'loja', titulo: 'Agente que consulta estoque e manda orçamento', descricao: 'Cliente pergunta no WhatsApp se tem o produto; o agente consulta o estoque e manda orçamento com link de pagamento.', tipo: 'sob_medida', canal: 'portal', categoria: 'Novo agente', nivel: 2, solicitanteId: 'm-loja', status: 'proposta', prioridade: 'media', equipeId: 'eq-ia', passouPor: N1, responsavelId: 'u-leo', criadoEm: dia(3), primeiraRespostaEm: dia(3), prazo: dia(-4), valorProjeto: 4500, valorMensal: 697 },
+    { ...cliente, id: 'ch-4', contaId: 'uai', titulo: 'Novo relatório semanal do Agente de Pesquisa', descricao: 'Resumo da semana enviado toda segunda para os assinantes.', tipo: 'sob_medida', canal: 'email', categoria: 'Novo agente', nivel: 2, solicitanteId: 'm-uai-adm', status: 'aprovado', prioridade: 'baixa', equipeId: 'eq-ia', passouPor: N1, criadoEm: dia(5), primeiraRespostaEm: dia(5), prazo: dia(-10), valorProjeto: 0, valorMensal: 0 },
+    { ...interno, id: 'ch-i9', titulo: 'Tirar telefone do relatório de conversas', descricao: 'O relatório do Agente de Atendimento mostra o telefone inteiro. Precisa mascarar.', categoria: 'Ajuste em agente', solicitanteId: 'u-marina', status: 'desenvolvimento', prioridade: 'alta', equipeId: 'eq-ia', responsavelId: 'u-leo', criadoEm: hora(0, 9), primeiraRespostaEm: hora(0, 10), prazo: dia(-1) },
+    // Outras áreas
+    { ...interno, id: 'ch-i4', titulo: 'Revisar cláusula de multa da Imóveis Serra Azul', descricao: 'A Luana pediu multa menor se cancelar antes de 6 meses. Pode?', categoria: 'Revisar contrato', solicitanteId: 'u-rafael', status: 'triagem', prioridade: 'media', equipeId: 'eq-juridico', criadoEm: hora(0, 9), prazo: dia(-3) },
+    { ...interno, id: 'ch-i5', titulo: 'Nota da Clínica Bem Viver saiu sem o CNPJ', descricao: 'O contador da clínica devolveu. Precisa emitir de novo com o CNPJ.', categoria: 'Nota fiscal', solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-financeiro', criadoEm: hora(1, 15), prazo: dia(-2) },
+    { ...interno, id: 'ch-i6', titulo: 'Ana Souza quer saber do plano com WhatsApp', descricao: 'Ela perguntou no atendimento quanto fica para trocar o Agente Essencial pelo Agente WhatsApp.', categoria: 'Pedido de proposta', solicitanteId: 'u-davi', status: 'triagem', prioridade: 'media', equipeId: 'eq-comercial', criadoEm: hora(0, 8), prazo: dia(-3) },
+    { ...interno, id: 'ch-i7', titulo: 'Arte para a proposta da Loja Ponto Certo', descricao: 'Uma capa com o agente de orçamento funcionando no celular.', categoria: 'Arte ou texto', solicitanteId: 'u-bruna', status: 'triagem', prioridade: 'media', equipeId: 'eq-marketing', criadoEm: hora(0, 10), prazo: dia(-3) },
+    { ...interno, id: 'ch-i8', titulo: 'Divulgar o agente de orçamento para lojas', descricao: 'A Loja Ponto Certo está testando e deu certo. Dá para anunciar para outras lojas?', categoria: 'Divulgar projeto', solicitanteId: 'u-leo', status: 'desenvolvimento', prioridade: 'media', equipeId: 'eq-marketing', responsavelId: 'u-livia', criadoEm: hora(2, 14), primeiraRespostaEm: hora(2, 16), prazo: dia(-1) },
+  ]
+  const problemas: SemNumero<Problema>[] = [
+    { id: 'pb-1', titulo: 'WhatsApp não entrega para número antigo, sem o 9', descricao: 'Mensagens saem do agente e não chegam em contatos importados de agendas velhas.', causa: 'Contatos importados sem o nono dígito.', contorno: 'Corrigir o número no cadastro do contato e pedir para o agente reenviar.', status: 'aguardando', prioridade: 'alta', equipeId: 'eq-n2', responsavelId: 'u-bruno', criadoPorId: 'u-bruno', criadoEm: hora(1, 11) },
+    { id: 'pb-2', titulo: 'Agenda externa devolve erro 500', descricao: 'A integração com a agenda das clínicas parou de responder.', contorno: 'O agente anota o pedido e a recepção confirma por mensagem.', status: 'identificado', prioridade: 'alta', equipeId: 'eq-n2', criadoPorId: 'u-bruno', criadoEm: hora(1, 17) },
+    { id: 'pb-3', titulo: 'Horário de sábado voltou ao antigo na atualização', descricao: 'A versão nova do agente subiu com a tabela de horários de antes.', causa: 'A base de horários não entrou no pacote da versão 3.', contorno: 'Conferir o horário na conversa antes de confirmar.', status: 'assistida', prioridade: 'media', equipeId: 'eq-n2', responsavelId: 'u-leo', criadoPorId: 'u-leo', criadoEm: hora(1, 10) },
+    { id: 'pb-4', titulo: 'Link de acesso ao portal vence rápido demais', descricao: 'Quem abre o e-mail mais tarde já encontra o link vencido.', contorno: 'Reenviar o acesso e pedir para a pessoa abrir na hora.', status: 'identificado', prioridade: 'media', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoPorId: 'u-julia', criadoEm: hora(0, 10) },
+  ]
+  // Numera na ordem em que chegaram
+  const ordem = [...chamados.map((c) => ({ id: c.id, em: c.criadoEm, p: c.origem === 'interno' ? 'OC' : 'CH' })), ...problemas.map((p) => ({ id: p.id, em: p.criadoEm, p: 'PB' }))].sort((x, y) => x.em.localeCompare(y.em))
+  const numero = (id: string) => { const i = ordem.findIndex((o) => o.id === id); return `${ordem[i].p}-${String(i + 1).padStart(4, '0')}` }
+  return { chamados: chamados.map((c) => ({ ...c, numero: numero(c.id) })), problemas: problemas.map((p) => ({ ...p, numero: numero(p.id) })) }
 }
 
 function auditoriaInicial(): Banco['auditoria'] {
@@ -376,6 +445,7 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'kb-2', titulo: 'Agente respondendo informação errada', categoria: 'Agentes', publico: false, autorId: 'u-leo', atualizadoEm: dia(2), usos: 6, conteudo: '1. Peça ao cliente o print da conversa e o horário.\n2. Abra um chamado de Suporte com prioridade Alta na fila do Técnico de IA.\n3. O técnico corrige a base de conhecimento do agente e sobe uma nova versão do prompt.\n4. Responda ao cliente com o que foi ajustado.' },
       { id: 'kb-3', titulo: 'Como funciona o excedente de respostas', categoria: 'Cobrança', publico: true, autorId: 'u-carla', atualizadoEm: dia(7), usos: 9, conteudo: 'Cada plano tem uma franquia de respostas por mês. Acima dela, cobramos R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O cliente vê o uso em Meus agentes, e avisamos quando passar de 85%.' },
       { id: 'kb-4', titulo: 'Como convidar alguém da empresa para o portal', categoria: 'Acesso', publico: true, autorId: 'u-davi', atualizadoEm: dia(10), usos: 21, conteudo: 'O administrador da empresa vai em Membros, copia o código de convite e manda para a pessoa. Ela escolhe Sou cliente → Minha empresa já usa, digita o código, e o administrador aprova.' },
+      { id: 'kb-6', titulo: 'Como pedir acesso a um sistema', categoria: 'Acesso', publico: false, autorId: 'u-bruno', atualizadoEm: dia(1), usos: 11, conteudo: '1. Abra a Central de ajuda e escolha Suporte Técnico (N2), assunto Acesso a sistema.\n2. Diga o que você precisa ver ou fazer, e por quê.\n3. O suporte entrega o acesso pela própria ocorrência. Você entra de novo e já aparece.\n4. Diretoria e Suporte Técnico são equipes protegidas: só um administrador coloca gente nelas.' },
       { id: 'kb-5', titulo: 'Pedido de exclusão de dados (LGPD)', categoria: 'Jurídico', publico: false, autorId: 'u-marina', atualizadoEm: dia(15), usos: 3, conteudo: 'Registre o pedido em Contratos e Jurídico → LGPD. O prazo de resposta é de 15 dias. Nunca apague nada sem o jurídico confirmar quem é o titular e se há obrigação legal de guardar.' },
     ],
     mensagens: [
@@ -386,8 +456,17 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'ms-5', chamadoId: 'ch-1', autor: 'Gerente da loja', tipo: 'cliente', texto: 'Precisamos que ele consulte o estoque e mande orçamento com link de pagamento.', quando: hora(3, 9) },
       { id: 'ms-6', chamadoId: 'ch-1', autor: 'Leo Martins', tipo: 'resposta', texto: 'Recebido! Mandamos a proposta com escopo e prazo. Qualquer dúvida é só responder aqui.', quando: hora(3, 15) },
       { id: 'ms-7', chamadoId: 'ch-5', autor: 'Recepcionista', tipo: 'cliente', texto: 'Cliquei no link do e-mail e apareceu que expirou.', quando: hora(0, 8) },
-      { id: 'ms-8', chamadoId: 'ch-i1', autor: 'Bruna Costa', tipo: 'cliente', texto: 'Só preciso ler, não mexer em nada.', quando: hora(1, 10) },
-      { id: 'ms-9', chamadoId: 'ch-i2', autor: 'Davi Lopes', tipo: 'resposta', texto: 'Pedido feito ao fornecedor, chega na quinta.', quando: hora(3, 9) },
+      { id: 'ms-7b', chamadoId: 'ch-5', autor: 'Júlia Ramos', tipo: 'resposta', texto: 'Oi! Já reenviei o acesso. Abra o e-mail agora, porque o link vence rápido.', quando: hora(0, 9) },
+      { id: 'ms-8', chamadoId: 'ch-i1', autor: 'Bruna Costa', tipo: 'cliente', texto: 'Só preciso ler, não mexer em nada.', quando: hora(0, 11, 5) },
+      { id: 'ms-9', chamadoId: 'ch-i2', autor: 'Davi Lopes', tipo: 'resposta', texto: 'Pedido feito ao fornecedor, chega na quinta.', quando: hora(2, 10) },
+      { id: 'ms-10', chamadoId: 'ch-11', autor: 'Davi Lopes', tipo: 'resposta', texto: 'Oi Sílvia! Me passa os dias e os horários do feriado que eu já deixo o agente avisando?', quando: hora(2, 11) },
+      { id: 'ms-11', chamadoId: 'ch-13', autor: 'Bruno Reis', tipo: 'resposta', texto: 'Dra. Paula, a senha da agenda mudou? Preciso da nova para ligar o agente de volta. Mande pelo cofre de senhas, não por aqui.', quando: hora(1, 16) },
+      { id: 'ms-12', chamadoId: 'ch-13', autor: 'Bruno Reis', tipo: 'nota', texto: 'A integração devolve erro 500 desde as 14h. Liguei no problema da agenda externa.', quando: hora(1, 17) },
+      { id: 'ms-13', chamadoId: 'ch-12', autor: 'Júlia Ramos', tipo: 'resposta', texto: 'Oi Nádia, achei outros casos parecidos. Passei para o suporte técnico olhar e volto com a resposta.', quando: hora(0, 9) },
+      { id: 'ms-15', chamadoId: 'ch-14', autor: 'Bruno Reis', tipo: 'resposta', texto: 'O servidor reiniciou de madrugada e o agente não voltou sozinho. Agora ele volta, e recebemos um aviso se parar de novo.', quando: hora(9, 17) },
+      { id: 'ms-16', chamadoId: 'ch-15', autor: 'Leo Martins', tipo: 'resposta', texto: 'Corrigido: com foto, o agente responde que recebeu e segue a conversa.', quando: hora(11, 16) },
+      { id: 'ms-17', chamadoId: 'ch-i13', autor: 'Bruno Reis', tipo: 'resposta', texto: 'Pronto, Lívia. Você entrou em Marketing. O acesso já está valendo.', quando: hora(4, 10) },
+      { id: 'ms-14', chamadoId: 'ch-i11', autor: 'Davi Lopes', tipo: 'resposta', texto: 'Oi Carla! Você quer só as pagas ou todas as do mês?', quando: hora(1, 15) },
     ],
     lgpd: [
       { id: 'lg-1', contaId: 'clinica', titular: 'Roberto Faria', email: 'roberto@exemplo.com', tipo: 'exclusao', status: 'em_analise', abertaEm: dia(6), prazo: dia(-9), responsavelId: 'u-marina' },
@@ -422,7 +501,7 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
     paineis: paineisIniciais(),
     config: {
       sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
-      politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3 },
+      politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3, ajudaPara: ['eq-central', 'eq-n2'] },
       marketing: configMarketing(),
     },
   }

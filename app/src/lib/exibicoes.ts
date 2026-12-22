@@ -5,7 +5,7 @@
 // =====================================================================
 import type { AcessoCampo, CampoId, Nivel, Privilegio, TabelaId } from './acessos'
 import type { Agregacao, Banco, Condicao, Exibicao, GrupoFiltro, Membro, Operador } from '../types'
-import { campoMeta, opcoesCampo, tabelaMeta, type CampoMeta, type TabelaMeta, type TipoCampo } from './metadados'
+import { campoMeta, opcoesCampo, tabelaMeta, type CampoMeta, type Opcao, type TabelaMeta, type TabelaRef, type TipoCampo } from './metadados'
 import { reais, numero, data as fData } from './formato'
 import { isoLocal } from './datas'
 
@@ -38,6 +38,18 @@ export interface Contexto {
   nivel: (t: TabelaId, p: Privilegio) => Nivel
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filtrar: (t: TabelaId, lista: any[]) => any[]
+}
+
+// Na lista de escolha de um filtro só entra o registro que a pessoa pode ver
+const LISTA_DA_REF: Partial<Record<TabelaRef, [TabelaId, keyof Banco]>> = {
+  contas: ['contas', 'contas'], agentes: ['agentes', 'agentes'], oportunidades: ['oportunidades', 'oportunidades'], problemas: ['problemas', 'problemas'],
+  campanhas: ['campanhas', 'campanhas'], projetos: ['campanhas', 'projetos'], anuncios: ['campanhas', 'anuncios'], publicos: ['campanhas', 'publicos'], criativos: ['criativos', 'criativos'],
+}
+export function opcoesVisiveis(ctx: Contexto, c: CampoMeta): Opcao[] {
+  const [acesso, lista] = (c.ref && LISTA_DA_REF[c.ref]) ?? []
+  if (!acesso || !lista) return opcoesCampo(ctx.banco, c)
+  const pode = new Set(ctx.filtrar(acesso, ctx.banco[lista] as { id: string }[]).map((x) => x.id))
+  return opcoesCampo(ctx.banco, c).filter((o) => pode.has(o.valor))
 }
 
 export const podeLerCampo = (ctx: Contexto, c: CampoMeta) => !c.sensivel || ctx.campo(c.sensivel) >= 2

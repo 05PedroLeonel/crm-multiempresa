@@ -3,11 +3,14 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
 import { NOME_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
 import {
-  reais, data, dataHora, numero, somaConsumo, receitaConta, custoConta, NOME_TIPO, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, mesAno,
+  reais, data, dataHora, numero, somaConsumo, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
 } from '../lib/formato'
 import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { emAberto, novoChamado } from '../lib/chamados'
+import { abrirChamado, nomeEquipe, EQUIPE_N1 } from '../lib/areas'
 import { TagTipo } from './Vendas'
+import { TagStatusChamado } from './Chamado'
 import type { Conta, Membro, PapelCliente, TipoConta } from '../types'
 
 
@@ -41,7 +44,8 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
   function criar() {
     if (!nome.trim()) return
     const c: Conta = { id: novoId('conta'), nome: nome.trim(), tipo: novoTipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: acesso.usuario?.id, codigoConvite: gerarCodigoConvite(nome) }
-    alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id)
+    const foi = alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id, 'dados', ['contratos'])
+    if (!foi) return
     setNome('')
     setNova(false)
     irPara(`${base}/${c.id}`)
@@ -63,7 +67,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
       <div className="lista-linhas">
         {lista.map((c) => {
           const dono = internos.find((m) => m.id === c.donoId)
-          const abertos = banco.chamados.filter((x) => x.contaId === c.id && !['entregue', 'recusado'].includes(x.status)).length
+          const abertos = banco.chamados.filter((x) => x.contaId === c.id && emAberto(x)).length
           const pendentes = banco.membros.filter((m) => m.contaId === c.id && m.status === 'pendente').length
           return (
             <button key={c.id} className="linha-item" onClick={() => irPara(`${base}/${c.id}`)}>
@@ -100,10 +104,10 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
 type Aba = 'resumo' | 'usuarios' | 'agentes' | 'financeiro' | 'chamados' | 'crm'
 
 export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar: () => void; modo: 'vendas' | 'atendimento' }) {
-  const { banco, alterar, verComo, usuario } = useDados()
+  const { banco, alterar, verComo } = useDados()
   const acesso = useAcesso()
   const [aba, setAba] = useState<Aba>('resumo')
-  const [novoChamado, setNovoChamado] = useState(false)
+  const [abrindo, setNovoChamado] = useState(false)
   const conta = banco.contas.find((c) => c.id === contaId)!
   const reg = { id: conta.id, contaId: conta.id, donoId: conta.donoId }
   const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
@@ -119,7 +123,10 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
   const vAgentes = acesso.pode('agentes', 'ler', reg)
   const vFinanceiro = acesso.pode('contratos', 'ler', reg) || acesso.pode('faturas', 'ler', reg)
   const vChamados = acesso.pode('chamados', 'ler')
-  const chamadosVisiveis = acesso.filtrar('chamados', chamados)
+  // Aqui entra também o que a equipe já passou adiante: quem atende o cliente precisa saber como está
+  const chamadosVisiveis = chamados.filter((c) => acesso.porqueAcompanha(c))
+  const escondidos = chamados.filter((c) => emAberto(c) && !chamadosVisiveis.includes(c)).length
+  const donosPossiveis = acesso.pessoasPara('contas', reg)
   const vCrm = acesso.pode('dadosclientes', 'ler', reg)
   const podeVerComo = acesso.pode('vercomo', 'ler', reg)
 
@@ -142,7 +149,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
           <div className="linha-tags"><TagTipo tipo={conta.tipo} /><TagStatusConta status={conta.status} /><span className="mini">cliente desde {data(conta.criadaEm)}</span></div>
         </div>
         <div className="acoes">
-          {acesso.pode('chamados', 'criar') && <button className="secundario" onClick={() => setNovoChamado(true)}>Abrir chamado</button>}
+          {acesso.equipesParaCliente().length > 0 && <button className="secundario" onClick={() => setNovoChamado(true)}>Abrir chamado</button>}
           {podeVerComo && <button onClick={() => verComo(conta.id)} title="Abre o portal deste cliente só para olhar. Fica registrado.">Ver como o cliente</button>}
         </div>
       </div>
@@ -162,7 +169,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
             <Indicador rotulo="Usuários no portal" valor={String(membros.filter((m) => m.status === 'ativo').length)} detalhe={membros.some((m) => m.status === 'pendente') ? `${membros.filter((m) => m.status === 'pendente').length} esperando aprovação` : undefined} />
             <Indicador rotulo="Agentes ativos" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.length} no total`} />
             <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((consumo.respostas / franquia) * 100)}%` : '—'} detalhe={`${numero(consumo.respostas)} respostas em 30 dias`} tom={franquia && consumo.respostas / franquia > 0.9 ? 'ruim' : undefined} />
-            <Indicador rotulo="Chamados abertos" valor={String(chamados.filter((c) => !['entregue', 'recusado'].includes(c.status)).length)} />
+            <Indicador rotulo="Chamados abertos" valor={String(chamados.filter(emAberto).length)} />
             <Indicador rotulo="Faturas" valor={faturas.some((f) => f.status === 'vencida') ? 'Em atraso' : 'Em dia'} tom={faturas.some((f) => f.status === 'vencida') ? 'ruim' : 'bom'} />
           </div>
           <div className="duas-colunas alinhar-topo">
@@ -175,10 +182,10 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
                 <dt>Código de convite</dt><dd><code>{conta.codigoConvite}</code></dd>
                 <dt>Responsável na LN</dt>
                 <dd>
-                  {acesso.pode('contas', 'atribuir', reg) ? (
+                  {donosPossiveis.length > 0 ? (
                     <select value={conta.donoId ?? ''} aria-label="Responsável" onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === conta.id ? { ...x, donoId: e.target.value } : x)) }), 'Responsável da conta alterado', `${conta.nome} → ${internos.find((m) => m.id === e.target.value)?.nome}`, conta.id)}>
                       <option value="" disabled>Escolher…</option>
-                      {internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                      {[...donosPossiveis, ...internos.filter((m) => m.id === conta.donoId && !donosPossiveis.includes(m))].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
                     </select>
                   ) : internos.find((m) => m.id === conta.donoId)?.nome ?? '—'}
                 </dd>
@@ -262,10 +269,10 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
               <thead><tr><th>Aberto</th><th>Chamado</th><th>Situação</th><th>Prioridade</th><th>Com quem</th></tr></thead>
               <tbody>
                 {chamadosVisiveis.map((c) => (
-                  <tr key={c.id}>
+                  <tr key={c.id} className="clicavel" onClick={() => abrirChamado(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && abrirChamado(c.id)}>
                     <td className="nowrap">{data(c.criadoEm)}</td>
-                    <td><strong>{c.titulo}</strong><div className="mini">{c.descricao}</div></td>
-                    <td><Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : 'azul'}>{NOME_STATUS_CHAMADO[c.status]}</Tag></td>
+                    <td><strong>{c.titulo}</strong><div className="mini">{c.numero} · {c.descricao}</div></td>
+                    <td><TagStatusChamado c={c} /></td>
                     <td>{NOME_PRIORIDADE[c.prioridade]}</td>
                     <td>{internos.find((m) => m.id === c.responsavelId)?.nome ?? banco.equipes.find((e) => e.id === c.equipeId)?.nome ?? '—'}</td>
                   </tr>
@@ -273,7 +280,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
               </tbody>
             </table>
           )}
-          {modo === 'atendimento' && <p className="mini">Para mexer num chamado, use a Fila de chamados.</p>}
+          {escondidos > 0 && <p className="mini">Há mais {escondidos} {escondidos === 1 ? 'chamado em aberto' : 'chamados em aberto'} com outra equipe.</p>}
         </Painel>
       )}
 
@@ -295,35 +302,35 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
         </>
       )}
 
-      <NovoChamado aberto={novoChamado} fechar={() => setNovoChamado(false)} contaId={conta.id} contaNome={conta.nome} quem={usuario?.id} />
+      {abrindo && <NovoChamadoCliente fechar={() => setNovoChamado(false)} contaId={conta.id} contaNome={conta.nome} />}
     </>
   )
 }
 
-function NovoChamado({ aberto, fechar, contaId, contaNome, quem }: { aberto: boolean; fechar: () => void; contaId: string; contaNome: string; quem?: string }) {
-  const { banco, alterar } = useDados()
+function NovoChamadoCliente({ fechar, contaId, contaNome }: { fechar: () => void; contaId: string; contaNome: string }) {
+  const { banco, alterar, usuario } = useDados()
+  const filas = useAcesso().equipesParaCliente()
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tipo, setTipo] = useState<'suporte' | 'sob_medida'>('suporte')
   const [prioridade, setPrioridade] = useState<'baixa' | 'media' | 'alta'>('media')
-  const [equipe, setEquipe] = useState('eq-atendimento')
+  const [equipe, setEquipe] = useState((filas.find((e) => usuario?.equipes.includes(e.id)) ?? filas.find((e) => e.id === EQUIPE_N1) ?? filas[0])?.id ?? '')
+  const comigo = !!usuario?.equipes.includes(equipe) // só fica com quem é da equipe que atende
   function criar() {
-    if (!titulo.trim()) return
-    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'telefone', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', nivel: equipe === 'eq-n2' ? 2 : 1, solicitanteId: b.membros.find((m) => m.contaId === contaId && m.papel === 'admin_cliente')?.id, status: 'triagem', prioridade, equipeId: equipe, responsavelId: quem, criadoEm: dia(0), prazo: dia(prioridade === 'alta' ? -1 : -3) }, ...b.chamados] }), 'Chamado aberto pela LN', `${titulo} — ${contaNome}`, contaId)
-    setTitulo('')
-    setDescricao('')
-    fechar()
+    if (!titulo.trim() || !equipe) return
+    const foi = alterar((b) => ({ ...b, chamados: [novoChamado(b, { contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'telefone', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', prioridade, equipeId: equipe, solicitanteId: b.membros.find((m) => m.contaId === contaId && m.papel === 'admin_cliente')?.id, responsavelId: comigo ? usuario?.id : undefined }), ...b.chamados] }), 'Chamado aberto pela LN', `${titulo} — ${contaNome} · para ${nomeEquipe(banco, equipe)}`, contaId)
+    if (foi) fechar()
   }
   return (
-    <Gaveta aberta={aberto} titulo="Abrir chamado" sub={contaNome} onFechar={fechar}>
+    <Gaveta aberta titulo="Abrir chamado" sub={contaNome} onFechar={fechar}>
       <div className="form-coluna">
         <label className="campo">Assunto<input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: cliente não consegue entrar no portal" autoFocus /></label>
         <label className="campo">Detalhes<textarea rows={4} value={descricao} onChange={(e) => setDescricao(e.target.value)} /></label>
         <div className="campo">Tipo<Segmentado rotulo="Tipo" opcoes={[{ valor: 'suporte', nome: 'Suporte' }, { valor: 'sob_medida', nome: 'Sob medida' }]} valor={tipo} onChange={setTipo} /></div>
         <div className="campo">Prioridade<Segmentado rotulo="Prioridade" opcoes={[{ valor: 'baixa', nome: 'Baixa' }, { valor: 'media', nome: 'Média' }, { valor: 'alta', nome: 'Alta' }]} valor={prioridade} onChange={setPrioridade} /></div>
-        <label className="campo">Fila<select value={equipe} onChange={(e) => setEquipe(e.target.value)}>{banco.equipes.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>
-        <p className="mini">O chamado já fica com você. Dá para passar para outra pessoa na fila.</p>
-        <button onClick={criar} disabled={!titulo.trim()}>Abrir chamado</button>
+        <label className="campo">Equipe que vai atender<select value={equipe} onChange={(e) => setEquipe(e.target.value)}>{filas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>
+        <p className="mini">{comigo ? 'O chamado já fica com você. Dá para passar para outra pessoa na fila.' : `Vai para a fila de ${nomeEquipe(banco, equipe)}. Você acompanha por aqui.`}</p>
+        <button onClick={criar} disabled={!titulo.trim() || !equipe}>Abrir chamado</button>
       </div>
     </Gaveta>
   )
@@ -404,7 +411,8 @@ function ConvidarUsuario({ aberto, fechar, contaId }: { aberto: boolean; fechar:
   function criar() {
     if (!f.nome.trim() || !f.email.includes('@')) return setErro('Preencha nome e e-mail.')
     if (banco.membros.some((m) => m.email.toLowerCase() === f.email.trim().toLowerCase())) return setErro('Já existe alguém com esse e-mail.')
-    alterar((b) => ({ ...b, membros: [...b.membros, { id: novoId('m'), contaId, tipo: 'cliente', nome: f.nome.trim(), email: f.email.trim().toLowerCase(), papel: f.papel, status: 'ativo', equipes: [], acessos: { apps: [], tabelas: {}, campos: {} }, criadoEm: new Date().toISOString() }] }), 'Usuário convidado pela LN', `${f.nome} · ${conta?.nome} · ${NOME_PAPEL[f.papel]}`, contaId, 'acesso')
+    const foi = alterar((b) => ({ ...b, membros: [...b.membros, { id: novoId('m'), contaId, tipo: 'cliente', nome: f.nome.trim(), email: f.email.trim().toLowerCase(), papel: f.papel, status: 'ativo', equipes: [], acessos: { apps: [], tabelas: {}, campos: {} }, criadoEm: new Date().toISOString() }] }), 'Usuário convidado pela LN', `${f.nome} · ${conta?.nome} · ${NOME_PAPEL[f.papel]}`, contaId, 'acesso')
+    if (!foi) return
     setF({ nome: '', email: '', papel: 'operador' })
     setErro('')
     fechar()

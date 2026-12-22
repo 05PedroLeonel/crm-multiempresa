@@ -31,7 +31,7 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
   function criar() {
     if (!f.titulo.trim() || !f.empresa.trim() || !usuario) return
     const op: Oportunidade = { id: novoId('op'), titulo: f.titulo.trim(), empresa: f.empresa.trim(), contato: f.contato.trim(), email: f.email.trim(), etapa: 'lead', valorMensal: Number(f.valor.replace(',', '.')) || 0, planoId: f.planoId || undefined, origem: 'manual', donoId: usuario.id, criadaEm: dia(0) }
-    alterar((b) => ({ ...b, oportunidades: [op, ...b.oportunidades] }), 'Oportunidade criada', `${op.titulo} — ${op.empresa}`, EMPRESA_PRINCIPAL)
+    if (!alterar((b) => ({ ...b, oportunidades: [op, ...b.oportunidades] }), 'Oportunidade criada', `${op.titulo} — ${op.empresa}`, EMPRESA_PRINCIPAL)) return
     setF({ titulo: '', empresa: '', contato: '', email: '', valor: '', planoId: '' })
     setNova(false)
   }
@@ -50,8 +50,15 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
         }
       }
       return nb
-    }, `Oportunidade: ${ETAPAS_OPORTUNIDADE.find((e) => e.id === etapa)?.nome}`, op.titulo, EMPRESA_PRINCIPAL)
+    }, `Oportunidade: ${ETAPAS_OPORTUNIDADE.find((e) => e.id === etapa)?.nome}`, op.titulo, EMPRESA_PRINCIPAL, 'dados', ['contas', 'contratos'])
     setAberta(null)
+  }
+
+  // Com proposta ou anúncio ligado, apagar deixaria buraco no histórico: o certo é marcar como perdida
+  const presa = (op: Oportunidade) => banco.propostas.some((p) => p.oportunidadeId === op.id) || banco.leadsmkt.some((l) => l.oportunidadeId === op.id)
+  function apagar(op: Oportunidade) {
+    if (!confirm(`Apagar a oportunidade “${op.titulo}”?`)) return
+    if (alterar((b) => ({ ...b, oportunidades: b.oportunidades.filter((o) => o.id !== op.id) }), 'Oportunidade apagada', `${op.titulo} — ${op.empresa}`, EMPRESA_PRINCIPAL)) setAberta(null)
   }
 
   function atribuir(op: Oportunidade, donoId: string) {
@@ -112,10 +119,10 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
               <dt>Criada em</dt><dd>{data(aberta.criadaEm)}</dd>
               <dt>Responsável</dt>
               <dd>
-                {acesso.pode('oportunidades', 'atribuir', aberta) || (!aberta.donoId && acesso.pode('oportunidades', 'atribuir')) ? (
+                {acesso.pessoasPara('oportunidades', aberta).length > 0 ? (
                   <select value={aberta.donoId ?? ''} onChange={(e) => atribuir(aberta, e.target.value)} aria-label="Responsável">
                     <option value="" disabled>Escolher…</option>
-                    {internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    {[...new Set([...acesso.pessoasPara('oportunidades', aberta), ...internos.filter((m) => m.id === aberta.donoId)])].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
                   </select>
                 ) : nomeDono(aberta.donoId) ?? 'Sem dono'}
               </dd>
@@ -129,6 +136,7 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
                 {!aberta.contaId && <p className="mini">Ao marcar como Ganha, a conta do cliente é criada sozinha, com o contrato-mestre em rascunho.</p>}
               </>
             ) : <Aviso tom="alerta">Você pode ver, mas não editar esta oportunidade (ela é de outra pessoa).</Aviso>}
+            {acesso.pode('oportunidades', 'apagar', aberta) && (presa(aberta) ? <p className="mini">Tem proposta ou anúncio ligado: em vez de apagar, marque como Perdida.</p> : <button className="texto" onClick={() => apagar(aberta)}>Apagar oportunidade</button>)}
           </>
         )}
       </Gaveta>

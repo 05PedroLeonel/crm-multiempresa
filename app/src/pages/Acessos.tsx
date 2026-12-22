@@ -2,13 +2,18 @@ import { Fragment, useMemo, useState } from 'react'
 import { useAcesso, useDados, novoId, fontesDe, efetivoDe } from '../lib/store'
 import {
   APPS, CAMPOS, NIVEIS, NIVEIS_CAMPO, NOME_PRIVILEGIO, PRIVILEGIOS, TABELAS, GRUPOS_TABELAS, ACESSO_VAZIO, ACESSO_TOTAL,
-  campoDe, contarAcessos, nivelDe, origensTabela, mascarar,
+  campoDe, contarAcessos, explicarNivel, nivelDe, origensTabela, mascarar,
   type AcessoCampo, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId,
 } from '../lib/acessos'
 import { Aviso, Avatar, Busca, Cabecalho, NivelIcone, Painel, Segmentado, Tag, Vazio, Sensivel } from '../components/ui'
-import { COR_EQUIPE_HEX, dataHora, data } from '../lib/formato'
+import { COR_EQUIPE_HEX, dataHora, data, NOME_STATUS_CHAMADO } from '../lib/formato'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import type { CorEquipe, Equipe, Membro } from '../types'
+import { ehProtegida } from '../lib/regras'
+import { emAberto, mudarChamado, pedidosDeAcesso, resolver } from '../lib/chamados'
+import { abrirChamado, ASSUNTO_ACESSO, equipeDeAcesso, NOME_ATENDE, nomeEquipe } from '../lib/areas'
+import { EntregaAcesso } from './EntregaAcesso'
+import { irPara } from './Clientes'
+import type { CorEquipe, Equipe, FilaEquipe, Membro } from '../types'
 
 // =====================================================================
 // Editor de acessos — usado nas equipes e nos acessos individuais
@@ -34,6 +39,14 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
   const setLinha = (t: TabelaId, n: Nivel) => {
     const privs = TABELAS.find((x) => x.id === t)!.privilegios
     onChange?.({ ...acessos, tabelas: { ...acessos.tabelas, [t]: Object.fromEntries(privs.map((p) => [p, Math.min(n, nivelDe(teto, t, p))])) } })
+  }
+
+  // Acesso individual a uma tabela sem o aplicativo onde ela é usada não abre em lugar nenhum
+  const temApp = (a: AppId) => acessos.apps.includes(a) || !!herdado?.apps.includes(a)
+  const faltaApp = (t: TabelaId) => {
+    if (!herdado || !editavel || nivelDe(acessos, t, 'ler') <= nivelDe(herdado, t, 'ler')) return undefined
+    const onde = APPS.filter((a) => a.areas.some((x) => x.tabela === t))
+    return onde.some((a) => temApp(a.id)) ? undefined : onde.find((a) => teto.apps.includes(a.id)) ?? onde[0]
   }
 
   const setCampo = (campo: CampoId, n: AcessoCampo) => onChange?.({ ...acessos, campos: { ...acessos.campos, [campo]: n } })
@@ -76,6 +89,7 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
             ))}
             {editavel && <span className="mini">Clique no círculo para trocar o nível.</span>}
           </div>
+          <p className="mini">Sem o círculo em <strong>Criar</strong>, o botão nem aparece. Em <strong>Atribuir</strong>: Próprio só assume para si, Equipe passa para colegas e para as equipes liberadas em “Fila e envio”, Tudo passa para qualquer pessoa ou equipe. Passe o mouse no círculo para ver o que ele quer dizer.</p>
           <div className="rolagem">
             <table className="matriz-acessos">
               <thead>
@@ -89,11 +103,14 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
                 {GRUPOS_TABELAS.map((g) => (
                   <Fragment key={g.nome}>
                   <tr className="grupo-tabela"><td colSpan={PRIVILEGIOS.length + (editavel ? 2 : 1)}>{g.nome}</td></tr>
-                  {g.tabelas.map((id) => TABELAS.find((x) => x.id === id)!).map((t) => (
+                  {g.tabelas.map((id) => TABELAS.find((x) => x.id === id)!).map((t) => {
+                  const falta = faltaApp(t.id)
+                  return (
                   <tr key={t.id}>
                     <td>
                       <strong>{t.nome}</strong>
                       <div className="mini">{t.descricao}</div>
+                      {falta && <div className="mini neg">Aparece dentro do aplicativo {falta.nome}, que a pessoa ainda não tem.{teto.apps.includes(falta.id) && <> <button className="texto" onClick={() => setApp(falta.id, true)}>Liberar o aplicativo também</button></>}</div>}
                     </td>
                     {PRIVILEGIOS.map((p) => {
                       if (!t.privilegios.includes(p)) return <td key={p} className="centro nao-aplica">—</td>
@@ -109,7 +126,7 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
                             className="celula-nivel"
                             disabled={!editavel}
                             onClick={() => setNivel(t.id, p, alvo)}
-                            title={`${NOME_PRIVILEGIO[p]} em ${t.nome}: ${NIVEIS[n].nome}${h > n ? ` (a equipe já dá ${NIVEIS[h].nome})` : ''}`}
+                            title={`${NOME_PRIVILEGIO[p]} em ${t.nome}: ${NIVEIS[n].nome}. ${explicarNivel(t.id, p, n)}${h > n ? ` (a equipe já dá ${NIVEIS[h].nome})` : ''}`}
                             aria-label={`${NOME_PRIVILEGIO[p]} em ${t.nome}: ${NIVEIS[n].nome}`}
                           >
                             <NivelIcone nivel={n} />
@@ -127,7 +144,8 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
                       </td>
                     )}
                   </tr>
-                  ))}
+                  )
+                  })}
                   </Fragment>
                 ))}
               </tbody>
@@ -237,8 +255,9 @@ export function Equipes() {
 
   function criar() {
     if (!nome.trim()) return
-    const eq: Equipe = { id: novoId('eq'), nome: nome.trim(), descricao: descricao.trim(), cor: CORES[banco.equipes.length % CORES.length], acessos: ACESSO_VAZIO, criadaEm: new Date().toISOString() }
-    alterar((b) => ({ ...b, equipes: [...b.equipes, eq] }), 'Equipe criada', eq.nome, EMPRESA_PRINCIPAL, 'acesso')
+    const eq: Equipe = { id: novoId('eq'), nome: nome.trim(), descricao: descricao.trim(), cor: CORES[banco.equipes.length % CORES.length], acessos: ACESSO_VAZIO, enviaPara: [], criadaEm: new Date().toISOString() }
+    const foi = alterar((b) => ({ ...b, equipes: [...b.equipes, eq] }), 'Equipe criada', eq.nome, EMPRESA_PRINCIPAL, 'acesso')
+    if (!foi) return
     setNome('')
     setDescricao('')
     setCriando(false)
@@ -273,7 +292,7 @@ export function Equipes() {
             <button key={e.id} className="linha-item" onClick={() => setAberta(e.id)}>
               <span className="marca-cor" style={{ background: COR_EQUIPE_HEX[e.cor] }} />
               <span className="linha-principal">
-                <strong>{e.nome}</strong>
+                <strong>{e.nome} {ehProtegida(e) && <Tag title="Só um administrador coloca ou tira gente">Protegida</Tag>}</strong>
                 <span className="mini">{e.descricao || 'Sem descrição'}</span>
               </span>
               <span className="avatares">
@@ -299,15 +318,16 @@ export function Equipes() {
 function DetalheEquipe({ equipe, voltar }: { equipe: Equipe; voltar: () => void }) {
   const { banco, alterar } = useDados()
   const acesso = useAcesso()
-  const [aba, setAba] = useState<'acessos' | 'membros' | 'dados'>('acessos')
+  const [aba, setAba] = useState<'acessos' | 'fila' | 'membros' | 'dados'>('acessos')
   const [rascunho, setRascunho] = useState<Acessos>(equipe.acessos)
   const [adicionar, setAdicionar] = useState('')
-  const podeEditar = acesso.pode('equipes', 'editar')
-  const podeMembros = acesso.pode('usuarios', 'editar')
+  const travada = ehProtegida(equipe) && !acesso.admin
+  const podeEditar = acesso.pode('equipes', 'editar') && !travada
+  const podeMembros = acesso.podeEntregarEquipe(equipe)
   const mudou = JSON.stringify(rascunho) !== JSON.stringify(equipe.acessos)
   const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
   const membros = internos.filter((m) => m.equipes.includes(equipe.id))
-  const fora = internos.filter((m) => !m.equipes.includes(equipe.id))
+  const fora = internos.filter((m) => !m.equipes.includes(equipe.id) && !acesso.porqueNaoMexe(m))
 
   function salvar() {
     const antes = contarAcessos(equipe.acessos)
@@ -334,19 +354,24 @@ function DetalheEquipe({ equipe, voltar }: { equipe: Equipe; voltar: () => void 
       />
       <div className="abas grandes" role="tablist">
         <button role="tab" aria-selected={aba === 'acessos'} className={aba === 'acessos' ? 'ativa' : ''} onClick={() => setAba('acessos')}>Acessos da equipe</button>
+        <button role="tab" aria-selected={aba === 'fila'} className={aba === 'fila' ? 'ativa' : ''} onClick={() => setAba('fila')}>Fila e envio</button>
         <button role="tab" aria-selected={aba === 'membros'} className={aba === 'membros' ? 'ativa' : ''} onClick={() => setAba('membros')}>Membros <span className="contagem">{membros.length}</span></button>
         <button role="tab" aria-selected={aba === 'dados'} className={aba === 'dados' ? 'ativa' : ''} onClick={() => setAba('dados')}>Dados</button>
       </div>
 
       {aba === 'acessos' && (
         <Painel>
+          {travada && <Aviso>Equipe protegida: só um administrador muda o que ela acessa.</Aviso>}
           {!acesso.admin && podeEditar && <Aviso tom="alerta">Você só consegue liberar até o nível que você mesmo tem.</Aviso>}
           <EditorAcessos acessos={rascunho} onChange={podeEditar ? setRascunho : undefined} teto={acesso.efetivo} />
         </Painel>
       )}
 
+      {aba === 'fila' && <FilaEnvio key={equipe.id} equipe={equipe} podeEditar={podeEditar} />}
+
       {aba === 'membros' && (
         <Painel>
+          {!podeMembros && <Aviso>{ehProtegida(equipe) ? 'Equipe protegida: só um administrador coloca ou tira gente.' : 'Você pode ver quem está na equipe, mas não mudar.'}</Aviso>}
           {podeMembros && (
             <div className="form-linha espaco">
               <select value={adicionar} onChange={(e) => setAdicionar(e.target.value)} aria-label="Pessoa para adicionar">
@@ -362,7 +387,7 @@ function DetalheEquipe({ equipe, voltar }: { equipe: Equipe; voltar: () => void 
                 <li key={m.id}>
                   <Avatar nome={m.nome} cor={COR_EQUIPE_HEX[equipe.cor]} />
                   <span className="linha-principal"><strong>{m.nome}</strong><span className="mini">{m.cargo}</span></span>
-                  {podeMembros && <button className="secundario" onClick={() => membro(m, false)}>Tirar da equipe</button>}
+                  {podeMembros && !acesso.porqueNaoMexe(m) && <button className="secundario" onClick={() => membro(m, false)}>Tirar da equipe</button>}
                 </li>
               ))}
             </ul>
@@ -370,17 +395,90 @@ function DetalheEquipe({ equipe, voltar }: { equipe: Equipe; voltar: () => void 
         </Painel>
       )}
 
-      {aba === 'dados' && <DadosEquipe equipe={equipe} podeEditar={podeEditar} voltar={voltar} />}
+      {aba === 'dados' && <DadosEquipe equipe={equipe} podeEditar={podeEditar} podeApagar={acesso.pode('equipes', 'apagar') && !travada} voltar={voltar} />}
     </>
   )
 }
 
-function DadosEquipe({ equipe, podeEditar, voltar }: { equipe: Equipe; podeEditar: boolean; voltar: () => void }) {
+// Onde a fila da equipe aparece e para quais outras equipes ela pode mandar
+function FilaEnvio({ equipe, podeEditar }: { equipe: Equipe; podeEditar: boolean }) {
+  const { banco, alterar } = useDados()
+  const acesso = useAcesso()
+  const [fila, setFila] = useState<FilaEquipe | undefined>(equipe.fila)
+  const [assuntos, setAssuntos] = useState((equipe.fila?.assuntos ?? []).join(', '))
+  const [envia, setEnvia] = useState(equipe.enviaPara)
+  const [protegida, setProtegida] = useState(!!equipe.protegida)
+  const final = fila && { ...fila, ajuda: fila.ajuda.trim(), assuntos: assuntos.split(',').map((x) => x.trim()).filter(Boolean) }
+  const mudou = JSON.stringify([final, envia, protegida]) !== JSON.stringify([equipe.fila, equipe.enviaPara, !!equipe.protegida])
+  const nivel = (p: Privilegio) => nivelDe(equipe.acessos, 'chamados', p)
+  const abertos = banco.chamados.filter((c) => c.equipeId === equipe.id && emAberto(c)).length
+  const outras = banco.equipes.filter((e) => e.id !== equipe.id && e.fila)
+  const vizinhas = fila ? banco.equipes.filter((e) => e.id !== equipe.id && e.fila?.app === fila.app) : []
+  const semLer = !!fila && nivel('ler') === 0
+  const appFechado = !!fila && !equipe.acessos.apps.includes(fila.app)
+  const travaPeloPoder = ehProtegida({ ...equipe, protegida: false }) // dá poder sobre os acessos: fica protegida sempre
+  const salvar = () => alterar((b) => ({ ...b, equipes: b.equipes.map((e) => (e.id === equipe.id ? { ...e, fila: final, enviaPara: envia, protegida: protegida || undefined } : e)) }), 'Fila e envio da equipe alterados', `${equipe.nome}: ${final ? `fila em ${APPS.find((a) => a.id === final.app)?.nome}` : 'sem fila'} · manda para ${envia.length ? envia.map((e) => nomeEquipe(banco, e)).join(', ') : 'ninguém'}${protegida ? ' · protegida' : ''}`, EMPRESA_PRINCIPAL, 'acesso')
+
+  return (
+    <>
+      <Painel titulo="O que esta equipe recebe" acoes={podeEditar && <button disabled={!mudou} onClick={salvar}>{mudou ? 'Salvar alterações' : 'Salvo'}</button>}>
+        <div className="form-coluna estreito">
+          <label className="campo">Em qual aplicativo a fila aparece
+            <select value={fila?.app ?? ''} disabled={!podeEditar || abertos > 0} onChange={(e) => setFila(e.target.value ? { atende: 'interno', ajuda: '', ...fila, assuntos: fila?.assuntos ?? [], app: e.target.value as AppId } : undefined)}>
+              <option value="">Não recebe chamado nem ocorrência</option>
+              {APPS.filter((a) => a.areas.some((x) => x.id === 'paineis')).map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+            </select>
+          </label>
+          {abertos > 0 && podeEditar && <p className="mini">{abertos === 1 ? 'Há 1 ocorrência aberta' : `Há ${abertos} ocorrências abertas`} nesta fila. Resolva ou passe adiante antes de trocar o aplicativo.</p>}
+          {fila && (
+            <>
+              {vizinhas.length > 0 && <p className="mini">No painel desse aplicativo aparece o seletor de equipe: {[equipe.nome, ...vizinhas.map((e) => e.nome)].join(', ')}. Cada pessoa só abre a fila das equipes dela.</p>}
+              {semLer && <Aviso tom="alerta">A equipe não pode ler Chamados e ocorrências, então não vai ver a própria fila. Ajuste em Acessos da equipe → Tabelas.</Aviso>}
+              {appFechado && <Aviso tom="alerta">A equipe não tem esse aplicativo liberado. Ajuste em Acessos da equipe → Aplicativos.</Aviso>}
+              <div className="campo">Quem pode pedir para ela<Segmentado rotulo="Quem pode pedir" opcoes={(['clientes', 'interno', 'ambos'] as const).map((v) => ({ valor: v, nome: NOME_ATENDE[v] }))} valor={fila.atende} onChange={podeEditar ? (v) => setFila({ ...fila, atende: v }) : undefined} /></div>
+              <label className="campo">Com o que ela ajuda (aparece na Central de ajuda)<input value={fila.ajuda} disabled={!podeEditar} placeholder="Ex.: nota fiscal, reembolso, cobrança de cliente" onChange={(e) => setFila({ ...fila, ajuda: e.target.value })} /></label>
+              <label className="campo">Assuntos, separados por vírgula<input value={assuntos} disabled={!podeEditar} placeholder="Ex.: Nota fiscal, Reembolso, Outro" onChange={(e) => setAssuntos(e.target.value)} /></label>
+              {final?.assuntos.includes(ASSUNTO_ACESSO) && <p className="mini">Por ter o assunto “{ASSUNTO_ACESSO}”, é esta equipe que recebe os cadastros novos e os pedidos de acesso.</p>}
+            </>
+          )}
+        </div>
+      </Painel>
+      <Painel titulo="Para quem ela pode mandar">
+        <p>Vale para abrir ocorrência, escalar e passar adiante. A própria equipe já está liberada.</p>
+        {nivel('criar') === 0 && nivel('atribuir') === 0 ? <Aviso tom="alerta">Hoje a equipe não cria nem atribui em Chamados e ocorrências, então esta lista não tem efeito. Ajuste em Acessos da equipe → Tabelas.</Aviso>
+          : nivel('criar') === 3 && <Aviso>Como “Criar” está em Tudo, a equipe já pode abrir ocorrência para qualquer outra.{nivel('atribuir') === 3 ? ' “Atribuir” também.' : ''}</Aviso>}
+        <div className="linha-tags espaco">
+          {outras.map((e) => {
+            const ligado = envia.includes(e.id)
+            return <button key={e.id} type="button" disabled={!podeEditar} aria-pressed={ligado} className={`chip ${ligado ? 'ligado' : ''}`} style={ligado ? { borderColor: COR_EQUIPE_HEX[e.cor], color: COR_EQUIPE_HEX[e.cor] } : undefined} onClick={() => setEnvia(ligado ? envia.filter((x) => x !== e.id) : [...envia, e.id])}>{ligado ? '✓ ' : ''}{e.nome}</button>
+          })}
+        </div>
+        <p className="mini">Recebe de: {banco.equipes.filter((e) => e.enviaPara.includes(equipe.id)).map((e) => e.nome).join(', ') || 'nenhuma equipe'}{banco.config.politicas.ajudaPara.includes(equipe.id) ? ', e de qualquer colaborador que pedir ajuda' : ''}.</p>
+      </Painel>
+      <Painel titulo="Quem coloca gente nesta equipe">
+        <label className="check"><input type="checkbox" checked={protegida || travaPeloPoder} disabled={!acesso.admin || travaPeloPoder} onChange={(e) => setProtegida(e.target.checked)} /> Protegida: só um administrador coloca ou tira gente</label>
+        <p className="mini">{travaPeloPoder ? 'Fica protegida sozinha porque dá poder sobre os acessos dos outros.' : `Sem a proteção, quem entrega acesso também pode colocar gente aqui. Hoje quem entrega é ${equipeDeAcesso(banco)?.nome ?? 'só o administrador'}.`}</p>
+      </Painel>
+    </>
+  )
+}
+
+function DadosEquipe({ equipe, podeEditar, podeApagar, voltar }: { equipe: Equipe; podeEditar: boolean; podeApagar: boolean; voltar: () => void }) {
   const { banco, alterar } = useDados()
   const [nome, setNome] = useState(equipe.nome)
   const [descricao, setDescricao] = useState(equipe.descricao)
   const [cor, setCor] = useState<CorEquipe>(equipe.cor)
   const membros = banco.membros.filter((m) => m.equipes.includes(equipe.id)).length
+  const naFila = banco.chamados.filter((c) => c.equipeId === equipe.id && emAberto(c)).length + banco.problemas.filter((x) => x.equipeId === equipe.id && x.status !== 'resolvido').length
+  function apagar() {
+    const sem = (l: string[]) => l.filter((x) => x !== equipe.id)
+    const foi = alterar((b) => ({
+      ...b,
+      equipes: b.equipes.filter((e) => e.id !== equipe.id).map((e) => (e.enviaPara.includes(equipe.id) ? { ...e, enviaPara: sem(e.enviaPara) } : e)),
+      config: b.config.politicas.ajudaPara.includes(equipe.id) ? { ...b.config, politicas: { ...b.config.politicas, ajudaPara: sem(b.config.politicas.ajudaPara) } } : b.config,
+    }), 'Equipe apagada', equipe.nome, EMPRESA_PRINCIPAL, 'acesso')
+    if (foi) voltar()
+  }
   return (
     <Painel>
       <div className="form-coluna estreito">
@@ -392,13 +490,11 @@ function DadosEquipe({ equipe, podeEditar, voltar }: { equipe: Equipe; podeEdita
           </div>
         </div>
         <p className="mini">Criada em {data(equipe.criadaEm.slice(0, 10))}.</p>
-        {podeEditar && (
-          <div className="form-linha">
-            <button onClick={() => alterar((b) => ({ ...b, equipes: b.equipes.map((e) => (e.id === equipe.id ? { ...e, nome: nome.trim() || e.nome, descricao, cor } : e)) }), 'Equipe editada', nome, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>
-            <button className="perigo" disabled={membros > 0} title={membros > 0 ? 'Tire os membros antes de apagar' : ''} onClick={() => { alterar((b) => ({ ...b, equipes: b.equipes.filter((e) => e.id !== equipe.id) }), 'Equipe apagada', equipe.nome, EMPRESA_PRINCIPAL, 'acesso'); voltar() }}>Apagar equipe</button>
-          </div>
-        )}
-        {membros > 0 && podeEditar && <p className="mini">Para apagar, primeiro tire os {membros} membros.</p>}
+        <div className="form-linha">
+          {podeEditar && <button onClick={() => alterar((b) => ({ ...b, equipes: b.equipes.map((e) => (e.id === equipe.id ? { ...e, nome: nome.trim() || e.nome, descricao, cor } : e)) }), 'Equipe editada', nome, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>}
+          {podeApagar && <button className="perigo" disabled={membros > 0 || naFila > 0} onClick={apagar}>Apagar equipe</button>}
+        </div>
+        {podeApagar && (membros > 0 || naFila > 0) && <p className="mini">Para apagar, primeiro {[membros > 0 && `tire ${membros === 1 ? 'o membro' : `os ${membros} membros`}`, naFila > 0 && `esvazie a fila (${naFila} em aberto)`].filter(Boolean).join(' e ')}.</p>}
       </div>
     </Painel>
   )
@@ -407,17 +503,18 @@ function DadosEquipe({ equipe, podeEditar, voltar }: { equipe: Equipe; podeEdita
 // =====================================================================
 // Usuários
 // =====================================================================
-export function Usuarios() {
+export function Usuarios({ abrirId }: { abrirId?: string }) {
   const { banco } = useDados()
   const acesso = useAcesso()
-  const [aberto, setAberto] = useState<string | null>(null)
+  const setAberto = (id: string | null) => irPara(`acessos/usuarios${id ? `/${id}` : ''}`)
   const [busca, setBusca] = useState('')
   const [filtroEquipe, setFiltroEquipe] = useState('')
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'ativo' | 'bloqueado'>('todos')
   const campoEmail = acesso.campo('usuarios.email')
 
-  const usuario = banco.membros.find((m) => m.id === aberto)
-  if (usuario) return <DetalheUsuario membro={usuario} voltar={() => setAberto(null)} />
+  const [idAberto, abaAberta] = (abrirId ?? '').split('/')
+  const usuario = banco.membros.find((m) => m.id === idAberto && m.tipo === 'interno')
+  if (usuario) return <DetalheUsuario key={usuario.id} membro={usuario} abaInicial={abaAberta === 'individual' ? 'individual' : 'resumo'} voltar={() => setAberto(null)} />
 
   const lista = banco.membros
     .filter((m) => m.tipo === 'interno' && m.status !== 'pendente')
@@ -469,19 +566,32 @@ export function Usuarios() {
   )
 }
 
-function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void }) {
+function DetalheUsuario({ membro, abaInicial, voltar }: { membro: Membro; abaInicial: 'resumo' | 'individual'; voltar: () => void }) {
   const { banco, usuario: eu, alterar } = useDados()
   const acesso = useAcesso()
-  const [aba, setAba] = useState<'resumo' | 'individual' | 'efetivo'>('resumo')
+  const [aba, setAba] = useState<'resumo' | 'individual' | 'efetivo'>(abaInicial)
   const [rascunho, setRascunho] = useState<Acessos>(membro.acessos)
-  const podeEditar = acesso.pode('usuarios', 'editar')
+  const naoEntrega = acesso.porqueNaoMexe(membro) // motivo de não poder mexer no acesso
+  const naoBloqueia = acesso.porqueNaoMexe(membro, 'editar')
   const souEu = eu?.id === membro.id
+  const teto = acesso.tetoDeEntrega()
+  const podeIndividual = !naoEntrega && (teto.apps.length > 0 || Object.keys(teto.tabelas).length > 0)
   const mudou = JSON.stringify(rascunho) !== JSON.stringify(membro.acessos)
+  // Pedido de acesso em aberto desta pessoa: quem resolve por aqui lembra de fechar a ocorrência
+  const pedido = pedidosDeAcesso(banco).find((x) => x.membro.id === membro.id && x.chamado && acesso.pode('chamados', 'editar', x.chamado))?.chamado
   const herdado = useMemo(() => efetivoDe(banco, { ...membro, acessos: ACESSO_VAZIO, admin: false }), [banco, membro])
   const campoEmail = acesso.campo('usuarios.email')
 
   const mudar = (fn: (m: Membro) => Membro, acao: string, detalhe: string) =>
     alterar((b) => ({ ...b, membros: b.membros.map((x) => (x.id === membro.id ? fn(x) : x)) }), acao, `${membro.nome}${detalhe ? ' · ' + detalhe : ''}`, EMPRESA_PRINCIPAL, 'acesso')
+
+  function salvarIndividual(fecharPedido: boolean) {
+    alterar((b) => {
+      const nb = { ...b, membros: b.membros.map((x) => (x.id === membro.id ? { ...x, acessos: rascunho } : x)) }
+      if (!fecharPedido || !pedido || !eu) return nb
+      return { ...mudarChamado(nb, pedido.id, { ...(pedido.responsavelId ? {} : { responsavelId: eu.id }), ...resolver(pedido) }), mensagens: [...nb.mensagens, { id: novoId('ms'), chamadoId: pedido.id, autor: eu.nome, tipo: 'resposta', texto: `Pronto, ${membro.nome.split(' ')[0]}. Liberei só o que você pediu, sem mudar a sua equipe. Já está valendo.`, quando: new Date().toISOString() }] }
+    }, 'Acesso individual alterado', `${membro.nome}${fecharPedido && pedido ? `, pela ${pedido.numero}` : ''}`, EMPRESA_PRINCIPAL, 'acesso')
+  }
 
   return (
     <>
@@ -493,10 +603,11 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
           <p className="sub">{membro.cargo} · <Sensivel acesso={campoEmail} mascara={mascarar(membro.email)}>{membro.email}</Sensivel></p>
         </div>
         <div className="acoes">
-          {aba === 'individual' && podeEditar && !souEu && (
+          {aba === 'individual' && podeIndividual && (
             <>
               {mudou && <button className="secundario" onClick={() => setRascunho(membro.acessos)}>Descartar</button>}
-              <button disabled={!mudou} onClick={() => mudar((m) => ({ ...m, acessos: rascunho }), 'Acesso individual alterado', '')}>{mudou ? 'Salvar alterações' : 'Salvo'}</button>
+              {pedido && mudou && <button className="secundario" onClick={() => salvarIndividual(true)}>Salvar e resolver a {pedido.numero}</button>}
+              <button disabled={!mudou} onClick={() => salvarIndividual(false)}>{mudou ? 'Salvar alterações' : 'Salvo'}</button>
             </>
           )}
         </div>
@@ -507,24 +618,27 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
         <button role="tab" aria-selected={aba === 'efetivo'} className={aba === 'efetivo' ? 'ativa' : ''} onClick={() => setAba('efetivo')}>Acesso final</button>
       </div>
 
+      {pedido && <Aviso>Pedido em aberto: <strong>{pedido.titulo}</strong> ({pedido.numero}). {pedido.descricao} <button className="texto" onClick={() => abrirChamado(pedido.id)}>Abrir a ocorrência</button></Aviso>}
+
       {aba === 'resumo' && (
         <div className="duas-colunas alinhar-topo">
           <Painel titulo="Equipes">
+            {naoEntrega && !souEu && <p className="mini">{naoEntrega}</p>}
             <ul className="lista-check">
               {banco.equipes.map((e) => {
                 const dentro = membro.equipes.includes(e.id)
                 return (
                   <li key={e.id}>
-                    <label>
-                      <input type="checkbox" checked={dentro} disabled={!podeEditar || souEu} onChange={() => mudar((m) => ({ ...m, equipes: dentro ? m.equipes.filter((x) => x !== e.id) : [...m.equipes, e.id] }), dentro ? 'Saiu da equipe' : 'Entrou na equipe', e.nome)} />
+                    <label title={!naoEntrega && !acesso.podeEntregarEquipe(e) ? 'Equipe protegida: só um administrador' : undefined}>
+                      <input type="checkbox" checked={dentro} disabled={!!naoEntrega || !acesso.podeEntregarEquipe(e)} onChange={() => mudar((m) => ({ ...m, equipes: dentro ? m.equipes.filter((x) => x !== e.id) : [...m.equipes, e.id] }), dentro ? 'Saiu da equipe' : 'Entrou na equipe', e.nome)} />
                       <span className="marca-cor pequena" style={{ background: COR_EQUIPE_HEX[e.cor] }} />
-                      <span><strong>{e.nome}</strong><span className="mini"> · {e.descricao}</span></span>
+                      <span><strong>{e.nome}</strong>{ehProtegida(e) && <> <Tag>Protegida</Tag></>}<span className="mini"> · {e.descricao}</span></span>
                     </label>
                   </li>
                 )
               })}
             </ul>
-            {souEu && <p className="mini">Você não pode mudar os próprios acessos. Peça a outro administrador.</p>}
+            {souEu && <p className="mini">Ninguém muda o próprio acesso. Peça a outra pessoa.</p>}
           </Painel>
           <Painel titulo="Situação">
             <dl className="ficha-dados">
@@ -533,7 +647,7 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
               <dt>Situação</dt><dd>{membro.status === 'ativo' ? <Tag cor="verde">Ativo</Tag> : <Tag cor="vermelho">Bloqueado</Tag>}</dd>
               <dt>Administrador</dt><dd>{membro.admin ? 'Sim — acessa tudo' : 'Não'}</dd>
             </dl>
-            {podeEditar && !souEu && (
+            {(!naoBloqueia || (acesso.admin && !souEu)) && (
               <div className="form-coluna">
                 {acesso.admin && (
                   <button className="secundario" onClick={() => mudar((m) => ({ ...m, admin: !m.admin }), membro.admin ? 'Deixou de ser administrador' : 'Virou administrador', '')}>
@@ -553,7 +667,8 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
       {aba === 'individual' && (
         <Painel>
           <Aviso>Use para exceções: algo que só esta pessoa precisa, sem mudar a equipe inteira. O que a equipe já dá aparece marcado.</Aviso>
-          <EditorAcessos acessos={rascunho} onChange={podeEditar && !souEu ? setRascunho : undefined} teto={acesso.efetivo} herdado={herdado} />
+          {naoEntrega ? <Aviso tom="alerta">{naoEntrega}</Aviso> : !acesso.admin && podeIndividual && <p className="mini">Você entrega até o nível que alguma equipe não protegida já dá. Acima disso, só um administrador.</p>}
+          <EditorAcessos acessos={rascunho} onChange={podeIndividual ? setRascunho : undefined} teto={podeIndividual ? teto : ACESSO_TOTAL} herdado={herdado} />
         </Painel>
       )}
 
@@ -566,56 +681,39 @@ function DetalheUsuario({ membro, voltar }: { membro: Membro; voltar: () => void
 // Pedidos de acesso (cadastros "Trabalho na LN")
 // =====================================================================
 export function Solicitacoes() {
-  const { banco, alterar } = useDados()
+  const { banco } = useDados()
   const acesso = useAcesso()
-  const pendentes = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'pendente')
-  const [escolhas, setEscolhas] = useState<Record<string, string[]>>({})
-  const podeEditar = acesso.pode('usuarios', 'editar')
-
-  const sugestao = (m: Membro) => banco.equipes.filter((e) => m.areaPedida && e.nome.toLowerCase().includes(m.areaPedida.toLowerCase())).map((e) => e.id)
+  const quem = equipeDeAcesso(banco)
+  const pedidos = pedidosDeAcesso(banco)
+  const entrega = acesso.pode('usuarios', 'atribuir')
+  const minhaFila = !!quem && acesso.temApp('atendimento') && acesso.equipesDoApp('atendimento').some((e) => e.id === quem.id)
 
   return (
     <>
-      <Cabecalho titulo="Pedidos de acesso" sub="Quem se cadastrou como colaborador da LN espera aqui até alguém liberar." />
-      <Aviso>Ninguém entra como colaborador sozinho: o cadastro fica parado até um administrador escolher as equipes da pessoa. Assim, se alguém de fora tentar se passar por funcionário, não ganha acesso a nada.</Aviso>
-      {pendentes.length === 0 && <Vazio>Nenhum pedido esperando.</Vazio>}
+      <Cabecalho titulo="Pedidos de acesso" sub="Cadastro novo e pedido de quem já trabalha na LN" acoes={minhaFila && <a className="botao-link secundario" href="#/atendimento/paineis">Abrir no Painel do Agente</a>} />
+      <Aviso>{quem ? <>Quem atende é a equipe <strong>{quem.nome}</strong>: cada pedido é uma ocorrência na fila dela, e o acesso é entregue pela própria ocorrência. </> : 'Nenhuma equipe está recebendo pedidos de acesso. Escolha uma em Equipes → Fila e envio. '}Ninguém entra como colaborador sozinho: o cadastro fica parado até alguém escolher as equipes da pessoa.</Aviso>
+      {pedidos.length === 0 && <Vazio>Nenhum pedido esperando.</Vazio>}
       <div className="lista-cartoes">
-        {pendentes.map((m) => {
-          const sel = escolhas[m.id] ?? sugestao(m)
-          return (
-            <article key={m.id} className="cartao">
-              <div className="cartao-topo estatico">
-                <div className="linha-pessoa">
-                  <Avatar nome={m.nome} />
-                  <div>
-                    <strong>{m.nome}</strong>
-                    <div className="mini">{m.email} · {m.cargo || 'cargo não informado'} · pediu em {dataHora(m.criadoEm)}</div>
-                    {m.areaPedida && <div className="mini">Disse que trabalha em: <strong>{m.areaPedida}</strong></div>}
-                  </div>
+        {pedidos.map(({ chamado: c, membro: m }) => (
+          <article key={c?.id ?? m.id} className="cartao">
+            <div className="cartao-topo estatico">
+              <div className="linha-pessoa">
+                <Avatar nome={m.nome} />
+                <div>
+                  <strong>{m.nome}</strong> {m.status === 'pendente' ? <Tag cor="ambar">Cadastro novo</Tag> : <Tag cor="azul">Já trabalha na LN</Tag>}
+                  <div className="mini"><Sensivel acesso={acesso.campo('usuarios.email')} mascara={mascarar(m.email)}>{m.email}</Sensivel> · {m.cargo || 'cargo não informado'} · pediu em {dataHora(c?.criadoEm ?? m.criadoEm)}</div>
+                  {c ? <div className="mini">{c.numero} · {NOME_STATUS_CHAMADO[c.status]}{c.responsavelId ? ` com ${banco.membros.find((x) => x.id === c.responsavelId)?.nome}` : ''}</div> : m.areaPedida && <div className="mini">Disse que trabalha em: <strong>{m.areaPedida}</strong></div>}
                 </div>
               </div>
-              {podeEditar && (
-                <div className="cartao-corpo">
-                  <p className="mini">Escolha as equipes:</p>
-                  <div className="linha-tags espaco">
-                    {banco.equipes.map((e) => {
-                      const ligado = sel.includes(e.id)
-                      return (
-                        <button key={e.id} type="button" className={`chip ${ligado ? 'ligado' : ''}`} style={ligado ? { borderColor: COR_EQUIPE_HEX[e.cor], color: COR_EQUIPE_HEX[e.cor] } : undefined} onClick={() => setEscolhas({ ...escolhas, [m.id]: ligado ? sel.filter((x) => x !== e.id) : [...sel, e.id] })}>
-                          {ligado ? '✓ ' : ''}{e.nome}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <div className="form-linha">
-                    <button disabled={sel.length === 0} onClick={() => alterar((b) => ({ ...b, membros: b.membros.map((x) => (x.id === m.id ? { ...x, status: 'ativo', equipes: sel } : x)) }), 'Acesso liberado', `${m.nome} → ${sel.map((id) => banco.equipes.find((e) => e.id === id)?.nome).join(', ')}`, EMPRESA_PRINCIPAL, 'acesso')}>Liberar acesso</button>
-                    <button className="perigo" onClick={() => alterar((b) => ({ ...b, membros: b.membros.map((x) => (x.id === m.id ? { ...x, status: 'bloqueado' } : x)) }), 'Pedido recusado', m.nome, EMPRESA_PRINCIPAL, 'acesso')}>Recusar</button>
-                  </div>
-                </div>
-              )}
-            </article>
-          )
-        })}
+              {c && acesso.porqueAcompanha(c) && <button className="secundario" onClick={() => abrirChamado(c.id)}>Abrir a ocorrência</button>}
+            </div>
+            <div className="cartao-corpo">
+              {c && <p>{m.status === 'pendente' ? c.descricao : <><strong>{c.titulo}.</strong> {c.descricao}</>}</p>}
+              {entrega ? <EntregaAcesso membro={m} chamado={c && acesso.pode('chamados', 'editar', c) ? c : undefined} solto /> : <p className="mini">Você acompanha os pedidos, mas não entrega acesso.</p>}
+              {entrega && c && !acesso.pode('chamados', 'editar', c) && <p className="mini">A {c.numero} continua aberta: quem fecha é {nomeEquipe(banco, c.equipeId)}.</p>}
+            </div>
+          </article>
+        ))}
       </div>
     </>
   )

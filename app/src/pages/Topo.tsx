@@ -4,20 +4,13 @@ import { useAcesso, useDados } from '../lib/store'
 import { data, reais, NOME_STATUS_CHAMADO } from '../lib/formato'
 import { dia } from '../lib/datas'
 import type { AppId } from '../lib/acessos'
-import { abrirChamado, APP_DA_EQUIPE } from '../lib/areas'
+import { abrirChamado, abrirProblema, equipeDeAcesso, nomeEquipe } from '../lib/areas'
+import { emAberto, passouDoPrazo, pertoDoPrazo, solicitanteRespondeu, NOME_STATUS_PROBLEMA } from '../lib/chamados'
 import { verbaDoMes } from '../lib/marketing'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import { sla } from './Atendimento'
 import { irPara } from './Clientes'
 
 const DIA = 86400000
-
-function piorSla(c: Parameters<typeof sla>[0], cfg: Parameters<typeof sla>[1]) {
-  const s = sla(c, cfg)
-  if (s.resposta === 'estourado' || s.solucao === 'estourado') return 'estourado'
-  if (s.resposta === 'risco' || s.solucao === 'risco') return 'risco'
-  return 'ok'
-}
 
 export interface Pendencia {
   id: string
@@ -26,10 +19,11 @@ export interface Pendencia {
   tom: 'vermelho' | 'ambar' | 'azul' | 'verde'
   ir: string
   chamado?: string // abre por cima da tela, sem trocar de aplicativo
+  problema?: string
   app: AppId | 'ajuda'
 }
 
-const ir = (p: { ir: string; chamado?: string }) => (p.chamado ? abrirChamado(p.chamado) : irPara(p.ir))
+const ir = (p: { ir: string; chamado?: string; problema?: string }) => (p.chamado ? abrirChamado(p.chamado) : p.problema ? abrirProblema(p.problema) : irPara(p.ir))
 
 // Tudo que espera alguma ação desta pessoa, respeitando o que ela pode ver.
 export function usePendencias(): Pendencia[] {
@@ -40,20 +34,23 @@ export function usePendencias(): Pendencia[] {
     const p: Pendencia[] = []
     const nomeConta = (id: string) => (id === EMPRESA_PRINCIPAL ? 'Interno' : banco.contas.find((c) => c.id === id)?.nome ?? '')
 
-    if (acesso.pode('usuarios', 'editar')) {
+    // Quem está na equipe que entrega acesso já vê estes pedidos na fila dela, logo abaixo
+    const entrega = equipeDeAcesso(banco)
+    if (acesso.temApp('acessos') && acesso.pode('usuarios', 'criar') && !(entrega && usuario.equipes.includes(entrega.id))) {
       const n = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'pendente')
-      if (n.length) p.push({ id: 'pedidos', titulo: `${n.length} pedido${n.length > 1 ? 's' : ''} de acesso esperando liberação`, detalhe: n.map((m) => m.nome).join(', '), tom: 'ambar', ir: 'acessos/solicitacoes', app: 'acessos' })
+      if (n.length) p.push({ id: 'pedidos', titulo: `${n.length} cadastro${n.length > 1 ? 's' : ''} esperando liberação`, detalhe: `${n.map((m) => m.nome).join(', ')} · na fila de ${entrega?.nome ?? 'ninguém'}`, tom: 'ambar', ir: 'acessos/solicitacoes', app: 'acessos' })
     }
     if (acesso.pode('chamados', 'ler')) {
-      const chamados = acesso.filtrar('chamados', banco.chamados).filter((c) => !['entregue', 'recusado'].includes(c.status))
-      for (const c of chamados.filter((c) => c.responsavelId === usuario.id)) {
-        const s = piorSla(c, banco.config)
-        p.push({ id: c.id, titulo: c.titulo, detalhe: `${nomeConta(c.contaId)} · ${s === 'estourado' ? 'prazo estourado' : s === 'risco' ? 'prazo perto de vencer' : 'com você'}`, tom: s === 'estourado' ? 'vermelho' : s === 'risco' ? 'ambar' : 'azul', ir: '', chamado: c.id, app: 'atendimento' })
+      const chamados = acesso.filtrar('chamados', banco.chamados).filter(emAberto)
+      for (const c of chamados.filter((c) => c.responsavelId === usuario.id && c.status !== 'aguardando')) {
+        const prazo = passouDoPrazo(c, banco.config) ? 'estourado' : pertoDoPrazo(c, banco.config) ? 'risco' : 'ok'
+        const situacao = [solicitanteRespondeu(banco, c) && 'a pessoa respondeu', prazo === 'estourado' ? 'prazo estourado' : prazo === 'risco' ? 'prazo perto de vencer' : 'com você'].filter(Boolean).join(', ')
+        p.push({ id: c.id, titulo: c.titulo, detalhe: `${c.numero} · ${nomeConta(c.contaId)} · ${situacao}`, tom: prazo === 'estourado' ? 'vermelho' : prazo === 'risco' ? 'ambar' : 'azul', ir: '', chamado: c.id, app: 'atendimento' })
       }
       // Na fila de uma equipe minha e ninguém pegou: leva para o painel do aplicativo daquela equipe
       for (const eq of banco.equipes.filter((e) => usuario.equipes.includes(e.id))) {
         const semDono = chamados.filter((c) => !c.responsavelId && c.equipeId === eq.id)
-        const app = APP_DA_EQUIPE[eq.id]
+        const app = eq.fila?.app
         if (semDono.length && app && acesso.temApp(app)) p.push({ id: `semdono-${eq.id}`, titulo: `${semDono.length} para assumir na fila ${eq.nome}`, detalhe: semDono.map((c) => c.titulo).slice(0, 3).join(' · '), tom: 'ambar', ir: `${app}/paineis`, app })
       }
     }
@@ -98,6 +95,7 @@ export function usePendencias(): Pendencia[] {
       }
       for (const c of banco.criativos.filter((c) => c.responsavelId === usuario.id && c.status === 'reprovado')) p.push({ id: c.id, titulo: `Refazer o criativo “${c.nome}”`, detalhe: c.comentario ?? 'devolvido na aprovação', tom: 'ambar', ir: `marketing/criativos/${c.id}`, app: 'marketing' })
     }
+    for (const c of banco.chamados.filter((c) => c.origem === 'interno' && c.solicitanteId === usuario.id && c.status === 'aguardando')) p.push({ id: 'resp-' + c.id, titulo: 'Falta a sua resposta', detalhe: `${c.titulo} · ${nomeEquipe(banco, c.equipeId)}`, tom: 'ambar', ir: 'ajuda', app: 'ajuda' })
     const ajuda = banco.chamados.filter((c) => c.origem === 'interno' && c.solicitanteId === usuario.id && c.status === 'entregue' && !c.avaliacao)
     for (const c of ajuda) p.push({ id: 'av-' + c.id, titulo: `Seu pedido foi resolvido: avalie`, detalhe: c.titulo, tom: 'verde', ir: 'ajuda', app: 'ajuda' })
     const ordem = { vermelho: 0, ambar: 1, azul: 2, verde: 3 }
@@ -108,7 +106,7 @@ export function usePendencias(): Pendencia[] {
 // ---------------------------------------------------------------------
 // Busca global (barra do topo)
 // ---------------------------------------------------------------------
-interface Resultado { tipo: string; titulo: string; detalhe: string; ir: string; chamado?: string }
+interface Resultado { tipo: string; titulo: string; detalhe: string; ir: string; chamado?: string; problema?: string }
 
 export function BuscaGlobal() {
   const { banco } = useDados()
@@ -136,9 +134,11 @@ export function BuscaGlobal() {
     if (acesso.temApp('atendimento') || acesso.temApp('vendas')) for (const c of acesso.filtrar('contas', banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL)).filter((c) => tem(c.nome, c.codigoConvite))) r.push({ tipo: 'Cliente', titulo: c.nome, detalhe: c.status, ir: `${baseContas}/${c.id}` })
     if (acesso.temApp('vendas')) for (const o of acesso.filtrar('oportunidades', banco.oportunidades).filter((o) => tem(o.titulo, o.empresa))) r.push({ tipo: 'Oportunidade', titulo: o.titulo, detalhe: o.empresa, ir: `vendas/oportunidades/${o.id}` })
     if (acesso.temApp('vendas') && acesso.pode('propostas', 'ler')) for (const p of acesso.filtrar('propostas', banco.propostas).filter((p) => tem(p.numero, p.empresa))) r.push({ tipo: 'Proposta', titulo: p.numero, detalhe: p.empresa, ir: `vendas/propostas/${p.id}` })
-    if (acesso.pode('chamados', 'ler')) for (const c of acesso.filtrar('chamados', banco.chamados).filter((c) => tem(c.titulo, c.descricao, c.categoria))) r.push({ tipo: c.origem === 'interno' ? 'Ocorrência' : 'Chamado', titulo: c.titulo, detalhe: `${c.origem === 'interno' ? banco.equipes.find((x) => x.id === c.equipeId)?.nome ?? 'Interna' : banco.contas.find((x) => x.id === c.contaId)?.nome} · ${NOME_STATUS_CHAMADO[c.status]}`, ir: '', chamado: c.id })
+    // Acha também o que a pessoa só acompanha: o que ela pediu, o que a equipe passou adiante e os clientes da carteira
+    for (const c of banco.chamados.filter((c) => tem(c.numero, c.titulo, c.descricao, c.categoria) && acesso.porqueAcompanha(c))) r.push({ tipo: c.origem === 'interno' ? 'Ocorrência' : 'Chamado', titulo: c.titulo, detalhe: `${c.numero} · ${c.origem === 'interno' ? nomeEquipe(banco, c.equipeId) : banco.contas.find((x) => x.id === c.contaId)?.nome} · ${NOME_STATUS_CHAMADO[c.status]}`, ir: '', chamado: c.id })
+    if (acesso.pode('problemas', 'ler')) for (const x of acesso.filtrar('problemas', banco.problemas).filter((x) => tem(x.numero, x.titulo, x.causa))) r.push({ tipo: 'Problema', titulo: x.titulo, detalhe: `${x.numero} · ${nomeEquipe(banco, x.equipeId)} · ${NOME_STATUS_PROBLEMA[x.status]}`, ir: '', problema: x.id })
     if (acesso.temApp('atendimento') && acesso.pode('membrosclientes', 'ler')) for (const m of banco.membros.filter((m) => m.tipo === 'cliente' && tem(m.nome, acesso.campo('membrosclientes.email') >= 2 ? m.email : ''))) r.push({ tipo: 'Usuário de cliente', titulo: m.nome, detalhe: banco.contas.find((c) => c.id === m.contaId)?.nome ?? '', ir: `atendimento/clientes/${m.contaId}` })
-    if (acesso.temApp('acessos')) for (const m of banco.membros.filter((m) => m.tipo === 'interno' && tem(m.nome, m.email, m.cargo))) r.push({ tipo: 'Pessoa da LN', titulo: m.nome, detalhe: m.cargo ?? '', ir: 'acessos/usuarios' })
+    if (acesso.temApp('acessos')) for (const m of banco.membros.filter((m) => m.tipo === 'interno' && tem(m.nome, m.email, m.cargo))) r.push({ tipo: 'Pessoa da LN', titulo: m.nome, detalhe: m.cargo ?? '', ir: m.status === 'pendente' ? 'acessos/solicitacoes' : `acessos/usuarios/${m.id}` })
     if (acesso.temApp('ia')) for (const a of acesso.filtrar('agentes', banco.agentes).filter((a) => tem(a.nome))) r.push({ tipo: 'Agente', titulo: a.nome, detalhe: banco.contas.find((c) => c.id === a.contaId)?.nome ?? '', ir: `ia/agentes/${a.id}` })
     if (acesso.temApp('contratos')) for (const c of acesso.filtrar('contratos', banco.contratos).filter((c) => tem(c.titulo))) r.push({ tipo: 'Contrato', titulo: c.titulo, detalhe: banco.contas.find((x) => x.id === c.contaId)?.nome ?? '', ir: `contratos/contratos/${c.id}` })
     if (acesso.temApp('marketing')) {

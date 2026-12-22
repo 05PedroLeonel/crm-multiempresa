@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { useDados, novoId } from '../lib/store'
+import { novoChamado } from '../lib/chamados'
+import { EQUIPE_N1 } from '../lib/areas'
+import { ConversaSolicitante, statusParaQuemPediu } from './Chamado'
 import { podePortal, NOME_PAPEL, DESCRICAO_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
-import { reais, numero, somaConsumo, data, NOME_TIPO, NOME_STATUS_CHAMADO, tokensCurto } from '../lib/formato'
+import { reais, numero, somaConsumo, data, NOME_TIPO, tokensCurto } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, Vazio, Avatar } from '../components/ui'
 import { planoPorId, PLANOS, dia } from '../data/seed'
 import { CartaoPlano } from './Comum'
@@ -236,10 +239,13 @@ export function ChamadosPortal() {
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tipo, setTipo] = useState<'sob_medida' | 'suporte'>('sob_medida')
+  const [abertoId, setAbertoId] = useState<string | null>(null)
+  const chamado = b.chamados.find((c) => c.id === abertoId)
 
   function abrir() {
     if (!usuario || !titulo.trim()) return
-    alterar((x) => ({ ...x, chamados: [{ id: novoId('ch'), contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'portal', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', nivel: 1, solicitanteId: usuario.id, status: 'triagem', prioridade: tipo === 'suporte' ? 'alta' : 'media', equipeId: 'eq-atendimento', criadoEm: dia(0), prazo: dia(tipo === 'suporte' ? -1 : -3) }, ...x.chamados] }), 'Chamado aberto', titulo)
+    const foi = alterar((x) => ({ ...x, chamados: [novoChamado(x, { contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'portal', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', solicitanteId: usuario.id, prioridade: tipo === 'suporte' ? 'alta' : 'media', equipeId: EQUIPE_N1 }), ...x.chamados] }), 'Chamado aberto', titulo)
+    if (!foi) return
     setTitulo('')
     setDescricao('')
   }
@@ -268,11 +274,11 @@ export function ChamadosPortal() {
             <thead><tr><th>Aberto em</th><th>Chamado</th><th>Tipo</th><th>Situação</th><th>Proposta</th></tr></thead>
             <tbody>
               {b.chamados.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} className="clicavel" onClick={() => setAbertoId(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setAbertoId(c.id)}>
                   <td>{data(c.criadoEm)}</td>
-                  <td><strong>{c.titulo}</strong><div className="mini">{c.descricao}</div></td>
-                  <td><Tag cor={c.tipo === 'sob_medida' ? 'roxo' : 'ambar'}>{c.tipo === 'sob_medida' ? 'Sob medida' : 'Suporte'}</Tag></td>
-                  <td><Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : 'azul'}>{NOME_STATUS_CHAMADO[c.status]}</Tag></td>
+                  <td><strong>{c.titulo}</strong><div className="mini">{c.numero} · {c.descricao}</div></td>
+                  <td><Tag cor={c.tipo === 'sob_medida' ? 'roxo' : 'cinza'}>{c.tipo === 'sob_medida' ? 'Sob medida' : 'Suporte'}</Tag></td>
+                  <td><Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : c.status === 'aguardando' ? 'ambar' : 'azul'}>{statusParaQuemPediu(c)}</Tag></td>
                   <td>{c.valorProjeto !== undefined ? `${reais(c.valorProjeto)} + ${reais(c.valorMensal ?? 0)}/mês` : '—'}</td>
                 </tr>
               ))}
@@ -280,6 +286,7 @@ export function ChamadosPortal() {
           </table>
         )}
       </Painel>
+      {chamado && <ConversaSolicitante key={chamado.id} chamado={chamado} fechar={() => setAbertoId(null)} />}
     </>
   )
 }

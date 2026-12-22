@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useDados } from '../lib/store'
 import { NOME_PAPEL } from '../lib/permissoes'
+import { equipeDeAcesso } from '../lib/areas'
 import { Aviso, Avatar } from '../components/ui'
 import { NOME_EMPRESA, EMPRESA_PRINCIPAL } from '../data/seed'
 
@@ -134,12 +135,14 @@ function CadastroInterno({ voltar, pronto }: { voltar: () => void; pronto: (msg:
     if (!f.nome.trim() || !f.email.includes('@') || !f.area) return setErro('Preencha nome, e-mail e área.')
     const r = cadastrarInterno(f)
     if (!r.ok) return setErro(r.motivo)
-    pronto(`Recebemos seu pedido, ${f.nome.split(' ')[0]}. Um administrador da ${NOME_EMPRESA} vai escolher suas equipes e liberar o acesso. Depois disso, é só entrar com ${f.email}.`)
+    const quem = equipeDeAcesso(banco)?.nome ?? `quem libera acesso na ${NOME_EMPRESA}`
+    if (!banco.config.politicas.aprovacaoInterna) return pronto(`Cadastro criado, ${f.nome.split(' ')[0]}. Você já entra com ${f.email}. Os aplicativos aparecem quando ${quem} escolher as suas equipes.`)
+    pronto(`Recebemos seu pedido, ${f.nome.split(' ')[0]}. Já está na fila de ${quem}: assim que escolherem as suas equipes, é só entrar com ${f.email}.`)
   }
   return (
     <>
       <h2>Trabalho na {NOME_EMPRESA}</h2>
-      <p className="sub">Seu acesso só é liberado depois que um administrador aprovar.</p>
+      <p className="sub">Depois do cadastro, quem entrega acesso escolhe as suas equipes e libera a entrada.</p>
       <form className="form-coluna" onSubmit={enviar}>
         <label className="campo">Nome completo<input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required /></label>
         <label className="campo">E-mail da empresa<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></label>

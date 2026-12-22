@@ -44,3 +44,7 @@ export function aleatorio(semente: number) {
     return s / 4294967296
   }
 }
+
+export function novoId(prefixo: string) {
+  return `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useDados } from '../lib/store'
 import { APPS, CAMPOS, TABELAS } from '../lib/acessos'
-import { TABELAS_META, opcoesCampo, tabelaMeta, type TabelaMeta } from '../lib/metadados'
-import { executar, descreverFiltro, contarCondicoes } from '../lib/exibicoes'
+import { TABELAS_META, tabelaMeta, type TabelaMeta } from '../lib/metadados'
+import { executar, descreverFiltro, contarCondicoes, opcoesVisiveis } from '../lib/exibicoes'
 import { dataHora } from '../lib/formato'
 import { Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import { GavetaEditorExibicao, GradeResultados, TagTipoCampo, useContexto, usePersonalizacao } from './Exibicoes'
+import { GavetaEditorExibicao, GradeResultados, TagQuemVe, TagTipoCampo, useContexto, usePersonalizacao } from './Exibicoes'
 import { NovoPainel } from './Paineis'
 import { irPara } from './Clientes'
 import type { Exibicao, Painel as TPainel } from '../types'
@@ -41,7 +41,7 @@ export function Desenvolvimento() {
 function ListaExibicoes() {
   const { banco, alterar } = useDados()
   const ctx = useContexto()
-  const { exibicoes, tabelasLiberadas, podeEditar } = usePersonalizacao()
+  const { exibicoes, tabelasLiberadas, podeCriar, podeEditar, podeApagar } = usePersonalizacao()
   const [busca, setBusca] = useState('')
   const [tabela, setTabela] = useState('todas')
   const [quem, setQuem] = useState<'todas' | 'sistema' | 'minhas'>('todas')
@@ -67,7 +67,7 @@ function ListaExibicoes() {
           {tabelasLiberadas.map((t) => <option key={t.id} value={t.id}>{t.plural}</option>)}
         </select>
         <Segmentado rotulo="Tipo" opcoes={[{ valor: 'todas', nome: 'Todas' }, { valor: 'sistema', nome: 'Do sistema' }, { valor: 'minhas', nome: 'Minhas' }]} valor={quem} onChange={setQuem} />
-        <button onClick={() => setEditar('nova')}>+ Nova exibição</button>
+        {podeCriar && <button onClick={() => setEditar('nova')}>+ Nova exibição</button>}
       </div>
       <Painel className="sem-padding">
         {lista.length === 0 ? <div className="vazio-grande">Nenhuma exibição.</div> : (
@@ -85,10 +85,10 @@ function ListaExibicoes() {
                     <td className="mini filtro-frase">{descreverFiltro(e.filtro, t, ctx)}</td>
                     <td className="num">{n}</td>
                     <td className="mini">{usos.length ? `${usos.length} painel${usos.length > 1 ? 'is' : ''}` : '—'}</td>
-                    <td>{e.sistema ? <Tag cor="roxo">Sistema</Tag> : <Tag cor="azul">Minha</Tag>}</td>
+                    <td><TagQuemVe x={e} meu="Minha" sistema="Sistema" /></td>
                     <td className="nowrap" onClick={(x) => x.stopPropagation()}>
-                      <button className="texto" onClick={() => setEditar(e)}>{podeEditar(e) ? 'Editar' : 'Copiar'}</button>
-                      {podeEditar(e) && <button className="texto" onClick={() => apagar(e)}>Apagar</button>}
+                      {(podeEditar(e) || podeCriar) && <button className="texto" onClick={() => setEditar(e)}>{podeEditar(e) ? 'Editar' : 'Copiar'}</button>}
+                      {podeApagar(e) && <button className="texto" onClick={() => apagar(e)}>Apagar</button>}
                     </td>
                   </tr>
                 )
@@ -103,7 +103,7 @@ function ListaExibicoes() {
           <>
             <p className="filtro-frase">{descreverFiltro(ver.filtro, resVer.tabela, ctx)}</p>
             <GradeResultados tabela={resVer.tabela} linhas={resVer.linhas} colunas={ver.colunas} />
-            <div className="form-linha espaco-topo"><button className="secundario" onClick={() => { setEditar(ver); setVer(null) }}>{podeEditar(ver) ? 'Editar filtros' : 'Fazer uma cópia para editar'}</button></div>
+            <div className="form-linha espaco-topo"><button className="secundario" disabled={!podeEditar(ver) && !podeCriar} onClick={() => { setEditar(ver); setVer(null) }}>{podeEditar(ver) ? 'Editar filtros' : 'Fazer uma cópia para editar'}</button></div>
           </>
         )}
       </Gaveta>
@@ -114,13 +114,13 @@ function ListaExibicoes() {
 // ---------------------------------------------------------------------
 function ListaPaineis() {
   const { banco, alterar } = useDados()
-  const { visivel, podeEditar } = usePersonalizacao()
+  const { visivel, podeCriar, podeApagar } = usePersonalizacao()
   const [novo, setNovo] = useState(false)
   const lista = banco.paineis.filter(visivel)
   const abrir = (p: TPainel) => irPara(`${p.app}/paineis/${p.id}`)
   return (
     <>
-      <div className="barra-filtros"><span className="mini">Cada painel fica na área “Painéis” de um aplicativo. O Início é só resumo.</span><button onClick={() => setNovo(true)}>+ Novo painel</button></div>
+      <div className="barra-filtros"><span className="mini">Cada painel fica na área “Painéis” de um aplicativo. O Início é só resumo.</span>{podeCriar && <button onClick={() => setNovo(true)}>+ Novo painel</button>}</div>
       <Painel className="sem-padding">
         <table>
           <thead><tr><th>Painel</th><th>Aplicativo</th><th className="num">Blocos</th><th>Exibições usadas</th><th>Atualizado</th><th>Tipo</th><th /></tr></thead>
@@ -132,8 +132,8 @@ function ListaPaineis() {
                 <td className="num">{p.componentes.filter((c) => c.exibicaoId).length}</td>
                 <td className="mini">{[...new Set(p.componentes.map((c) => banco.exibicoes.find((e) => e.id === c.exibicaoId)?.nome).filter(Boolean))].slice(0, 3).join(', ')}</td>
                 <td className="mini">{p.atualizadoEm ? dataHora(p.atualizadoEm) : '—'}</td>
-                <td>{p.sistema ? <Tag cor="roxo">Sistema</Tag> : <Tag cor="azul">Meu</Tag>}</td>
-                <td onClick={(x) => x.stopPropagation()}>{podeEditar(p) && !p.id.startsWith('pn-') && <button className="texto" onClick={() => confirm(`Apagar “${p.nome}”?`) && alterar((b) => ({ ...b, paineis: b.paineis.filter((x) => x.id !== p.id) }), 'Painel apagado', p.nome, EMPRESA_PRINCIPAL)}>Apagar</button>}</td>
+                <td><TagQuemVe x={p} sistema="Sistema" /></td>
+                <td onClick={(x) => x.stopPropagation()}>{podeApagar(p) && !p.id.startsWith('pn-') && <button className="texto" onClick={() => confirm(`Apagar “${p.nome}”?`) && alterar((b) => ({ ...b, paineis: b.paineis.filter((x) => x.id !== p.id) }), 'Painel apagado', p.nome, EMPRESA_PRINCIPAL)}>Apagar</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -141,8 +141,8 @@ function ListaPaineis() {
       </Painel>
       <NovoPainel aberto={novo} appInicial="ia" onFechar={() => setNovo(false)} onCriar={(p) => {
         setNovo(false)
-        alterar((b) => ({ ...b, paineis: [...b.paineis, { ...p, atualizadoEm: new Date().toISOString() }] }), 'Painel criado', `${p.nome} · ${NOME_APP(p.app)}`, EMPRESA_PRINCIPAL)
-        irPara(`${p.app}/paineis/${p.id}`)
+        const criou = alterar((b) => ({ ...b, paineis: [...b.paineis, { ...p, atualizadoEm: new Date().toISOString() }] }), 'Painel criado', `${p.nome} · ${NOME_APP(p.app)}`, EMPRESA_PRINCIPAL)
+        if (criou) irPara(`${p.app}/paineis/${p.id}`)
       }} />
     </>
   )
@@ -150,7 +150,6 @@ function ListaPaineis() {
 
 // ---------------------------------------------------------------------
 function TabelasECampos() {
-  const { banco } = useDados()
   const ctx = useContexto()
   const { tabelasLiberadas } = usePersonalizacao()
   const [aberta, setAberta] = useState<TabelaMeta | null>(null)
@@ -183,7 +182,7 @@ function TabelasECampos() {
               <thead><tr><th>Campo</th><th>Nome técnico</th><th>Tipo</th><th>Valores possíveis</th><th>Segurança</th></tr></thead>
               <tbody>
                 {aberta.campos.filter((c) => c.nome.toLowerCase().includes(busca.toLowerCase())).map((c) => {
-                  const ops = opcoesCampo(banco, c)
+                  const ops = opcoesVisiveis(ctx, c)
                   return (
                     <tr key={c.id}>
                       <td><strong>{c.nome}</strong>{c.calculado && <div className="mini">calculado pelo sistema</div>}</td>

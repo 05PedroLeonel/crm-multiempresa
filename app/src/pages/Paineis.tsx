@@ -8,7 +8,11 @@ import { CORES, COR_OUTROS, GraficoBarras, GraficoColunas, GraficoLinha, Grafico
 import { COMPORTAMENTO } from '../lib/acoes'
 import { irPara } from './Clientes'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import { BotoesAcao, GavetaRegistros, GavetaEditorExibicao, GradeResultados, useAcoesRegistro, useContexto, usePersonalizacao } from './Exibicoes'
+import { nomeEquipe } from '../lib/areas'
+import type { Personalizavel } from '../lib/regras'
+import { COM_SOLICITANTE, emAberto } from '../lib/chamados'
+import { COR_EQUIPE_HEX } from '../lib/formato'
+import { BotoesAcao, GavetaRegistros, GavetaEditorExibicao, GradeResultados, QuemVe, TagQuemVe, useAcoesRegistro, useContexto, usePersonalizacao } from './Exibicoes'
 import { valorCelula, campoVisivel } from '../lib/exibicoes'
 import type { Agregacao, ComponentePainel, Exibicao, FormatoPainel, Painel, TipoVisual } from '../types'
 
@@ -39,7 +43,8 @@ const NOME_APP = (a: AppId) => APPS.find((x) => x.id === a)?.nome ?? a
 const chavePref = (u: string, app: string) => `crm-ln-painel-${u}-${app}`
 function lerPreferido(u: string, app: string) { try { return localStorage.getItem(chavePref(u, app)) } catch { return null } }
 function guardarPreferido(u: string, app: string, id: string) { try { localStorage.setItem(chavePref(u, app), id) } catch { /* sem armazenamento */ } }
-const PAINEIS_BASE = ['pn-vendas', 'pn-marketing', 'pn-atendimento', 'pn-contratos', 'pn-financeiro', 'pn-ia', 'pn-acessos', 'pn-vendas-fila', 'pn-mkt-fila', 'pn-at-fila', 'pn-ct-fila', 'pn-fin-fila', 'pn-ia-fila', 'pn-ac-fila']
+const TODAS = 'todas'
+const PAINEIS_BASE = ['pn-vendas', 'pn-marketing', 'pn-atendimento', 'pn-contratos', 'pn-financeiro', 'pn-ia', 'pn-vendas-fila', 'pn-mkt-fila', 'pn-at-fila', 'pn-ct-fila', 'pn-fin-fila', 'pn-ia-fila']
 
 // ---------------------------------------------------------------------
 // Dos registros para os pontos do gráfico
@@ -66,7 +71,7 @@ function pontos(comp: ComponentePainel, t: TabelaMeta, linhas: unknown[], ctx: C
 // ---------------------------------------------------------------------
 // Fila de trabalho: cartões com o que a pessoa pode assumir e resolver
 // ---------------------------------------------------------------------
-function FilaTrabalho({ t, linhas, colunas, limite, verTodos }: { t: TabelaMeta; linhas: unknown[]; colunas: string[]; limite: number; verTodos: () => void }) {
+function FilaTrabalho({ t, linhas, colunas, limite, verTodos, mostrarEquipe }: { t: TabelaMeta; linhas: unknown[]; colunas: string[]; limite: number; verTodos: () => void; mostrarEquipe?: boolean }) {
   const ctx = useContexto()
   const { rota, abrir, responsavel } = useAcoesRegistro()
   if (!ctx) return null
@@ -81,12 +86,17 @@ function FilaTrabalho({ t, linhas, colunas, limite, verTodos }: { t: TabelaMeta;
       {linhas.slice(0, limite).map((r) => {
         const resp = responsavel(t, r)
         const abrivel = !!rota(t, r)
+        const alerta = t.alerta?.(r, ctx.banco)
+        const fila = mostrarEquipe ? (r as { equipeId?: string }).equipeId : undefined
         return (
           <div key={(r as { id: string }).id} className={`cartao-fila ${abrivel ? 'clicavel' : ''}`} onClick={() => abrir(t, r)} role={abrivel ? 'button' : undefined} tabIndex={abrivel ? 0 : undefined} onKeyDown={(e) => e.key === 'Enter' && abrir(t, r)}>
             <strong>{t.titulo(r, ctx.banco)}</strong>
-            <span className="mini">{detalhes.map((c) => texto(c, r)).filter(Boolean).join(' · ')}</span>
+            <span className="mini">{[...detalhes.map((c) => texto(c, r)), fila && nomeEquipe(ctx.banco, fila)].filter(Boolean).join(' · ')}</span>
             <div className="cartao-fila-rodape">
-              {resp && (resp.id ? <Tag cor={resp.sou ? 'verde' : 'cinza'}>{resp.sou ? 'Com você' : resp.nome}</Tag> : <Tag cor="ambar">Sem responsável</Tag>)}
+              <span className="linha-tags">
+                {resp && (resp.id ? <Tag cor={resp.sou ? 'verde' : 'cinza'}>{resp.sou ? 'Com você' : resp.nome}</Tag> : <Tag cor="ambar">Sem responsável</Tag>)}
+                {alerta && <Tag cor="vermelho">{alerta}</Tag>}
+              </span>
               <BotoesAcao tabela={t} registro={r} />
             </div>
           </div>
@@ -100,7 +110,7 @@ function FilaTrabalho({ t, linhas, colunas, limite, verTodos }: { t: TabelaMeta;
 // ---------------------------------------------------------------------
 // Um componente do painel
 // ---------------------------------------------------------------------
-export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; abrir: (titulo: string, t: TabelaMeta, linhas: unknown[], colunas: string[]) => void }) {
+export function ConteudoComponente({ comp, abrir, equipes, mostrarEquipe }: { comp: ComponentePainel; abrir: (titulo: string, t: TabelaMeta, linhas: unknown[], colunas: string[]) => void; equipes?: string[]; mostrarEquipe?: boolean }) {
   const { banco } = useDados()
   const ctx = useContexto()
   const ex = banco.exibicoes.find((e) => e.id === comp.exibicaoId)
@@ -108,6 +118,8 @@ export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; ab
   if (!ex) return <div className="comp-vazio">A exibição deste componente foi apagada.</div>
   const res = executar(ex, ctx)
   const t = res.tabela
+  // Equipe escolhida ao lado do painel: vale para todo bloco cuja tabela tem dono ou fila
+  if (equipes && t.daEquipe) res.linhas = res.linhas.filter((r) => equipes.some((e) => t.daEquipe!(r, banco, e)))
   if (res.semAcesso) return <div className="comp-vazio">Você não tem acesso a {t.plural.toLowerCase()}.</div>
   const medida = comp.campoValor ? campoMeta(t, comp.campoValor) : undefined
   const fmt = (v: number | null) => formatarMedida(v, medida, comp.agregacao)
@@ -115,15 +127,17 @@ export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; ab
 
   if (comp.visual === 'numero') {
     const v = agregar(res.linhas, comp.agregacao, medida, ctx)
+    // Média, menor e maior de nada não é zero
+    const semValor = !!medida && ['media', 'minimo', 'maximo'].includes(comp.agregacao) && !res.linhas.some((r) => { const x = medida.ler(r, banco); return x !== undefined && x !== null && x !== '' })
     return (
       <button className="comp-numero" onClick={() => abrir(comp.titulo, t, res.linhas, ex.colunas)}>
-        <span className="comp-numero-valor">{fmt(v)}</span>
+        <span className="comp-numero-valor">{semValor ? '—' : fmt(v)}</span>
         <span className="mini">{comp.agregacao === 'contagem' ? ex.descricao ?? t.plural : `${NOME_AGREGACAO[comp.agregacao].toLowerCase()} de ${medida?.nome.toLowerCase()} · ${res.linhas.length} registro${res.linhas.length === 1 ? '' : 's'}`}</span>
       </button>
     )
   }
   if (comp.visual === 'fila') {
-    return <FilaTrabalho t={t} linhas={res.linhas} colunas={ex.colunas} limite={comp.limite ?? 6} verTodos={() => abrir(comp.titulo, t, res.linhas, ex.colunas)} />
+    return <FilaTrabalho t={t} linhas={res.linhas} colunas={ex.colunas} limite={comp.limite ?? 6} mostrarEquipe={mostrarEquipe} verTodos={() => abrir(comp.titulo, t, res.linhas, ex.colunas)} />
   }
   if (comp.visual === 'lista') {
     const limite = comp.limite ?? 5
@@ -149,7 +163,7 @@ export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; ab
 function ConfigComponente({ inicial, colunas, onSalvar, onFechar }: { inicial: ComponentePainel; colunas: number; onSalvar: (c: ComponentePainel) => void; onFechar: () => void }) {
   const { banco } = useDados()
   const ctx = useContexto()
-  const { exibicoes, tabelasLiberadas } = usePersonalizacao()
+  const { exibicoes, tabelasLiberadas, podeCriar } = usePersonalizacao()
   const [c, setC] = useState<ComponentePainel>(inicial)
   const [novaEx, setNovaEx] = useState(false)
   const ex = banco.exibicoes.find((e) => e.id === c.exibicaoId)
@@ -182,9 +196,9 @@ function ConfigComponente({ inicial, colunas, onSalvar, onFechar }: { inicial: C
           <div className="form-linha">
             <select value={c.exibicaoId ?? ''} onChange={(e) => escolherEx(e.target.value)} aria-label="Exibição">
               <option value="">Escolher…</option>
-              {porTabela.map((g) => <optgroup key={g.tb.id} label={g.tb.plural}>{g.lista.map((e) => <option key={e.id} value={e.id}>{e.nome}{e.sistema ? '' : ' (minha)'}</option>)}</optgroup>)}
+              {porTabela.map((g) => <optgroup key={g.tb.id} label={g.tb.plural}>{g.lista.map((e) => <option key={e.id} value={e.id}>{e.nome}{e.sistema ? '' : e.equipeId ? ' (da equipe)' : ' (minha)'}</option>)}</optgroup>)}
             </select>
-            <button type="button" className="secundario" onClick={() => setNovaEx(true)}>+ Nova exibição</button>
+            {podeCriar && <button type="button" className="secundario" onClick={() => setNovaEx(true)}>+ Nova exibição</button>}
           </div>
         </div>
         <div className="campo">Visualização
@@ -251,10 +265,49 @@ function MiniFormato({ f }: { f: (typeof FORMATOS)[number] }) {
 // ---------------------------------------------------------------------
 // Painel (seletor + grade de componentes + edição)
 // ---------------------------------------------------------------------
+// Equipe ao lado do painel. Só entra na lista a equipe que a pessoa pode ver, então
+// quem é do atendimento normal não chega na fila do suporte técnico, e vice-versa.
+function SeletorEquipe({ app, valor, onChange }: { app: AppId; valor: string; onChange: (id: string) => void }) {
+  const { banco, usuario } = useDados()
+  const acesso = useAcesso()
+  const [aberto, setAberto] = useState(false)
+  const [recuo, setRecuo] = useState(0) // em tela estreita o menu volta para a esquerda para caber
+  const equipes = acesso.equipesDoApp(app)
+  if (!equipes.length || banco.equipes.filter((e) => e.fila?.app === app).length < 2) return null
+  const ponto = (id?: string) => { const e = equipes.find((x) => x.id === id); return e ? <span className="marca-cor pequena" style={{ background: COR_EQUIPE_HEX[e.cor] }} /> : <span className="marca-cor pequena varias" /> }
+  const nomeTodas = equipes.every((e) => usuario?.equipes.includes(e.id)) ? 'Minhas equipes' : 'Todas as equipes'
+  const atual = equipes.find((e) => e.id === valor)
+  const resumo = (id?: string) => {
+    const l = banco.chamados.filter((c) => emAberto(c) && (id ? c.equipeId === id : equipes.some((e) => e.id === c.equipeId)))
+    const livres = l.filter((c) => !c.responsavelId && !COM_SOLICITANTE.includes(c.status)).length
+    return l.length === 0 ? 'Nada em aberto' : `${l.length} em aberto, ${livres === 0 ? 'nenhum esperando atendimento' : `${livres} esperando atendimento`}`
+  }
+  const dentro = <><span className="linha-principal"><span className="mini">Equipe</span><strong>{ponto(atual?.id)}{atual?.nome ?? nomeTodas}</strong></span></>
+  if (equipes.length === 1) return <div className="botao-seletor equipe fixo" title="Você vê a fila da sua equipe">{dentro}</div>
+  const escolher = (id: string) => { setAberto(false); onChange(id) }
+  return (
+    <div className="seletor-painel">
+      <button className="botao-seletor equipe" onClick={(e) => { setRecuo(Math.min(0, window.innerWidth - 14 - Math.min(420, window.innerWidth * 0.92) - e.currentTarget.getBoundingClientRect().left)); setAberto(!aberto) }} aria-expanded={aberto} aria-label={`Equipe: ${atual?.nome ?? nomeTodas}`}>{dentro}<span aria-hidden="true">▾</span></button>
+      {aberto && (
+        <>
+          <div className="fundo-invisivel" onClick={() => setAberto(false)} />
+          <div className="menu-paineis" style={{ left: recuo }}>
+            {[{ id: TODAS, nome: nomeTodas }, ...equipes].map((e) => (
+              <button key={e.id} className={(atual?.id ?? TODAS) === e.id ? 'ativo' : ''} onClick={() => escolher(e.id)}>
+                <span className="linha-principal"><strong>{ponto(e.id)}{e.nome}</strong><span className="mini">{resumo(e.id === TODAS ? undefined : e.id)}</span></span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
   const { banco, usuario, alterar } = useDados()
   const acesso = useAcesso()
-  const { podePublicar, visivel, podeEditar } = usePersonalizacao()
+  const { podeCriar, podeApagar, visivel, podeEditar } = usePersonalizacao()
   const lista = banco.paineis.filter((p) => visivel(p) && p.app === app)
   const salvo = usuario ? lerPreferido(usuario.id, app) : null
   const padrao = lista.find((p) => p.sistema) ?? lista[0]
@@ -266,6 +319,15 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
   const [registros, setRegistros] = useState<{ titulo: string; t: TabelaMeta; linhas: unknown[]; colunas: string[] } | null>(null)
   const atual = lista.find((p) => p.id === selId) ?? padrao
   const p = rascunho ?? atual
+  // Equipe escolhida (guardada neste navegador). Se a pessoa sair da equipe, volta para todas as dela.
+  const equipes = acesso.equipesDoApp(app)
+  const [equipeSel, setEquipeSel] = useState<string>(() => (usuario && lerPreferido(usuario.id, `${app}-equipe`)) || TODAS)
+  const doApp = banco.equipes.filter((e) => e.fila?.app === app).length
+  const temEscolha = doApp > 1 // com uma equipe só no aplicativo, não há o que separar
+  const equipe = !temEscolha ? undefined : equipes.length === 1 ? equipes[0].id : equipes.find((e) => e.id === equipeSel)?.id
+  // Uma equipe escolhida, ou as que a pessoa vê. Quem vê todas não precisa de filtro.
+  const filtroEquipes = equipe ? [equipe] : temEscolha && equipes.length > 0 && equipes.length < doApp ? equipes.map((e) => e.id) : undefined
+  const escolherEquipe = (id: string) => { setEquipeSel(id); if (usuario) guardarPreferido(usuario.id, `${app}-equipe`, id) }
 
   useEffect(() => { if (abrirId) setSelId(abrirId) }, [abrirId])
   const escolher = (id: string) => { setSelId(id); setMenu(false); setRascunho(null); if (usuario) guardarPreferido(usuario.id, app, id) }
@@ -276,13 +338,14 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
   function salvar() {
     if (!rascunho) return
     const final = { ...rascunho, nome: rascunho.nome.trim() || 'Sem nome', atualizadoEm: new Date().toISOString() }
-    alterar((b) => ({ ...b, paineis: b.paineis.some((x) => x.id === final.id) ? b.paineis.map((x) => (x.id === final.id ? final : x)) : [...b.paineis, final] }), 'Painel salvo', `${final.nome} · ${NOME_APP(final.app)}${final.sistema ? ' · para todos' : ' · pessoal'}`, EMPRESA_PRINCIPAL)
+    const salvou = alterar((b) => ({ ...b, paineis: b.paineis.some((x) => x.id === final.id) ? b.paineis.map((x) => (x.id === final.id ? final : x)) : [...b.paineis, final] }), 'Painel salvo', `${final.nome} · ${NOME_APP(final.app)}${final.sistema ? ' · para todos' : final.equipeId ? ` · para a equipe ${nomeEquipe(banco, final.equipeId)}` : ' · pessoal'}`, EMPRESA_PRINCIPAL)
+    if (!salvou) return
     setRascunho(null)
     // Painel criado para outro aplicativo: vai até ele
     if (final.app !== app) { if (usuario) guardarPreferido(usuario.id, final.app, final.id); irPara(`${final.app}/paineis/${final.id}`) } else escolher(final.id)
   }
   function duplicar() {
-    const copia: Painel = { ...p!, id: novoId('pn'), nome: `${p!.nome} (minha cópia)`, sistema: false, donoId: usuario?.id, componentes: p!.componentes.map((c) => ({ ...c, id: novoId('cp') })) }
+    const copia: Painel = { ...p!, id: novoId('pn'), nome: `${p!.nome} (minha cópia)`, sistema: false, donoId: usuario?.id, equipeId: undefined, componentes: p!.componentes.map((c) => ({ ...c, id: novoId('cp') })) }
     setRascunho(copia)
   }
   function apagar() {
@@ -306,12 +369,13 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
           <div className="painel-nome-edicao">
             <input value={rascunho.nome} onChange={(e) => setRascunho({ ...rascunho, nome: e.target.value })} aria-label="Nome do painel" />
             <Segmentado rotulo="Colunas" opcoes={[{ valor: 2, nome: '2 colunas' }, { valor: 3, nome: '3 colunas' }, { valor: 4, nome: '4 colunas' }]} valor={rascunho.colunas} onChange={(v) => setRascunho({ ...rascunho, colunas: v as Painel['colunas'], componentes: rascunho.componentes.map((c) => ({ ...c, largura: Math.min(c.largura, v) as ComponentePainel['largura'] })) })} />
-            {podePublicar && <label className="check-inline"><input type="checkbox" checked={rascunho.sistema} onChange={(e) => setRascunho({ ...rascunho, sistema: e.target.checked, donoId: e.target.checked ? undefined : usuario?.id })} /> Para todos da LN</label>}
+            <QuemVe x={rascunho} p={banco.paineis.some((x) => x.id === rascunho.id) ? 'editar' : 'criar'} onChange={(m) => setRascunho({ ...rascunho, ...m })} />
           </div>
         ) : (
+          <div className="seletores">
           <div className="seletor-painel">
             <button className="botao-seletor" onClick={() => setMenu(!menu)} aria-expanded={menu}>
-              <span className="linha-principal"><span className="mini">{p.sistema ? 'Painel do sistema' : 'Meu painel'}</span><strong>{p.nome}</strong></span>
+              <span className="linha-principal"><span className="mini">{p.sistema ? 'Painel do sistema' : p.equipeId ? 'Painel da equipe' : 'Meu painel'}</span><strong>{p.nome}</strong></span>
               <span aria-hidden="true">▾</span>
             </button>
             {menu && (
@@ -321,13 +385,15 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
                   {lista.map((x) => (
                     <button key={x.id} className={x.id === p.id ? 'ativo' : ''} onClick={() => escolher(x.id)}>
                       <span className="linha-principal"><strong>{x.nome}</strong><span className="mini">{x.descricao || `${x.componentes.filter((c) => c.exibicaoId).length} blocos`}</span></span>
-                      {!x.sistema && <Tag cor="azul">Meu</Tag>}
+                      <TagQuemVe x={x} />
                     </button>
                   ))}
-                  <button className="menu-novo" onClick={() => { setMenu(false); setNovo(true) }}>+ Criar painel…</button>
+                  {podeCriar && <button className="menu-novo" onClick={() => { setMenu(false); setNovo(true) }}>+ Criar painel…</button>}
                 </div>
               </>
             )}
+          </div>
+          <SeletorEquipe app={app} valor={equipe ?? TODAS} onChange={escolherEquipe} />
           </div>
         )}
         <div className="acoes-linha">
@@ -339,10 +405,10 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
             </>
           ) : (
             <>
-              <button className="secundario" onClick={() => setNovo(true)}>+ Novo painel</button>
+              {podeCriar && <button className="secundario" onClick={() => setNovo(true)}>+ Novo painel</button>}
               {editavel && <button className="secundario" onClick={() => setRascunho(structuredClone(p))}>Editar</button>}
-              <button className="secundario" onClick={duplicar} title="Fazer uma cópia sua para mudar à vontade">Duplicar</button>
-              {editavel && !PAINEIS_BASE.includes(p.id) && <button className="texto" onClick={apagar}>Apagar</button>}
+              {podeCriar && <button className="secundario" onClick={duplicar} title="Fazer uma cópia sua para mudar à vontade">Duplicar</button>}
+              {podeApagar(p) && !PAINEIS_BASE.includes(p.id) && <button className="texto" onClick={apagar}>Apagar</button>}
             </>
           )}
         </div>
@@ -367,7 +433,7 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
                 </span>
               )}
             </div>
-            {c.exibicaoId ? <ConteudoComponente comp={c} abrir={(titulo, t, linhas, colunas) => setRegistros({ titulo, t, linhas, colunas })} /> : (
+            {c.exibicaoId ? <ConteudoComponente comp={c} equipes={rascunho ? undefined : filtroEquipes} mostrarEquipe={temEscolha && !equipe} abrir={(titulo, t, linhas, colunas) => setRegistros({ titulo, t, linhas, colunas })} /> : (
               <button className="comp-reservado" onClick={() => setConfig(c.id)}>
                 <span aria-hidden="true">{VISUAIS.find((v) => v.id === c.visual)?.icone}</span>
                 + Escolher o que mostrar
@@ -390,16 +456,15 @@ export function PainelApp({ app, abrirId }: { app: AppId; abrirId?: string }) {
 export function NovoPainel({ aberto, appInicial, onFechar, onCriar }: { aberto: boolean; appInicial: AppId; onFechar: () => void; onCriar: (p: Painel) => void }) {
   const { usuario } = useDados()
   const acesso = useAcesso()
-  const { podePublicar } = usePersonalizacao()
   const [nome, setNome] = useState('')
   const [app, setApp] = useState<AppId>(appInicial)
   const [formato, setFormato] = useState<FormatoPainel>('fila')
-  const [sistema, setSistema] = useState(false)
-  const apps = acesso.appsDisponiveis()
+  const [quem, setQuem] = useState<Personalizavel>({ sistema: false, donoId: usuario?.id })
+  const apps = acesso.appsDisponiveis().filter((a) => a.areas.some((x) => x.id === 'paineis'))
   const f = FORMATOS.find((x) => x.id === formato)!
   function criar() {
     onCriar({
-      id: novoId('pn'), nome: nome.trim() || `Novo painel ${f.nome.toLowerCase()}`, app, formato, colunas: f.colunas, sistema, donoId: sistema ? undefined : usuario?.id, atualizadoEm: '',
+      id: novoId('pn'), nome: nome.trim() || `Novo painel ${f.nome.toLowerCase()}`, app, formato, colunas: f.colunas, ...quem, atualizadoEm: '',
       componentes: f.slots.map((s) => ({ id: novoId('cp'), titulo: '', visual: s.visual, largura: s.largura, agregacao: 'contagem' as const })),
     })
     setNome('')
@@ -426,7 +491,7 @@ export function NovoPainel({ aberto, appInicial, onFechar, onCriar }: { aberto: 
             ))}
           </div>
         </div>
-        {podePublicar && <label className="check-inline"><input type="checkbox" checked={sistema} onChange={(e) => setSistema(e.target.checked)} /> Publicar para todos da LN (cada um vê só o que pode)</label>}
+        <QuemVe x={quem} p="criar" onChange={setQuem} />
         <button onClick={criar}>Criar e montar</button>
       </div>
     </Gaveta>

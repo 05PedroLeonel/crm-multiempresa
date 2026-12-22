@@ -8,7 +8,10 @@
 --  • Usuário = soma das equipes + acessos individuais. Vale o maior nível.
 --  • Níveis por privilégio: 0 nenhum · 1 próprio · 2 equipe · 3 tudo.
 --  • Cliente só enxerga a própria conta, sempre.
--- Quem barra é o próprio banco (Row Level Security), não a tela.
+--  • Criar e atribuir também olham para QUEM o registro vai: cada equipe tem a
+--    lista de equipes para quem pode mandar (Equipes → Fila e envio).
+-- Quem barra é o próprio banco (Row Level Security e gatilhos), não a tela.
+-- As mesmas regras, no navegador, estão em app/src/lib/regras.ts.
 -- =====================================================================
 
 create type tipo_conta as enum ('principal', 'parceiro', 'cliente', 'direto');
@@ -16,7 +19,9 @@ create type papel_cliente as enum ('admin_cliente', 'gestor', 'operador', 'leitu
 create type status_membro as enum ('ativo', 'pendente', 'bloqueado');
 create type status_contrato as enum ('rascunho', 'enviado', 'assinado', 'encerrado');
 create type status_agente as enum ('ativando', 'ativo', 'pausado');
-create type status_chamado as enum ('triagem', 'proposta', 'aprovado', 'desenvolvimento', 'entregue', 'recusado');
+-- triagem = aguardando atendimento · desenvolvimento = em atendimento · aguardando = aguardando solicitante · entregue = resolvido
+create type status_chamado as enum ('triagem', 'desenvolvimento', 'aguardando', 'proposta', 'aprovado', 'entregue', 'recusado');
+create type status_problema as enum ('identificado', 'aguardando', 'assistida', 'resolvido');
 create type etapa_oportunidade as enum ('lead', 'qualificacao', 'proposta', 'negociacao', 'ganha', 'perdida');
 create type etapa_contato as enum ('novo', 'conversando', 'proposta', 'cliente', 'perdido');
 
@@ -40,7 +45,18 @@ create table equipes (
   cor text not null default 'roxo',
   -- {"apps":["vendas"], "tabelas":{"contas":{"ler":3,"editar":2}}, "campos":{"contas.desconto":3}}
   acessos jsonb not null default '{"apps":[],"tabelas":{},"campos":{}}',
+  -- Vazio = a equipe não recebe chamado. Quem tem o assunto "Acesso a sistema" é quem entrega acesso.
+  -- {"app":"atendimento", "atende":"ambos", "ajuda":"Acesso a sistema, erro no CRM", "assuntos":["Acesso a sistema","Outro"]}
+  fila jsonb,
+  protegida boolean not null default false,       -- só administrador coloca ou tira gente
   criada_em timestamptz not null default now()
+);
+
+-- Para quais outras equipes esta pode mandar ocorrência
+create table equipe_envia (
+  de uuid references equipes(id) on delete cascade,
+  para uuid references equipes(id) on delete cascade,
+  primary key (de, para), check (de <> para)
 );
 
 -- Login vem do Supabase Auth (Microsoft/Google para a LN; e-mail com link para clientes).
@@ -129,8 +145,27 @@ create table consumo (
 );
 create index consumo_conta_quando on consumo (conta_id, quando);
 
+-- Numeração única: CH (cliente), OC (ocorrência interna) e PB (problema)
+create sequence numero_atendimento;
+
+-- Várias ocorrências com a mesma causa: resolve uma vez, resolve todas
+create table problemas (
+  id uuid primary key default gen_random_uuid(),
+  numero text unique,
+  titulo text not null, descricao text not null default '',
+  causa text, contorno text,                      -- contorno = o que fazer enquanto não resolve
+  status status_problema not null default 'identificado',
+  prioridade text not null default 'media' check (prioridade in ('baixa', 'media', 'alta')),
+  equipe_id uuid not null references equipes(id), -- fila
+  responsavel_id uuid references membros(id),
+  criado_por uuid not null references membros(id),
+  passou_por uuid[] not null default '{}',
+  criado_em timestamptz not null default now(), resolvido_em timestamptz
+);
+
 create table chamados (
   id uuid primary key default gen_random_uuid(),
+  numero text unique,
   conta_id uuid not null references contas(id),
   titulo text not null, descricao text not null default '',
   tipo text not null check (tipo in ('sob_medida', 'suporte', 'interno')),
@@ -143,6 +178,10 @@ create table chamados (
   prioridade text not null default 'media' check (prioridade in ('baixa', 'media', 'alta')),
   equipe_id uuid references equipes(id),          -- fila
   responsavel_id uuid references membros(id),
+  passou_por uuid[] not null default '{}',        -- equipes que já cuidaram: continuam acompanhando, sem mexer
+  problema_id uuid references problemas(id),
+  membro_id uuid references membros(id),          -- cadastro novo: quem espera o acesso
+  pausado_em timestamptz, pausa interval not null default '0', -- o prazo não corre enquanto espera o solicitante
   prazo date,
   valor_projeto numeric(10,2), valor_mensal numeric(10,2),
   primeira_resposta_em timestamptz, resolvido_em timestamptz,
@@ -251,7 +290,7 @@ $$;
 
 create or replace function minhas_equipes() returns setof uuid
 language sql stable security definer set search_path = public as $$
-  select me.equipe_id from membro_equipes me join membros m on m.id = me.membro_id where m.user_id = auth.uid()
+  select me.equipe_id from membro_equipes me join membros m on m.id = me.membro_id where m.user_id = auth.uid() and m.status = 'ativo'
 $$;
 
 -- Colegas = pessoas que dividem pelo menos uma equipe comigo (inclui eu)
@@ -261,14 +300,17 @@ language sql stable security definer set search_path = public as $$
   union select eu_id()
 $$;
 
--- O registro está ao meu alcance neste nível?
+-- O registro está ao meu alcance neste nível? Se ele está na fila de uma equipe, vale a equipe:
+-- dividir outra equipe com o responsável não abre a fila dele.
 create or replace function alcanca(nivel int, dono uuid, equipe uuid default null) returns boolean
 language sql stable as $$
-  select case nivel
-    when 3 then true
-    when 2 then (dono in (select meus_colegas())) or (equipe is not null and equipe in (select minhas_equipes()))
-    when 1 then dono = eu_id()
-    else false end
+  select coalesce(case
+    when nivel = 3 then true
+    when coalesce(nivel, 0) = 0 then false
+    when dono = eu_id() then true
+    when nivel = 1 then false
+    when equipe is not null then equipe in (select minhas_equipes())
+    else dono in (select meus_colegas()) end, false)
 $$;
 
 create or replace function dono_da_conta(conta uuid) returns uuid
@@ -276,9 +318,104 @@ language sql stable security definer set search_path = public as $$
   select dono_id from contas where id = conta
 $$;
 
+-- Equipes para quem as minhas podem mandar
+create or replace function meus_destinos() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select para from equipe_envia where de in (select minhas_equipes())
+$$;
+
+-- Posso criar (ou passar) um registro para esta equipe?
+create or replace function posso_mandar(equipe uuid, privilegio text, tabela text default 'chamados') returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(case meu_nivel(tabela, privilegio)
+    when 3 then true
+    when 2 then equipe in (select minhas_equipes()) or equipe in (select meus_destinos())
+    when 1 then equipe in (select minhas_equipes())
+    else false end, false)
+$$;
+
+-- Criar: próprio = só para mim · equipe = para um colega ou equipe liberada · tudo = para qualquer um
+create or replace function posso_criar(tabela text, dono uuid default null, equipe uuid default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(case
+    when n = 0 then false
+    when n = 3 then true
+    when equipe is not null and not posso_mandar(equipe, 'criar', tabela) then false
+    when dono is null or dono = eu_id() then true
+    else n = 2 and dono in (select meus_colegas()) end, false)
+  from (select meu_nivel(tabela, 'criar') as n) x
+$$;
+
+-- Atribuir: assumir para mim ou passar adiante
+create or replace function posso_atribuir(tabela text, dono uuid, equipe uuid default null, conta uuid default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(case
+    when n = 0 then false
+    when n = 3 then true
+    when dono = eu_id() then true
+    when dono is not null and n = 1 then false
+    when equipe is not null then equipe in (select minhas_equipes())
+    when dono is not null then dono in (select meus_colegas())
+    else alcanca(meu_nivel(tabela, 'ler'), dono_da_conta(conta)) end, false)
+  from (select meu_nivel(tabela, 'atribuir') as n) x
+$$;
+
+-- A outra pessoa consegue trabalhar neste registro? (nas filas, precisa ser da equipe)
+create or replace function posso_passar_para(tabela text, pessoa uuid, equipe uuid default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select (meu_nivel(tabela, 'atribuir') = 3 or pessoa in (select meus_colegas()))
+       and (m.admin
+         or case when tabela in ('chamados', 'problemas') then exists (select 1 from membro_equipes me where me.membro_id = m.id and me.equipe_id = equipe)
+            else exists (select 1 from (select e.acessos from equipes e join membro_equipes me on me.equipe_id = e.id where me.membro_id = m.id union all select m.acessos) f
+                          where (f.acessos -> 'tabelas' -> tabela ->> 'editar')::int > 0) end)
+      from membros m where m.id = pessoa and m.tipo = 'interno' and m.status = 'ativo'), false)
+$$;
+
+create or replace function colunas_mudadas(a jsonb, d jsonb) returns text[]
+language sql immutable as $$
+  select coalesce(array_agg(k), '{}') from jsonb_object_keys(d) k where a -> k is distinct from d -> k
+$$;
+
+-- Compara o antes e o depois de um registro. Quem só pode atribuir muda só quem cuida; o resto pede "editar".
+create or replace function conferir_linha(tabela text, a jsonb, d jsonb, coluna_dono text, junto text[], sensiveis text[]) returns void
+language plpgsql stable set search_path = public as $$
+declare
+  mudou text[] := colunas_mudadas(a, d);
+  dono_a uuid := (a ->> coluna_dono)::uuid; dono_d uuid := (d ->> coluna_dono)::uuid;
+  equipe_a uuid := (a ->> 'equipe_id')::uuid; equipe_d uuid := (d ->> 'equipe_id')::uuid;
+  conta uuid := (a ->> 'conta_id')::uuid; par text;
+begin
+  if mudou && array[coluna_dono, 'equipe_id'] then
+    if not posso_atribuir(tabela, dono_a, equipe_a, conta) then raise exception 'Você não pode assumir nem passar adiante'; end if;
+    if equipe_d is distinct from equipe_a and equipe_d is not null and not posso_mandar(equipe_d, 'atribuir', tabela) then raise exception 'Você não pode passar para essa equipe'; end if;
+    if dono_d is distinct from dono_a and dono_d is not null and dono_d <> eu_id() and not posso_passar_para(tabela, dono_d, equipe_d) then raise exception 'Você não pode passar para essa pessoa'; end if;
+    mudou := array(select unnest(mudou) except select unnest(junto || array[coluna_dono, 'equipe_id']));
+  end if;
+  if cardinality(mudou) = 0 then return; end if;
+  if not alcanca(meu_nivel(tabela, 'editar'), case when tabela in ('chamados', 'problemas') then dono_a else coalesce(dono_a, dono_da_conta(conta)) end, equipe_a) then
+    raise exception 'Você não pode mudar este registro';
+  end if;
+  foreach par in array sensiveis loop      -- "coluna=campo do Painel de Acessos"
+    if split_part(par, '=', 1) = any (mudou) and meu_campo(split_part(par, '=', 2)) < 3 then raise exception 'Esse valor é restrito para o seu acesso'; end if;
+  end loop;
+end $$;
+
+-- Gatilho comum: (tabela, coluna de quem cuida, colunas que mudam junto, colunas sensíveis).
+-- Só vale para quem chega pelo navegador. Função do servidor já fez a conferência dela.
+create or replace function conferir_mudanca() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user = 'authenticated' and sou_interno() then
+    perform conferir_linha(tg_argv[0], to_jsonb(old), to_jsonb(new), tg_argv[1], string_to_array(tg_argv[2], ','), string_to_array(tg_argv[3], ','));
+  end if;
+  return new;
+end $$;
+
 -- ---------------- Liga o isolamento ----------------
 alter table contas enable row level security;
 alter table equipes enable row level security;
+alter table equipe_envia enable row level security;
 alter table membros enable row level security;
 alter table membro_equipes enable row level security;
 alter table planos enable row level security;
@@ -287,6 +424,7 @@ alter table contratos enable row level security;
 alter table agentes enable row level security;
 alter table consumo enable row level security;
 alter table chamados enable row level security;
+alter table problemas enable row level security;
 alter table faturas enable row level security;
 alter table contatos enable row level security;
 alter table vendas enable row level security;
@@ -294,60 +432,155 @@ alter table auditoria enable row level security;
 
 -- ---------- Equipe da LN (por nível) ----------
 create policy ln_contas on contas for select using (sou_interno() and alcanca(meu_nivel('contas', 'ler'), dono_id));
-create policy ln_contas_criar on contas for insert with check (meu_nivel('contas', 'criar') > 0);
-create policy ln_contas_editar on contas for update using (alcanca(meu_nivel('contas', 'editar'), dono_id));
+create policy ln_contas_criar on contas for insert with check (posso_criar('contas', dono_id));
+create policy ln_contas_editar on contas for update using (alcanca(meu_nivel('contas', 'editar'), dono_id) or posso_atribuir('contas', dono_id)) with check (sou_interno());
+create trigger conferir before update on contas for each row execute function conferir_mudanca('contas', 'dono_id', '', 'desconto=contas.desconto');
 
 create policy ln_oportunidades on oportunidades for select using (alcanca(meu_nivel('oportunidades', 'ler'), dono_id, equipe_id));
-create policy ln_oportunidades_criar on oportunidades for insert with check (meu_nivel('oportunidades', 'criar') > 0);
-create policy ln_oportunidades_editar on oportunidades for update using (alcanca(meu_nivel('oportunidades', 'editar'), dono_id, equipe_id) or alcanca(meu_nivel('oportunidades', 'atribuir'), dono_id, equipe_id));
+create policy ln_oportunidades_criar on oportunidades for insert with check (posso_criar('oportunidades', dono_id, equipe_id));
+create policy ln_oportunidades_editar on oportunidades for update using (alcanca(meu_nivel('oportunidades', 'editar'), dono_id, equipe_id) or posso_atribuir('oportunidades', dono_id, equipe_id, conta_id)) with check (sou_interno());
+create trigger conferir before update on oportunidades for each row execute function conferir_mudanca('oportunidades', 'dono_id', '', 'valor_mensal=oportunidades.valor');
 create policy ln_oportunidades_apagar on oportunidades for delete using (alcanca(meu_nivel('oportunidades', 'apagar'), dono_id, equipe_id));
 
 create policy ln_contratos on contratos for select using (sou_interno() and alcanca(meu_nivel('contratos', 'ler'), dono_da_conta(conta_id)));
-create policy ln_contratos_criar on contratos for insert with check (sou_interno() and meu_nivel('contratos', 'criar') > 0);
+-- Contrato nasce sozinho da venda (função do servidor). Quem edita envia, assina, renova e encerra.
 create policy ln_contratos_editar on contratos for update using (alcanca(meu_nivel('contratos', 'editar'), dono_da_conta(conta_id)));
+create trigger conferir before update on contratos for each row execute function conferir_mudanca('contratos', '', '', 'valor_mensal=contratos.valor,desconto=contratos.valor');
 
 create policy ln_agentes on agentes for select using (sou_interno() and alcanca(meu_nivel('agentes', 'ler'), dono_da_conta(conta_id)));
 create policy ln_agentes_editar on agentes for update using (alcanca(meu_nivel('agentes', 'editar'), dono_da_conta(conta_id)));
+create trigger conferir before update on agentes for each row execute function conferir_mudanca('agentes', '', '', 'chave_hash=agentes.chave');
 
 create policy ln_consumo on consumo for select using (sou_interno() and alcanca(meu_nivel('consumo', 'ler'), dono_da_conta(conta_id)));
-
-create policy ln_chamados on chamados for select using (sou_interno() and alcanca(meu_nivel('chamados', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
-create policy ln_chamados_editar on chamados for update using (alcanca(meu_nivel('chamados', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id) or alcanca(meu_nivel('chamados', 'atribuir'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
-
--- Ocorrência interna: qualquer pessoa da LN pede ajuda a outra área e acompanha o próprio pedido
-create policy ln_chamados_criar on chamados for insert with check (sou_interno() and (meu_nivel('chamados', 'criar') > 0 or (origem = 'interno' and solicitante_id = eu_id())));
-create policy ln_minhas_ocorrencias on chamados for select using (sou_interno() and solicitante_id = eu_id());
 
 create policy ln_faturas on faturas for select using (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id)));
 create policy ln_faturas_criar on faturas for insert with check (meu_nivel('faturas', 'criar') > 0);
 create policy ln_faturas_editar on faturas for update using (alcanca(meu_nivel('faturas', 'editar'), dono_da_conta(conta_id)));
+create trigger conferir before update on faturas for each row execute function conferir_mudanca('faturas', '', '', 'valor=faturas.valor');
 
 -- Dados dos clientes dos clientes: só com acesso explícito (LGPD)
 create policy ln_contatos on contatos for select using (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3);
 create policy ln_vendas on vendas for select using (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3);
 
 create policy ln_planos on planos for select using (auth.uid() is not null);
-create policy ln_planos_editar on planos for update using (meu_nivel('planos', 'editar') = 3);
 
--- Painel de Acessos
-create policy ln_equipes on equipes for select using (meu_nivel('equipes', 'ler') > 0 or id in (select minhas_equipes()));
-create policy ln_equipes_criar on equipes for insert with check (meu_nivel('equipes', 'criar') = 3);
-create policy ln_equipes_editar on equipes for update using (meu_nivel('equipes', 'editar') = 3);
--- Colega de LN aparece pelo nome para todos da LN; usuário de cliente, só para quem tem esse acesso
-create policy ln_membros on membros for select using (id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and meu_nivel('membrosclientes', 'ler') > 0));
-create policy ln_membros_editar on membros for update using (tipo = 'interno' and meu_nivel('usuarios', 'editar') = 3 and id <> eu_id());
+-- ---------- Painel de Acessos ----------
+-- Equipe protegida: marcada na mão ou que dá poder sobre os acessos. Só administrador coloca ou tira gente.
+create or replace function equipe_protegida(e uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select protegida or exists (
+    select 1 from (values ('usuarios', 'criar'), ('usuarios', 'atribuir'), ('equipes', 'criar'), ('equipes', 'editar'), ('configuracoes', 'editar')) as p(tabela, privilegio)
+     where (acessos -> 'tabelas' -> p.tabela ->> p.privilegio)::int > 0)
+    from equipes where id = e
+$$;
+
+create or replace function posso_entregar_equipe(e uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select sou_admin() or (not equipe_protegida(e) and case meu_nivel('usuarios', 'atribuir') when 3 then true when 0 then false else e in (select minhas_equipes()) end)
+$$;
+
+-- Vazio = pode mexer no acesso desta pessoa. Senão, o motivo.
+create or replace function porque_nao_mexe(pessoa uuid, privilegio text default 'atribuir') returns text
+language sql stable security definer set search_path = public as $$
+  select case
+    when m.id = eu_id() then 'Ninguém muda o próprio acesso'
+    when sou_admin() then null
+    when meu_nivel('usuarios', privilegio) = 0 then 'Você não entrega acesso nem bloqueia usuários'
+    when m.admin then 'Só um administrador mexe em outro administrador'
+    when exists (select 1 from membro_equipes me where me.membro_id = m.id and equipe_protegida(me.equipe_id)) then 'Essa pessoa está em uma equipe protegida'
+    when meu_nivel('usuarios', privilegio) < 3 and m.status <> 'pendente' and not exists (select 1 from membro_equipes me where me.membro_id = m.id and me.equipe_id in (select minhas_equipes())) then 'Essa pessoa não é das suas equipes'
+    end from membros m where m.id = pessoa
+$$;
+
+-- O acesso novo passa do teto? Só conta o que AUMENTOU.
+create or replace function passa_do_teto(antes jsonb, novo jsonb, teto jsonb[]) returns boolean
+language sql immutable as $$
+  select exists (select 1 from jsonb_array_elements_text(coalesce(novo -> 'apps', '[]')) app
+                  where not coalesce(antes -> 'apps', '[]') ? app and not exists (select 1 from unnest(teto) x where x -> 'apps' ? app))
+      or exists (select 1 from jsonb_each(coalesce(novo -> 'tabelas', '{}')) t(tabela, privs), jsonb_each_text(privs) p(priv, nivel)
+                  where nivel::int > coalesce((antes -> 'tabelas' -> tabela ->> priv)::int, 0)
+                    and nivel::int > coalesce((select max((x -> 'tabelas' -> tabela ->> priv)::int) from unnest(teto) x), 0))
+      or exists (select 1 from jsonb_each_text(coalesce(novo -> 'campos', '{}')) c(campo, nivel)
+                  where nivel::int > coalesce((antes -> 'campos' ->> campo)::int, 0)
+                    and nivel::int > coalesce((select max((x -> 'campos' ->> campo)::int) from unnest(teto) x), 0))
+$$;
+-- O máximo que dá para entregar como acesso individual: o que alguma equipe que a pessoa pode entregar já dá
+create or replace function teto_de_entrega() returns jsonb[]
+language sql stable security definer set search_path = public as $$
+  select case when meu_nivel('usuarios', 'atribuir') < 3 then '{}' else array(select acessos from equipes where posso_entregar_equipe(id)) end
+$$;
+
+create policy ln_equipes on equipes for select using (sou_interno());
+create policy ln_equipes_criar on equipes for insert with check (meu_nivel('equipes', 'criar') > 0 and (sou_admin() or not (protegida or passa_do_teto('{}', acessos, array(select minhas_fontes())))));
+create policy ln_equipes_editar on equipes for update using (meu_nivel('equipes', 'editar') > 0 and (sou_admin() or not equipe_protegida(id)));
+create policy ln_equipes_apagar on equipes for delete using (meu_nivel('equipes', 'apagar') > 0 and (sou_admin() or not equipe_protegida(id)));
+create policy ln_envia on equipe_envia for select using (sou_interno());
+create policy ln_envia_editar on equipe_envia for all using (meu_nivel('equipes', 'editar') > 0 and (sou_admin() or not equipe_protegida(de))) with check (meu_nivel('equipes', 'editar') > 0 and (sou_admin() or not equipe_protegida(de)));
+
+create or replace function conferir_equipe() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user = 'authenticated' and not sou_admin() then
+    if old.protegida <> new.protegida then raise exception 'Só um administrador protege uma equipe'; end if;
+    if passa_do_teto(old.acessos, new.acessos, array(select minhas_fontes())) then raise exception 'Você só libera até o nível que você mesmo tem'; end if;
+  end if;
+  return new;
+end $$;
+create trigger conferir before update on equipes for each row execute function conferir_equipe();
+
+-- Colega da LN aparece pelo nome para todos da LN; usuário de cliente, só para quem tem esse acesso
+create policy ln_membros on membros for select using (id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and alcanca(meu_nivel('membrosclientes', 'ler'), dono_da_conta(conta_id))));
+create policy ln_membros_editar on membros for update using (sou_interno() and case tipo when 'interno' then meu_nivel('usuarios', 'criar') + meu_nivel('usuarios', 'editar') + meu_nivel('usuarios', 'atribuir') > 0 else alcanca(meu_nivel('membrosclientes', 'editar'), dono_da_conta(conta_id)) end);
+create policy ln_membros_convidar on membros for insert with check (tipo = 'cliente' and not admin and posso_criar('membrosclientes', dono_da_conta(conta_id)));
 create policy ln_membro_equipes on membro_equipes for select using (sou_interno());
-create policy ln_membro_equipes_editar on membro_equipes for all using (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id()) with check (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id());
+create policy ln_membro_equipes_entrar on membro_equipes for insert with check (posso_entregar_equipe(equipe_id) and porque_nao_mexe(membro_id) is null);
+create policy ln_membro_equipes_sair on membro_equipes for delete using (posso_entregar_equipe(equipe_id) and porque_nao_mexe(membro_id) is null);
+
+create or replace function conferir_membro() returns trigger
+language plpgsql set search_path = public as $$
+declare mudou text[] := array_remove(colunas_mudadas(to_jsonb(old), to_jsonb(new)), 'ultimo_acesso'); nao text;
+begin
+  if current_user <> 'authenticated' or cardinality(mudou) = 0 then return new; end if;
+  if old.id = eu_id() then raise exception 'Ninguém muda o próprio acesso'; end if;
+  if old.tipo = 'cliente' then
+    if not mudou <@ array['papel', 'status', 'nome'] then raise exception 'Aqui só mudam o nome, o perfil e a situação'; end if;
+    return new;
+  end if;
+  if 'admin' = any (mudou) and not sou_admin() then raise exception 'Só um administrador escolhe outro administrador'; end if;
+  if 'acessos' = any (mudou) then
+    nao := porque_nao_mexe(old.id, 'atribuir');
+    if nao is not null then raise exception '%', nao; end if;
+    if not sou_admin() and passa_do_teto(old.acessos, new.acessos, teto_de_entrega()) then raise exception 'Esse acesso individual passa do que você pode entregar'; end if;
+  end if;
+  if 'status' = any (mudou) then
+    if old.status = 'pendente' then
+      if meu_nivel('usuarios', 'criar') = 0 then raise exception 'Você não pode liberar nem recusar cadastro novo'; end if;
+    else
+      nao := porque_nao_mexe(old.id, 'editar');
+      if nao is not null then raise exception '%', nao; end if;
+    end if;
+  end if;
+  if not mudou <@ array['admin', 'acessos', 'status'] and not sou_admin() then raise exception 'Só um administrador muda os dados do usuário'; end if;
+  return new;
+end $$;
+create trigger conferir before update on membros for each row execute function conferir_membro();
+
 create policy ln_auditoria on auditoria for select using (meu_nivel('auditoria', 'ler') > 0);
 
 -- ---------- Portal do cliente (sempre preso à própria conta) ----------
+create or replace function equipe_atende_cliente(e uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select fila ->> 'atende' in ('clientes', 'ambos') from equipes where id = e), false)
+$$;
 create policy cli_conta on contas for select using (id = minha_conta());
 create policy cli_contratos on contratos for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
 create policy cli_contratar on contratos for insert with check (conta_id = minha_conta() and meu_papel() = 'admin_cliente' and tipo = 'anexo' and status = 'enviado');
 create policy cli_agentes on agentes for select using (conta_id = minha_conta());
 create policy cli_consumo on consumo for select using (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
 create policy cli_chamados on chamados for select using (conta_id = minha_conta());
-create policy cli_abrir_chamado on chamados for insert with check (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
+-- Chamado do cliente nasce sem responsável, na fila de uma equipe que atende clientes. Depois ele só responde e dá a nota.
+create policy cli_abrir_chamado on chamados for insert with check (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor') and origem = 'externo' and status = 'triagem' and nivel = 1 and responsavel_id is null and solicitante_id = eu_id() and equipe_atende_cliente(equipe_id));
+create policy cli_responder_chamado on chamados for update using (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor')) with check (conta_id = minha_conta());
 create policy cli_faturas on faturas for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
 create policy cli_contatos on contatos for select using (conta_id = minha_conta());
 create policy cli_contatos_editar on contatos for all
@@ -363,7 +596,8 @@ create policy cli_auditoria on auditoria for select using (conta_id = minha_cont
 -- Auditoria: todo mundo registra o que fez; ninguém edita nem apaga (não há policy de update/delete).
 create policy registrar_auditoria on auditoria for insert with check (auth.uid() is not null and (sou_interno() or conta_id = minha_conta()));
 
--- Cadastro: "Trabalho na LN" entra como pendente e sem equipe; só um administrador libera.
+-- Cadastro: "Trabalho na LN" entra como pendente e sem equipe, e vira sozinho uma ocorrência na fila de
+-- quem entrega acesso (gatilho pedido_de_acesso, na seção das filas).
 -- Consumo e escritas dos agentes passam por uma função no servidor (Edge Function)
 -- que confere a chave do agente e grava com a chave de serviço, sempre na conta dele.
 
@@ -458,7 +692,7 @@ create table incidentes (
 create table configuracoes (
   id int primary key default 1 check (id = 1),  -- uma linha só
   sla jsonb not null,                            -- { "alta": {"resposta": 2, "solucao": 24}, ... } em horas
-  politicas jsonb not null
+  politicas jsonb not null                       -- {"dois_fatores":true, ..., "ajuda_para":["<id da equipe>"]} = equipes para quem todo colaborador pode pedir ajuda
 );
 
 alter table atividades enable row level security;
@@ -474,30 +708,35 @@ alter table configuracoes enable row level security;
 
 -- Equipe da LN
 create policy ln_atividades on atividades for select using (alcanca(meu_nivel('atividades', 'ler'), dono_id));
-create policy ln_atividades_criar on atividades for insert with check (meu_nivel('atividades', 'criar') > 0 and dono_id = eu_id());
+create policy ln_atividades_criar on atividades for insert with check (posso_criar('atividades', dono_id));
+create policy ln_atividades_apagar on atividades for delete using (alcanca(meu_nivel('atividades', 'apagar'), dono_id));
 create policy ln_atividades_editar on atividades for update using (alcanca(meu_nivel('atividades', 'editar'), dono_id));
 create policy ln_propostas on propostas for select using (alcanca(meu_nivel('propostas', 'ler'), dono_id));
-create policy ln_propostas_criar on propostas for insert with check (meu_nivel('propostas', 'criar') > 0);
+create policy ln_propostas_criar on propostas for insert with check (posso_criar('propostas', dono_id));
 create policy ln_propostas_editar on propostas for update using (alcanca(meu_nivel('propostas', 'editar'), dono_id));
 create policy ln_metas on metas for select using (alcanca(meu_nivel('metas', 'ler'), dono_id));
-create policy ln_metas_editar on metas for all using (meu_nivel('metas', 'editar') = 3);
+create policy ln_metas_editar on metas for all using (meu_nivel('metas', 'editar') > 0);
 create policy ln_artigos on artigos for select using (sou_interno() and meu_nivel('artigos', 'ler') > 0);
-create policy ln_artigos_editar on artigos for all using (meu_nivel('artigos', 'editar') > 0);
--- Quem só abriu a ocorrência lê a conversa, mas não as notas internas de quem atende
-create policy ln_mensagens on mensagens for select using (sou_interno() and exists (
-  select 1 from chamados c where c.id = chamado_id
-     and (mensagens.tipo <> 'nota' or alcanca(meu_nivel('chamados', 'ler'), coalesce(c.responsavel_id, dono_da_conta(c.conta_id)), c.equipe_id))));
-create policy ln_mensagens_criar on mensagens for insert with check (sou_interno() and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id));
-create policy ln_lgpd on pedidos_lgpd for select using (meu_nivel('lgpd', 'ler') > 0);
-create policy ln_lgpd_editar on pedidos_lgpd for all using (meu_nivel('lgpd', 'editar') > 0);
+create policy ln_artigos_criar on artigos for insert with check (posso_criar('artigos', autor_id));
+create policy ln_artigos_editar on artigos for update using (alcanca(meu_nivel('artigos', 'editar'), autor_id));
+create policy ln_artigos_apagar on artigos for delete using (alcanca(meu_nivel('artigos', 'apagar'), autor_id));
+create policy ln_lgpd on pedidos_lgpd for select using (sou_interno() and alcanca(meu_nivel('lgpd', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id))));
+create policy ln_lgpd_criar on pedidos_lgpd for insert with check (posso_criar('lgpd', responsavel_id));
+create policy ln_lgpd_editar on pedidos_lgpd for update using (alcanca(meu_nivel('lgpd', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id))) or posso_atribuir('lgpd', responsavel_id, null, conta_id)) with check (sou_interno());
+create trigger conferir before update on pedidos_lgpd for each row execute function conferir_mudanca('lgpd', 'responsavel_id', '', '');
 create policy ln_custos on custos_fixos for select using (meu_nivel('custos', 'ler') > 0);
-create policy ln_custos_editar on custos_fixos for all using (meu_nivel('custos', 'editar') = 3);
-create policy ln_implantacoes on implantacoes for select using (alcanca(meu_nivel('implantacoes', 'ler'), responsavel_id));
-create policy ln_implantacoes_editar on implantacoes for update using (alcanca(meu_nivel('implantacoes', 'editar'), responsavel_id));
-create policy ln_incidentes on incidentes for select using (sou_interno() and meu_nivel('incidentes', 'ler') > 0);
-create policy ln_incidentes_editar on incidentes for all using (meu_nivel('incidentes', 'editar') > 0);
+create policy ln_custos_criar on custos_fixos for insert with check (meu_nivel('custos', 'criar') > 0);
+create policy ln_custos_apagar on custos_fixos for delete using (meu_nivel('custos', 'apagar') > 0);
+-- Implantação nasce sozinha da proposta aceita (função do servidor)
+create policy ln_implantacoes on implantacoes for select using (sou_interno() and alcanca(meu_nivel('implantacoes', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id))));
+create policy ln_implantacoes_editar on implantacoes for update using (alcanca(meu_nivel('implantacoes', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id))) or posso_atribuir('implantacoes', responsavel_id, null, conta_id)) with check (sou_interno());
+create trigger conferir before update on implantacoes for each row execute function conferir_mudanca('implantacoes', 'responsavel_id', '', '');
+create policy ln_incidentes on incidentes for select using (sou_interno() and alcanca(meu_nivel('incidentes', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id))));
+create policy ln_incidentes_criar on incidentes for insert with check (posso_criar('incidentes', responsavel_id));
+create policy ln_incidentes_editar on incidentes for update using (alcanca(meu_nivel('incidentes', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id))) or posso_atribuir('incidentes', responsavel_id, null, conta_id)) with check (sou_interno());
+create trigger conferir before update on incidentes for each row execute function conferir_mudanca('incidentes', 'responsavel_id', '', '');
 create policy ln_config on configuracoes for select using (sou_interno());
-create policy ln_config_editar on configuracoes for update using (meu_nivel('configuracoes', 'editar') = 3);
+create policy ln_config_editar on configuracoes for update using (meu_nivel('configuracoes', 'editar') > 0);
 
 -- Clientes: artigos públicos e a conversa dos próprios chamados (nunca as notas internas)
 create policy cli_artigos on artigos for select using (publico and auth.uid() is not null);
@@ -505,6 +744,122 @@ create policy cli_mensagens on mensagens for select using (
   tipo <> 'nota' and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));
 create policy cli_mensagens_criar on mensagens for insert with check (
   tipo = 'cliente' and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id and c.conta_id = minha_conta()));
+
+-- =====================================================================
+-- Filas: chamados de clientes, ocorrências internas e problemas
+-- A equipe da fila é quem mexe. Quem pediu, quem já passou o chamado adiante e
+-- o dono da conta do cliente acompanham, sem mexer.
+-- =====================================================================
+create or replace function posso_pedir_ajuda(equipe uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select sou_interno() and (posso_mandar(equipe, 'criar') or exists (select 1 from configuracoes where politicas -> 'ajuda_para' ? equipe::text))
+$$;
+
+create policy ln_chamados on chamados for select using (sou_interno() and (
+  alcanca(meu_nivel('chamados', 'ler'), responsavel_id, equipe_id)
+  or solicitante_id = eu_id()
+  or passou_por && array(select minhas_equipes())
+  or (origem = 'externo' and meu_nivel('chamados', 'ler') > 0 and alcanca(meu_nivel('chamados', 'ler'), dono_da_conta(conta_id)))));
+-- Pedir ajuda é liberado para as equipes das Regras de segurança. O resto depende de "Criar" e da lista de envio.
+create policy ln_chamados_criar on chamados for insert with check (sou_interno() and (
+  posso_criar('chamados', responsavel_id, equipe_id)
+  or (origem = 'interno' and solicitante_id = eu_id() and responsavel_id is null and posso_pedir_ajuda(equipe_id))));
+create policy ln_chamados_editar on chamados for update using (sou_interno() and (
+  alcanca(meu_nivel('chamados', 'editar'), responsavel_id, equipe_id) or posso_atribuir('chamados', responsavel_id, equipe_id) or solicitante_id = eu_id())) with check (sou_interno());
+
+create or replace function conferir_chamado() returns trigger
+language plpgsql set search_path = public as $$
+declare mudou text[] := colunas_mudadas(to_jsonb(old), to_jsonb(new)); so_respondeu boolean;
+begin
+  if current_user = 'authenticated' then
+    if 'avaliacao' = any (mudou) and old.solicitante_id is distinct from eu_id() then raise exception 'Só quem pediu dá a nota do atendimento'; end if;
+    -- Quem pediu responde (o que tira da pausa) e dá a nota
+    so_respondeu := mudou <@ array['avaliacao', 'status'] and (not 'status' = any (mudou) or (old.status = 'aguardando' and new.status in ('triagem', 'desenvolvimento')));
+    if not sou_interno() then
+      if not so_respondeu then raise exception 'Quem muda o chamado é o atendimento'; end if;
+    elsif not (so_respondeu and old.solicitante_id = eu_id()) then
+      perform conferir_linha('chamados', to_jsonb(old), to_jsonb(new), 'responsavel_id', array['status', 'nivel', 'categoria', 'primeira_resposta_em'], '{}');
+    end if;
+  end if;
+  -- O que o próprio banco cuida: quem passou continua acompanhando, e o prazo para enquanto espera a resposta
+  if new.equipe_id is distinct from old.equipe_id and old.equipe_id is not null then
+    new.passou_por := array(select distinct e from unnest(old.passou_por || old.equipe_id) e where e is distinct from new.equipe_id);
+  end if;
+  if new.status = 'aguardando' and old.status <> 'aguardando' then
+    new.pausado_em := now(); new.primeira_resposta_em := coalesce(new.primeira_resposta_em, now());
+  elsif old.status = 'aguardando' and new.status <> 'aguardando' then
+    new.pausa := old.pausa + coalesce(now() - old.pausado_em, '0'); new.pausado_em := null;
+  end if;
+  if new.status in ('entregue', 'recusado') and old.status not in ('entregue', 'recusado') then new.resolvido_em := now(); end if;
+  return new;
+end $$;
+create trigger conferir before update on chamados for each row execute function conferir_chamado();
+
+create or replace function numerar() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.numero := case when tg_table_name = 'problemas' then 'PB' when to_jsonb(new) ->> 'origem' = 'interno' then 'OC' else 'CH' end || '-' || lpad(nextval('numero_atendimento')::text, 4, '0');
+  return new;
+end $$;
+create trigger numerar before insert on chamados for each row execute function numerar();
+create trigger numerar before insert on problemas for each row execute function numerar();
+
+-- Conversa: nota interna é só de quem cuida ou já cuidou. Ninguém muda nem apaga mensagem.
+create policy ln_mensagens on mensagens for select using (sou_interno() and exists (
+  select 1 from chamados c where c.id = chamado_id
+     and (mensagens.tipo <> 'nota' or alcanca(meu_nivel('chamados', 'ler'), c.responsavel_id, c.equipe_id) or c.passou_por && array(select minhas_equipes()))));
+create policy ln_mensagens_criar on mensagens for insert with check (sou_interno() and autor_id = eu_id() and exists (
+  select 1 from chamados c where c.id = chamado_id
+     and ((mensagens.tipo = 'cliente' and c.solicitante_id = eu_id()) or (mensagens.tipo <> 'cliente' and alcanca(meu_nivel('chamados', 'editar'), c.responsavel_id, c.equipe_id)))));
+
+-- Problemas: cada equipe vê os seus. Acompanha quem registrou, quem passou adiante e quem tem ocorrência ligada.
+create or replace function tenho_ocorrencia_ligada(problema uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from chamados c where c.problema_id = problema and c.equipe_id in (select minhas_equipes()))
+$$;
+create policy ln_problemas on problemas for select using (sou_interno() and (
+  alcanca(meu_nivel('problemas', 'ler'), responsavel_id, equipe_id)
+  or (meu_nivel('problemas', 'ler') > 0 and (criado_por = eu_id() or passou_por && array(select minhas_equipes()) or tenho_ocorrencia_ligada(id)))));
+create policy ln_problemas_criar on problemas for insert with check (criado_por = eu_id() and posso_criar('problemas', responsavel_id, equipe_id));
+create policy ln_problemas_editar on problemas for update using (alcanca(meu_nivel('problemas', 'editar'), responsavel_id, equipe_id) or posso_atribuir('problemas', responsavel_id, equipe_id)) with check (sou_interno());
+create or replace function conferir_problema() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user = 'authenticated' then perform conferir_linha('problemas', to_jsonb(old), to_jsonb(new), 'responsavel_id', '{}', '{}'); end if;
+  if new.equipe_id is distinct from old.equipe_id then new.passou_por := array(select distinct e from unnest(old.passou_por || old.equipe_id) e where e is distinct from new.equipe_id); end if;
+  return new;
+end $$;
+create trigger conferir before update on problemas for each row execute function conferir_problema();
+
+-- Resolver o problema fecha as ocorrências ligadas, mesmo as de outras equipes, e avisa quem pediu
+create or replace function resolver_problema(problema uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare pb problemas; quantas int;
+begin
+  select * into pb from problemas where id = problema;
+  if pb.id is null or not alcanca(meu_nivel('problemas', 'editar'), pb.responsavel_id, pb.equipe_id) then raise exception 'Você não cuida deste problema'; end if;
+  update problemas set status = 'resolvido', resolvido_em = now() where id = pb.id;
+  with fechadas as (update chamados set status = 'entregue' where problema_id = pb.id and status not in ('entregue', 'recusado') returning id)
+  insert into mensagens (chamado_id, tipo, texto)
+    select id, 'resposta', 'Corrigimos a causa: ' || pb.titulo || '. Se ainda acontecer, é só abrir de novo.' from fechadas;
+  get diagnostics quantas = row_count;
+  return quantas;
+end $$;
+
+-- Cadastro novo de colaborador vira ocorrência na fila da equipe que entrega acesso
+create or replace function pedido_de_acesso() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare quem uuid := (select id from equipes where fila -> 'assuntos' ? 'Acesso a sistema' order by criada_em limit 1);
+begin
+  -- area_pedida só vem de quem se cadastrou sozinho
+  if new.tipo = 'interno' and new.area_pedida is not null and quem is not null then
+    insert into chamados (conta_id, titulo, descricao, tipo, origem, canal, categoria, prioridade, equipe_id, solicitante_id, membro_id)
+    values (new.conta_id, 'Cadastro novo: ' || new.nome, 'Se cadastrou como colaborador da LN.' || coalesce(' Cargo: ' || new.cargo || '.', '') || coalesce(' Disse que trabalha em: ' || new.area_pedida || '.', ''),
+            'interno', 'interno', 'interno', 'Acesso a sistema', 'alta', quem, new.id, new.id);
+  end if;
+  return new;
+end $$;
+create trigger pedido_de_acesso after insert on membros for each row execute function pedido_de_acesso();
 
 -- =====================================================================
 -- Exibições (filtros salvos) e painéis — área Desenvolvimento
@@ -520,31 +875,47 @@ create table exibicoes (
   ordem jsonb,
   sistema boolean not null default false, -- true = para todos
   dono_id uuid references membros(id),
+  equipe_id uuid references equipes(id),  -- preenchida = para esta equipe
   atualizada_em timestamptz not null default now()
 );
 
 create table paineis (
   id uuid primary key default gen_random_uuid(),
   nome text not null, descricao text,
-  app text not null check (app in ('vendas', 'marketing', 'atendimento', 'contratos', 'financeiro', 'ia', 'acessos')),
+  app text not null check (app in ('vendas', 'marketing', 'atendimento', 'contratos', 'financeiro', 'ia')),
   formato text not null, colunas int not null check (colunas between 2 and 4),
   componentes jsonb not null default '[]',
   sistema boolean not null default false,
   dono_id uuid references membros(id),
+  equipe_id uuid references equipes(id),
   atualizado_em timestamptz not null default now()
 );
 
 alter table exibicoes enable row level security;
 alter table paineis enable row level security;
 
--- Todo mundo da LN lê as do sistema e as suas; cria e mexe nas suas.
--- Publicar para todos exige o acesso "Personalização do sistema".
-create policy ln_exibicoes on exibicoes for select using (sou_interno() and (sistema or dono_id = eu_id()));
-create policy ln_exibicoes_minhas on exibicoes for all using (sou_interno() and not sistema and dono_id = eu_id()) with check (not sistema and dono_id = eu_id());
-create policy ln_exibicoes_sistema on exibicoes for all using (sistema and meu_nivel('personalizacao', 'editar') > 0) with check (meu_nivel('personalizacao', 'editar') > 0);
-create policy ln_paineis on paineis for select using (sou_interno() and (sistema or dono_id = eu_id()));
-create policy ln_paineis_meus on paineis for all using (sou_interno() and not sistema and dono_id = eu_id()) with check (not sistema and dono_id = eu_id());
-create policy ln_paineis_sistema on paineis for all using (sistema and meu_nivel('personalizacao', 'editar') > 0) with check (meu_nivel('personalizacao', 'editar') > 0);
+-- "Personalização do sistema": próprio = só para mim · equipe = para uma equipe minha · tudo = para todos da LN
+create or replace function posso_personalizar(privilegio text, sistema boolean, dono uuid, equipe uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select sou_interno() and coalesce(case
+    when n = 3 then true
+    when sistema then false
+    when equipe is not null then n = 2 and equipe in (select minhas_equipes())
+    else n >= 1 and dono = eu_id() end, false)
+  from (select meu_nivel('personalizacao', privilegio) as n) x
+$$;
+create or replace function vejo_personalizado(sistema boolean, dono uuid, equipe uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select sou_interno() and coalesce(sistema or dono = eu_id() or equipe in (select minhas_equipes()) or (equipe is not null and sou_admin()), false)
+$$;
+create policy ln_exibicoes on exibicoes for select using (vejo_personalizado(sistema, dono_id, equipe_id));
+create policy ln_exibicoes_criar on exibicoes for insert with check (posso_personalizar('criar', sistema, dono_id, equipe_id));
+create policy ln_exibicoes_editar on exibicoes for update using (posso_personalizar('editar', sistema, dono_id, equipe_id)) with check (posso_personalizar('editar', sistema, dono_id, equipe_id));
+create policy ln_exibicoes_apagar on exibicoes for delete using (posso_personalizar('apagar', sistema, dono_id, equipe_id));
+create policy ln_paineis on paineis for select using (vejo_personalizado(sistema, dono_id, equipe_id));
+create policy ln_paineis_criar on paineis for insert with check (posso_personalizar('criar', sistema, dono_id, equipe_id));
+create policy ln_paineis_editar on paineis for update using (posso_personalizar('editar', sistema, dono_id, equipe_id)) with check (posso_personalizar('editar', sistema, dono_id, equipe_id));
+create policy ln_paineis_apagar on paineis for delete using (posso_personalizar('apagar', sistema, dono_id, equipe_id));
 
 -- =====================================================================
 -- Hub de Marketing
@@ -681,23 +1052,48 @@ alter table marketing_config enable row level security;
 alter table conexoes_externas enable row level security;
 
 create policy ln_projetos_mkt on projetos_mkt for select using (sou_interno() and meu_nivel('campanhas', 'ler') > 0);
-create policy ln_projetos_mkt_editar on projetos_mkt for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_projetos_mkt_criar on projetos_mkt for insert with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_projetos_mkt_editar on projetos_mkt for update using (meu_nivel('campanhas', 'editar') > 0);
+create policy ln_projetos_mkt_apagar on projetos_mkt for delete using (meu_nivel('campanhas', 'apagar') > 0);
 create policy ln_publicos on publicos for select using (sou_interno() and meu_nivel('campanhas', 'ler') > 0);
-create policy ln_publicos_editar on publicos for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_publicos_criar on publicos for insert with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_publicos_editar on publicos for update using (meu_nivel('campanhas', 'editar') > 0);
+create policy ln_publicos_apagar on publicos for delete using (meu_nivel('campanhas', 'apagar') > 0);
 create policy ln_campanhas on campanhas for select using (sou_interno() and alcanca(meu_nivel('campanhas', 'ler'), responsavel_id));
-create policy ln_campanhas_criar on campanhas for insert with check (meu_nivel('campanhas', 'criar') > 0);
-create policy ln_campanhas_editar on campanhas for update using (alcanca(meu_nivel('campanhas', 'editar'), responsavel_id) or meu_nivel('verbamkt', 'editar') > 0);
+create policy ln_campanhas_criar on campanhas for insert with check (posso_criar('campanhas', responsavel_id));
+create policy ln_campanhas_editar on campanhas for update using (alcanca(meu_nivel('campanhas', 'editar'), responsavel_id) or posso_atribuir('campanhas', responsavel_id) or meu_nivel('verbamkt', 'editar') > 0) with check (sou_interno());
+create policy ln_campanhas_apagar on campanhas for delete using (alcanca(meu_nivel('campanhas', 'apagar'), responsavel_id));
+-- Quem cuida da verba aprova, devolve e muda o valor, mesmo sem poder mexer no resto da campanha
+create or replace function conferir_campanha() returns trigger
+language plpgsql set search_path = public as $$
+declare d jsonb := to_jsonb(new);
+begin
+  if current_user = 'authenticated' then
+    if meu_nivel('verbamkt', 'editar') > 0 then d := d || jsonb_build_object('status', old.status, 'aprovada_por', old.aprovada_por, 'aprovada_em', old.aprovada_em, 'orcamento_diario', old.orcamento_diario); end if;
+    perform conferir_linha('campanhas', to_jsonb(old), d, 'responsavel_id', '{}', '{}');
+  end if;
+  return new;
+end $$;
+create trigger conferir before update on campanhas for each row execute function conferir_campanha();
 create policy ln_conjuntos on conjuntos for select using (exists (select 1 from campanhas c where c.id = campanha_id));
-create policy ln_conjuntos_editar on conjuntos for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_conjuntos_criar on conjuntos for insert with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_conjuntos_editar on conjuntos for update using (meu_nivel('campanhas', 'editar') > 0);
+create policy ln_conjuntos_apagar on conjuntos for delete using (meu_nivel('campanhas', 'apagar') > 0);
 create policy ln_anuncios on anuncios for select using (exists (select 1 from conjuntos c where c.id = conjunto_id));
-create policy ln_anuncios_editar on anuncios for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_anuncios_criar on anuncios for insert with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_anuncios_editar on anuncios for update using (meu_nivel('campanhas', 'editar') > 0);
+create policy ln_anuncios_apagar on anuncios for delete using (meu_nivel('campanhas', 'apagar') > 0);
 create policy ln_criativos on criativos for select using (sou_interno() and alcanca(meu_nivel('criativos', 'ler'), responsavel_id));
-create policy ln_criativos_criar on criativos for insert with check (meu_nivel('criativos', 'criar') > 0);
-create policy ln_criativos_editar on criativos for update using (alcanca(meu_nivel('criativos', 'editar'), responsavel_id));
+create policy ln_criativos_criar on criativos for insert with check (posso_criar('criativos', responsavel_id));
+create policy ln_criativos_editar on criativos for update using (alcanca(meu_nivel('criativos', 'editar'), responsavel_id) or posso_atribuir('criativos', responsavel_id)) with check (sou_interno());
+create policy ln_criativos_apagar on criativos for delete using (alcanca(meu_nivel('criativos', 'apagar'), responsavel_id));
+create trigger conferir before update on criativos for each row execute function conferir_mudanca('criativos', 'responsavel_id', 'status', '');
 -- Resultado: só leitura. Não existe regra de escrita, então só a chave do servidor grava.
 create policy ln_desempenho on desempenho_anuncios for select using (exists (select 1 from anuncios a where a.id = anuncio_id));
 create policy ln_leads on leads_mkt for select using (sou_interno() and alcanca(meu_nivel('leadsmkt', 'ler'), responsavel_id));
-create policy ln_leads_editar on leads_mkt for update using (alcanca(meu_nivel('leadsmkt', 'editar'), responsavel_id));
+create policy ln_leads_criar on leads_mkt for insert with check (posso_criar('leadsmkt', responsavel_id));
+create policy ln_leads_editar on leads_mkt for update using (alcanca(meu_nivel('leadsmkt', 'editar'), responsavel_id) or posso_atribuir('leadsmkt', responsavel_id)) with check (sou_interno());
+create trigger conferir before update on leads_mkt for each row execute function conferir_mudanca('leadsmkt', 'responsavel_id', 'status', '');
 create policy ln_mkt_config on marketing_config for select using (sou_interno() and meu_nivel('verbamkt', 'ler') > 0);
 create policy ln_mkt_config_editar on marketing_config for update using (meu_nivel('verbamkt', 'editar') > 0);
 create policy ln_conexoes on conexoes_externas for select using (sou_interno() and meu_nivel('integracoes', 'ler') > 0);
@@ -753,7 +1149,7 @@ create view v_membros as
               when meu_campo(case when tipo = 'interno' then 'usuarios.email' else 'membrosclientes.email' end) >= 2 then email
               when meu_campo(case when tipo = 'interno' then 'usuarios.email' else 'membrosclientes.email' end) = 1 then mascarar_email(email) end as email
     from membros
-   where id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and meu_nivel('membrosclientes', 'ler') > 0);
+   where id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and alcanca(meu_nivel('membrosclientes', 'ler'), dono_da_conta(conta_id)));
 
 create view v_planos as
   select id, grupo, nome, inclui, preco_mensal, respostas_incluidas, whatsapp, ativo,
@@ -839,3 +1235,5 @@ begin
 end $$;
 revoke execute on function resumo_empresa() from public;
 grant execute on function resumo_empresa() to authenticated;
+revoke execute on function resolver_problema(uuid) from public;
+grant execute on function resolver_problema(uuid) to authenticated;

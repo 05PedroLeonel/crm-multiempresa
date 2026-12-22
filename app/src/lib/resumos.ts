@@ -13,7 +13,8 @@ import { dia, diasAte } from './datas'
 import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, custoConta, numero, reais, receitaConta, somaConsumo } from './formato'
 import { analisar, caminho, leadsNoPeriodo, medir, noPeriodo, verbaDoMes } from './marketing'
 import { chaveData } from './exibicoes'
-import { sla } from '../pages/Atendimento'
+import { emAberto, passouDoPrazo, sla } from './chamados'
+import { appDaFila, equipeDeAcesso } from './areas'
 
 export interface Leitor {
   ve: (t: TabelaId) => boolean
@@ -97,11 +98,12 @@ function vendas(b: Banco, L: Leitor): ResumoArea {
 
 // ---------------------------------------------------------------------
 function atendimento(b: Banco, L: Leitor): ResumoArea {
-  const ch = L.lista('chamados', b.chamados)
-  const abertos = ch.filter((c) => !['entregue', 'recusado'].includes(c.status))
+  // Só as equipes do Atendimento. As ocorrências das outras áreas contam no aplicativo de cada uma.
+  const ch = L.lista('chamados', b.chamados).filter((c) => appDaFila(b, c.equipeId) === 'atendimento')
+  const abertos = ch.filter(emAberto)
   const clientes = abertos.filter((c) => c.origem === 'externo').length
   const internas = abertos.length - clientes
-  const estourados = abertos.filter((c) => { const s = sla(c, b.config); return s.resposta === 'estourado' || s.solucao === 'estourado' })
+  const estourados = abertos.filter((c) => passouDoPrazo(c, b.config))
   const semDono = abertos.filter((c) => !c.responsavelId)
   const filasLivres = [...new Set(semDono.map((c) => b.equipes.find((e) => e.id === c.equipeId)?.nome ?? 'sem fila'))]
   const notas = ch.filter((c) => c.avaliacao && c.origem === 'externo')
@@ -289,7 +291,7 @@ function acessos(b: Banco, L: Leitor): ResumoArea {
       { titulo: 'Pessoas por equipe', tipo: 'barras', dados: b.equipes.map((e) => ({ chave: e.id, rotulo: e.nome, valor: ativos.filter((m) => m.equipes.includes(e.id)).length })).sort((x, y) => y.valor - x.valor) },
       { titulo: 'Entradas e mudanças por dia', tipo: 'colunas', dados: porDia(mudancas, (a) => a.quando, () => 1, 14) },
     ],
-    atencao: pendentes.length ? [{ id: 's-pend', app: 'acessos', texto: `${pl(pendentes.length, 'pessoa espera', 'pessoas esperam')} liberação para entrar`, detalhe: L.nomes('usuarios') ? pendentes.map((m) => m.nome).join(', ') : 'cadastro novo da LN', tom: 'ambar', ir: 'acessos/solicitacoes', decisao: ['usuarios', 'editar'] }] : [],
+    atencao: pendentes.length ? [{ id: 's-pend', app: 'acessos', texto: `${pl(pendentes.length, 'pessoa espera', 'pessoas esperam')} liberação para entrar`, detalhe: `${L.nomes('usuarios') ? pendentes.map((m) => m.nome).join(', ') : 'cadastro novo da LN'}, na fila da equipe ${equipeDeAcesso(b)?.nome ?? 'de administradores'}`, tom: 'ambar', ir: 'acessos/solicitacoes', decisao: ['usuarios', 'criar'] }] : [],
   })
 }
 

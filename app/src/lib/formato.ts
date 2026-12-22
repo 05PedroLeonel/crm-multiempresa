@@ -8,8 +8,9 @@ const num = new Intl.NumberFormat('pt-BR')
 export const reais = (v: number) => brl.format(v)
 export const reaisFino = (v: number) => brlFino.format(v)
 export const numero = (v: number) => num.format(Math.round(v))
+const umaCasa = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 export const tokensCurto = (v: number) =>
-  v >= 1e9 ? `${(v / 1e9).toFixed(1)} bi` : v >= 1e6 ? `${(v / 1e6).toFixed(1)} mi` : v >= 1e3 ? `${(v / 1e3).toFixed(1)} mil` : `${v}`
+  v >= 1e9 ? `${umaCasa(v / 1e9)} bi` : v >= 1e6 ? `${umaCasa(v / 1e6)} mi` : v >= 1e3 ? `${umaCasa(v / 1e3)} mil` : `${v}`
 export const data = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('pt-BR')
 export const dataHora = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -22,19 +23,14 @@ export const NOME_TIPO: Record<TipoConta, string> = {
 }
 
 export const NOME_STATUS_CHAMADO: Record<StatusChamado, string> = {
-  triagem: 'Na fila',
+  triagem: 'Aguardando atendimento',
+  desenvolvimento: 'Em atendimento',
+  aguardando: 'Aguardando solicitante',
   proposta: 'Proposta enviada',
   aprovado: 'Aprovado',
-  desenvolvimento: 'Em andamento',
   entregue: 'Resolvido',
   recusado: 'Recusado',
 }
-
-export const FLUXO_CHAMADO: StatusChamado[] = ['triagem', 'proposta', 'aprovado', 'desenvolvimento', 'entregue']
-// Projeto sob medida passa por proposta e aprovação. Suporte e ocorrência interna vão direto.
-export const fluxoDe = (c: { tipo: string }): StatusChamado[] => (c.tipo === 'sob_medida' ? FLUXO_CHAMADO : ['triagem', 'desenvolvimento', 'entregue'])
-// Assumir um pedido simples já coloca em andamento
-export const aoAssumir = (c: { tipo: string; status: StatusChamado }): StatusChamado => (c.status === 'triagem' && c.tipo !== 'sob_medida' ? 'desenvolvimento' : c.status)
 
 // Receita: contratos assinados, já com desconto
 export function receitaConta(b: Banco, contaId: string) {

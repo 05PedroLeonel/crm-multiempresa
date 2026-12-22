@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useAcesso, useDados, efetivoDe } from '../lib/store'
 import { contarAcessos } from '../lib/acessos'
 import { Aviso, Cabecalho, Indicador, Painel } from '../components/ui'
-import { dataHora } from '../lib/formato'
+import { COR_EQUIPE_HEX, dataHora } from '../lib/formato'
+import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import type { Configuracoes } from '../types'
+import type { Banco, Configuracoes } from '../types'
 
 type Politicas = Configuracoes['politicas']
 
@@ -23,7 +24,9 @@ export function RegrasSeguranca() {
   const foraDominio = ativos.filter((m) => p.dominioInterno && !m.email.toLowerCase().endsWith('@' + p.dominioInterno.toLowerCase()))
   const individuais = ativos.filter((m) => !m.admin && contarAcessos(m.acessos).apps + contarAcessos(m.acessos).tabelas > 0)
   const amplos = ativos.filter((m) => !m.admin && contarAcessos(efetivoDe(banco, m)).apps >= 5)
-  const salvar = () => alterar((b) => ({ ...b, config: { ...b.config, politicas: p } }), 'Regras de segurança alteradas', resumoMudancas(banco.config.politicas, p), EMPRESA_PRINCIPAL, 'acesso')
+  const semGente = banco.equipes.filter((e) => e.fila && !ativos.some((m) => m.equipes.includes(e.id)))
+  const parados = internos.length - ativos.length
+  const salvar = () => alterar((b) => ({ ...b, config: { ...b.config, politicas: p } }), 'Regras de segurança alteradas', resumoMudancas(banco, banco.config.politicas, p), EMPRESA_PRINCIPAL, 'acesso')
   const set = <K extends keyof Politicas>(k: K, v: Politicas[K]) => setP({ ...p, [k]: v })
 
   const riscos = [
@@ -32,6 +35,8 @@ export function RegrasSeguranca() {
     foraDominio.length > 0 && { t: `${foraDominio.length} usuário${foraDominio.length > 1 ? 's' : ''} interno${foraDominio.length > 1 ? 's' : ''} fora do domínio @${p.dominioInterno}`, d: foraDominio.map((m) => `${m.nome} (${m.email})`).join(', ') },
     individuais.length > 0 && { t: `${individuais.length} pessoa${individuais.length > 1 ? 's' : ''} com acesso individual`, d: `${individuais.map((m) => m.nome).join(', ')}. Acesso individual é exceção: revise se ainda faz sentido ou se deveria ser uma equipe.` },
     amplos.length > 0 && { t: `${amplos.length} pessoa${amplos.length > 1 ? 's' : ''} com 5 aplicativos ou mais sem ser administrador`, d: amplos.map((m) => m.nome).join(', ') },
+    !equipeDeAcesso(banco) && { t: 'Ninguém está recebendo pedido de acesso', d: 'Nenhuma equipe tem o assunto “Acesso a sistema” na fila. Coloque em Equipes → Fila e envio.' },
+    semGente.length > 0 && { t: `${semGente.length === 1 ? 'Uma equipe recebe' : `${semGente.length} equipes recebem`} ocorrência e não ${semGente.length === 1 ? 'tem' : 'têm'} ninguém`, d: `${semGente.map((e) => e.nome).join(', ')}. O que cair nessa fila fica sem resposta: coloque alguém na equipe ou tire a fila dela.` },
     !p.doisFatores && { t: 'Verificação em duas etapas desligada', d: 'Sem ela, uma senha vazada abre o CRM inteiro.' },
   ].filter(Boolean) as { t: string; d: string }[]
 
@@ -41,7 +46,7 @@ export function RegrasSeguranca() {
     <>
       <Cabecalho titulo="Regras de segurança" sub="Valem para toda a equipe da LN. Clientes seguem as regras do portal." acoes={pode && <button onClick={salvar} disabled={!mudou}>Salvar regras</button>} />
       <div className="grade-indicadores">
-        <Indicador rotulo="Usuários internos ativos" valor={String(ativos.length)} detalhe={`${internos.length - ativos.length} pendentes ou bloqueados`} />
+        <Indicador rotulo="Usuários internos ativos" valor={String(ativos.length)} detalhe={parados === 1 ? '1 pendente ou bloqueado' : `${parados} pendentes ou bloqueados`} />
         <Indicador rotulo="Administradores" valor={String(admins.length)} tom={admins.length > 2 ? 'ruim' : 'bom'} />
         <Indicador rotulo="Pontos de atenção" valor={String(riscos.length)} tom={riscos.length ? 'ruim' : 'bom'} />
         <Indicador rotulo="Última revisão de acessos" valor={ultimaRevisao ? dataHora(ultimaRevisao.quando).split(' ')[0] : 'Nunca'} detalhe={`a cada ${p.revisaoAcessosMeses} meses`} />
@@ -49,7 +54,7 @@ export function RegrasSeguranca() {
       <div className="duas-colunas alinhar-topo">
         <Painel titulo="Entrada e cadastro">
           <div className="lista-regras">
-            <Regra titulo="Aprovar cadastro de quem trabalha na LN" texto="Quem escolhe “Trabalho na LN” fica pendente até alguém liberar.">
+            <Regra titulo="Aprovar cadastro de quem trabalha na LN" texto="Quem escolhe “Trabalho na LN” só entra depois que alguém liberar. Desligado, a pessoa entra na hora, mas sem nenhum aplicativo.">
               <input type="checkbox" className="chave" checked={p.aprovacaoInterna} disabled={!pode} onChange={(e) => set('aprovacaoInterna', e.target.checked)} aria-label="Aprovar cadastro interno" />
             </Regra>
             <Regra titulo="Domínio do e-mail da empresa" texto="Na versão real, só e-mails deste domínio podem se cadastrar como equipe interna.">
@@ -74,6 +79,16 @@ export function RegrasSeguranca() {
           </div>
         </Painel>
       </div>
+      <Painel titulo="Pedir ajuda">
+        <p>Para estas equipes, qualquer colaborador da LN pode abrir ocorrência pela Central de ajuda, mesmo que a equipe dele não tenha outro acesso. As demais dependem do que está em Equipes → Fila e envio.</p>
+        <div className="linha-tags">
+          {banco.equipes.filter((e) => e.fila && e.fila.atende !== 'clientes').map((e) => {
+            const ligado = p.ajudaPara.includes(e.id)
+            return <button key={e.id} type="button" disabled={!pode} aria-pressed={ligado} className={`chip ${ligado ? 'ligado' : ''}`} style={ligado ? { borderColor: COR_EQUIPE_HEX[e.cor], color: COR_EQUIPE_HEX[e.cor] } : undefined} onClick={() => set('ajudaPara', ligado ? p.ajudaPara.filter((x) => x !== e.id) : [...p.ajudaPara, e.id])}>{ligado ? '✓ ' : ''}{e.nome}</button>
+          })}
+        </div>
+        {p.ajudaPara.length === 0 && <p className="mini neg">Sem nenhuma marcada, quem não tem acesso não consegue nem pedir ajuda.</p>}
+      </Painel>
       <Painel titulo="Pontos de atenção" acoes={pode && <button className="secundario" onClick={() => alterar((b) => b, 'Revisão de acessos concluída', `${ativos.length} usuários conferidos`, EMPRESA_PRINCIPAL, 'acesso')}>Marcar revisão como feita</button>}>
         {riscos.length === 0 ? <Aviso tom="ok">Tudo dentro das regras.</Aviso> : (
           <ul className="lista-riscos">{riscos.map((r) => <li key={r.t}><span className="marca-tom ambar" /><span className="linha-principal"><strong>{r.t}</strong><span className="mini">{r.d}</span></span></li>)}</ul>
@@ -88,7 +103,8 @@ function Regra({ titulo, texto, children }: { titulo: string; texto: string; chi
   return <div className="regra"><div className="linha-principal"><strong>{titulo}</strong><span className="mini">{texto}</span></div><div className="regra-controle">{children}</div></div>
 }
 
-function resumoMudancas(a: Politicas, b: Politicas) {
-  const nomes: Record<keyof Politicas, string> = { aprovacaoInterna: 'aprovação de cadastro', dominioInterno: 'domínio', doisFatores: 'duas etapas', sessaoDias: 'sessão', bloquearAposInatividadeDias: 'inatividade', revisaoAcessosMeses: 'revisão' }
-  return (Object.keys(nomes) as (keyof Politicas)[]).filter((k) => a[k] !== b[k]).map((k) => `${nomes[k]}: ${String(a[k])} → ${String(b[k])}`).join('; ') || 'sem mudanças'
+function resumoMudancas(banco: Banco, a: Politicas, b: Politicas) {
+  const nomes: Record<keyof Politicas, string> = { aprovacaoInterna: 'aprovação de cadastro', dominioInterno: 'domínio', doisFatores: 'duas etapas', sessaoDias: 'sessão', bloquearAposInatividadeDias: 'inatividade', revisaoAcessosMeses: 'revisão', ajudaPara: 'pedir ajuda' }
+  const texto = (v: Politicas[keyof Politicas]) => (Array.isArray(v) ? v.map((e) => nomeEquipe(banco, e)).join(' + ') || 'ninguém' : String(v))
+  return (Object.keys(nomes) as (keyof Politicas)[]).filter((k) => texto(a[k]) !== texto(b[k])).map((k) => `${nomes[k]}: ${texto(a[k])} → ${texto(b[k])}`).join('; ') || 'sem mudanças'
 }

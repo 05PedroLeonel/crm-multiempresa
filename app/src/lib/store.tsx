@@ -1,10 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Banco, Membro, TipoConta } from '../types'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Banco, Chamado, Equipe, Membro, TipoConta } from '../types'
 import { bancoInicial, EMPRESA_PRINCIPAL, VERSAO_BANCO, gerarCodigoConvite, dia } from '../data/seed'
+import { ACESSO_VAZIO, APPS, campoDe, nivelDe, type AcessoCampo, type AppId, type AreaApp, type CampoId, type Nivel, type Privilegio, type TabelaId } from './acessos'
 import {
-  ACESSO_TOTAL, ACESSO_VAZIO, APPS, campoDe, nivelDe, somar,
-  type AcessoCampo, type Acessos, type AppId, type CampoId, type Nivel, type Origem, type Privilegio, type TabelaId,
-} from './acessos'
+  conferir, equipesDoApp, equipesParaAjuda, equipesParaCliente, equipesParaPassar, fontesDe, pessoasPara, pode, podeAssumir, podeEntregarEquipe,
+  podeMandarPara, podePersonalizar, porqueAcompanha, porqueNaoMexe, quemE, tetoDeEntrega, vePersonalizado, type Personalizavel, type Registro,
+} from './regras'
+import { novoChamado } from './chamados'
+import { ASSUNTO_ACESSO, equipeDeAcesso } from './areas'
+import { novoId } from './datas'
+
+export { novoId } from './datas'
+export { efetivoDe, fontesDe } from './regras'
 
 // Na maquete os dados ficam só no navegador (localStorage).
 // No sistema real: Supabase (banco + login), com as mesmas regras aplicadas no banco.
@@ -27,10 +34,6 @@ function gravar(chave: string, valor: unknown) {
   } catch {
     /* sem armazenamento: segue só na memória */
   }
-}
-
-export function novoId(prefixo: string) {
-  return `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
 function irParaInicio() {
@@ -65,12 +68,17 @@ interface Contexto {
   cadastrarInterno: (d: DadosCadastroInterno) => ResultadoEntrada
   cadastrarCliente: (d: DadosCadastroCliente) => ResultadoEntrada
   entrarComConvite: (d: DadosConvite) => ResultadoEntrada
-  alterar: (mudanca: (b: Banco) => Banco, acao: string, detalhe: string, contaId?: string, categoria?: 'acesso' | 'dados') => void
+  // Toda gravação passa por aqui, e por aqui passa pelo Painel de Acessos (regras.ts → conferir).
+  // "efeitos" são as tabelas em que o sistema mexe sozinho por causa da ação (ex.: contrato assinado ativa o agente).
+  // Devolve false quando foi bloqueado.
+  alterar: (mudanca: (b: Banco) => Banco, acao: string, detalhe: string, contaId?: string, categoria?: 'acesso' | 'dados', efeitos?: (keyof Banco)[]) => boolean
+  bloqueio: string | null // o motivo da última ação barrada, para mostrar na tela
+  fecharBloqueio: () => void
   reiniciar: () => void
 }
 
 // Tabelas internas: o portal do cliente nem recebe
-const SO_DA_LN = { atividades: [], propostas: [], metas: [], custos: [], implantacoes: [], incidentes: [], lgpd: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [] } satisfies Partial<Banco>
+const SO_DA_LN = { problemas: [], atividades: [], propostas: [], metas: [], custos: [], implantacoes: [], incidentes: [], lgpd: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [] } satisfies Partial<Banco>
 
 const Ctx = createContext<Contexto | null>(null)
 
@@ -79,15 +87,27 @@ function auditar(b: Banco, quem: string, contaId: string, acao: string, detalhe:
 }
 
 export function ProvedorDados({ children }: { children: ReactNode }) {
-  const [banco, setBanco] = useState<Banco>(() => {
+  const [banco, setEstado] = useState<Banco>(() => {
     const salvo = ler<Banco>(CHAVE_BANCO)
     return salvo && salvo.versao === VERSAO_BANCO ? salvo : bancoInicial()
   })
+  // O valor mais novo, mesmo com duas gravações no mesmo clique
+  const atual = useRef(banco)
+  const setBanco = (f: Banco | ((b: Banco) => Banco)) => {
+    atual.current = typeof f === 'function' ? f(atual.current) : f
+    setEstado(atual.current)
+  }
   const [usuarioId, setUsuarioId] = useState<string | null>(() => ler<string>(CHAVE_SESSAO))
   const [espiando, setEspiando] = useState<string | null>(null)
+  const [bloqueio, setBloqueio] = useState<string | null>(null)
 
   useEffect(() => gravar(CHAVE_BANCO, banco), [banco])
   useEffect(() => gravar(CHAVE_SESSAO, usuarioId), [usuarioId])
+  useEffect(() => {
+    if (!bloqueio) return
+    const t = setTimeout(() => setBloqueio(null), 7000)
+    return () => clearTimeout(t)
+  }, [bloqueio])
 
   const usuarioReal = banco.membros.find((m) => m.id === usuarioId && m.status === 'ativo') ?? null
   const usuario: Membro | null =
@@ -96,7 +116,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       : usuarioReal
 
   const visivel = useMemo<Banco>(() => {
-    if (!usuario) return { ...banco, contas: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], faturas: [], contatos: [], vendas: [], auditoria: [] }
+    if (!usuario) return { ...banco, contas: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], problemas: [], mensagens: [], faturas: [], contatos: [], vendas: [], auditoria: [] }
     if (usuario.tipo === 'interno') return banco
     // Cliente: só enxerga a própria conta. Não existe "as outras" pra ele.
     const c = usuario.contaId
@@ -110,6 +130,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       agentes: banco.agentes.filter((x) => x.contaId === c),
       consumo: banco.consumo.filter((x) => x.contaId === c),
       chamados: banco.chamados.filter((x) => x.contaId === c),
+      mensagens: banco.mensagens.filter((m) => m.tipo !== 'nota' && banco.chamados.some((x) => x.id === m.chamadoId && x.contaId === c)),
       faturas: banco.faturas.filter((x) => x.contaId === c),
       contatos: banco.contatos.filter((x) => x.contaId === c),
       vendas: banco.vendas.filter((x) => x.contaId === c),
@@ -144,7 +165,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     entrar: (email) => {
       const m = banco.membros.find((x) => normalizar(x.email) === normalizar(email))
       if (!m) return { ok: false, motivo: 'Não encontramos esse e-mail. Se é seu primeiro acesso, crie seu cadastro.' }
-      if (m.status === 'pendente') return { ok: false, motivo: m.tipo === 'interno' ? 'Seu cadastro está esperando a liberação de um administrador da LN.' : 'Seu acesso está esperando a aprovação do administrador da sua empresa.' }
+      if (m.status === 'pendente') return { ok: false, motivo: m.tipo === 'interno' ? `Seu cadastro está na fila de ${equipeDeAcesso(banco)?.nome ?? 'liberação da LN'}. Assim que escolherem as suas equipes, você entra.` : 'Seu acesso está esperando a aprovação do administrador da sua empresa.' }
       if (m.status === 'bloqueado') return { ok: false, motivo: 'Este acesso está bloqueado. Fale com o administrador.' }
       registrarAcesso(m)
       return { ok: true }
@@ -164,8 +185,16 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     },
     cadastrarInterno: (d) => {
       if (banco.membros.some((x) => normalizar(x.email) === normalizar(d.email))) return { ok: false, motivo: 'Já existe um cadastro com esse e-mail. Use "Entrar".' }
-      const m: Membro = { id: novoId('u'), contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome: d.nome.trim(), email: normalizar(d.email), cargo: d.cargo.trim(), areaPedida: d.area, status: 'pendente', equipes: [], acessos: ACESSO_VAZIO, criadoEm: new Date().toISOString() }
-      setBanco((b) => auditar({ ...b, membros: [...b.membros, m] }, m.nome, EMPRESA_PRINCIPAL, 'Pediu acesso como colaborador', `${m.email} · área: ${d.area}`, 'acesso'))
+      const m: Membro = { id: novoId('u'), contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome: d.nome.trim(), email: normalizar(d.email), cargo: d.cargo.trim(), areaPedida: d.area, status: banco.config.politicas.aprovacaoInterna ? 'pendente' : 'ativo', equipes: [], acessos: ACESSO_VAZIO, criadoEm: new Date().toISOString() }
+      setBanco((b) => {
+        // O cadastro já vira uma ocorrência na fila de quem entrega acesso
+        const quem = equipeDeAcesso(b)
+        const pedido = quem && novoChamado(b, {
+          contaId: EMPRESA_PRINCIPAL, tipo: 'interno', origem: 'interno', canal: 'interno', categoria: ASSUNTO_ACESSO, prioridade: 'alta', equipeId: quem.id, solicitanteId: m.id, membroId: m.id,
+          titulo: `Cadastro novo: ${m.nome}`, descricao: `Se cadastrou como colaborador da LN.${m.cargo ? ` Cargo: ${m.cargo}.` : ''} Disse que trabalha em: ${d.area}.`,
+        })
+        return auditar({ ...b, membros: [...b.membros, m], chamados: pedido ? [pedido, ...b.chamados] : b.chamados }, m.nome, EMPRESA_PRINCIPAL, 'Pediu acesso como colaborador', `${m.email} · área: ${d.area}`, 'acesso')
+      })
       return { ok: true }
     },
     cadastrarCliente: (d) => {
@@ -196,10 +225,23 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       setBanco((b) => auditar({ ...b, membros: [...b.membros, m] }, m.nome, conta.id, 'Pediu para entrar na empresa', `${m.email} com código de convite`, 'acesso'))
       return { ok: true }
     },
-    alterar: (mudanca, acao, detalhe, contaId, categoria = 'dados') => {
-      if (espiando) return // modo "ver como o cliente" é só leitura
-      setBanco((atual) => auditar(mudanca(atual), usuario ? usuario.nome : 'Sistema', contaId ?? usuario?.contaId ?? EMPRESA_PRINCIPAL, acao, detalhe, categoria))
+    alterar: (mudanca, acao, detalhe, contaId, categoria = 'dados', efeitos) => {
+      if (espiando || !usuario) return false // modo "ver como o cliente" é só leitura
+      const antes = atual.current
+      const depois = mudanca(antes)
+      const conta = contaId ?? usuario.contaId
+      const nao = conferir(antes, depois, usuario, efeitos)
+      if (nao) {
+        setBloqueio(nao)
+        setBanco(auditar(antes, usuario.nome, conta, 'Bloqueado pelo Painel de Acessos', `${acao}: ${detalhe}. ${nao}`, 'acesso'))
+        return false
+      }
+      setBloqueio(null)
+      setBanco(auditar(depois, usuario.nome, conta, acao, detalhe, categoria))
+      return true
     },
+    bloqueio,
+    fecharBloqueio: () => setBloqueio(null),
   }
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
@@ -211,66 +253,47 @@ export function useDados() {
   return c
 }
 
-// ---------------- Acesso efetivo ----------------
-export interface Fonte {
-  origem: Origem
-  acessos: Acessos
-}
-
-export function fontesDe(banco: Banco, m: Membro): Fonte[] {
-  if (m.admin) return [{ origem: { tipo: 'admin', nome: 'Administrador' }, acessos: ACESSO_TOTAL }]
-  const deEquipes = m.equipes
-    .map((id) => banco.equipes.find((e) => e.id === id))
-    .filter((e): e is NonNullable<typeof e> => !!e)
-    .map((e) => ({ origem: { tipo: 'equipe' as const, nome: e.nome }, acessos: e.acessos }))
-  return [...deEquipes, { origem: { tipo: 'individual', nome: 'Acesso individual' }, acessos: m.acessos }]
-}
-
-export function efetivoDe(banco: Banco, m: Membro): Acessos {
-  return somar(...fontesDe(banco, m).map((f) => f.acessos))
-}
-
-// Dono de um registro: o campo dono/responsável dele, ou o dono da conta.
-type ComDono = { donoId?: string; responsavelId?: string; contaId?: string; equipeId?: string; id: string }
-
+// ---------------- O que a pessoa logada pode, pronto para as telas ----------------
+// Só repassa as regras de regras.ts para o usuário atual. Nenhuma regra nova nasce aqui.
 export function useAcesso() {
   const { banco, usuario } = useDados()
   return useMemo(() => {
     const interno = usuario?.tipo === 'interno'
-    const fontes = usuario && interno ? fontesDe(banco, usuario) : []
-    const efetivo = usuario && interno ? efetivoDe(banco, usuario) : ACESSO_VAZIO
-    const colegas = new Set<string>()
-    if (usuario) {
-      colegas.add(usuario.id)
-      for (const m of banco.membros) if (m.equipes.some((e) => usuario.equipes.includes(e))) colegas.add(m.id)
-    }
-    const donoDe = (r: ComDono, tabela?: TabelaId) => {
-      if (tabela === 'contas') return (r as { donoId?: string }).donoId
-      return r.responsavelId ?? r.donoId ?? banco.contas.find((c) => c.id === r.contaId)?.donoId
-    }
-    const alcanca = (nivel: Nivel, r: ComDono, tabela?: TabelaId) => {
-      if (nivel === 3) return true
-      if (nivel === 0 || !usuario) return false
-      const dono = donoDe(r, tabela)
-      if (nivel === 1) return dono === usuario.id
-      return (dono !== undefined && colegas.has(dono)) || (!!r.equipeId && usuario.equipes.includes(r.equipeId))
-    }
+    const q = usuario ? quemE(banco, usuario) : null
+    const efetivo = q?.efetivo ?? ACESSO_VAZIO
+    const nivel = (t: TabelaId, p: Privilegio): Nivel => nivelDe(efetivo, t, p)
+    // Área com fila só aparece para quem está numa equipe que atende naquele aplicativo (ou vê todas)
+    const abre = (app: AppId, ar: AreaApp) => nivel(ar.tabela, 'ler') > 0 && (!ar.comFila || (!!q && equipesDoApp(q, app).length > 0))
     return {
       usuario,
       interno,
       admin: !!usuario?.admin,
       efetivo,
-      fontes,
+      fontes: usuario && interno ? fontesDe(banco, usuario) : [],
       temApp: (app: AppId) => efetivo.apps.includes(app),
-      nivel: (t: TabelaId, p: Privilegio): Nivel => nivelDe(efetivo, t, p),
-      pode: (t: TabelaId, p: Privilegio, registro?: ComDono) => {
-        const n = nivelDe(efetivo, t, p)
-        return registro ? alcanca(n, registro, t) : n > 0
-      },
+      nivel,
       campo: (c: CampoId): AcessoCampo => campoDe(efetivo, c),
-      filtrar: <T extends ComDono>(t: TabelaId, lista: T[], p: Privilegio = 'ler') => lista.filter((r) => alcanca(nivelDe(efetivo, t, p), r, t)),
-      appsDisponiveis: () => APPS.filter((a) => efetivo.apps.includes(a.id) && a.areas.some((ar) => nivelDe(efetivo, ar.tabela, 'ler') > 0)),
-      areasDe: (app: AppId) => APPS.find((a) => a.id === app)!.areas.filter((ar) => nivelDe(efetivo, ar.tabela, 'ler') > 0),
+      pode: (t: TabelaId, p: Privilegio, r?: Registro) => !!q && pode(q, t, p, r),
+      filtrar: <T extends Registro>(t: TabelaId, lista: T[], p: Privilegio = 'ler') => (q ? lista.filter((r) => pode(q, t, p, r)) : []),
+      appsDisponiveis: () => APPS.filter((a) => efetivo.apps.includes(a.id) && a.areas.some((ar) => abre(a.id, ar))),
+      areasDe: (app: AppId) => APPS.find((a) => a.id === app)!.areas.filter((ar) => abre(app, ar)),
+      // Filas e equipes
+      equipesDoApp: (app: AppId): Equipe[] => (q ? equipesDoApp(q, app) : []),
+      equipesParaAjuda: (): Equipe[] => (q ? equipesParaAjuda(q) : []),
+      equipesParaCliente: (): Equipe[] => (q ? equipesParaCliente(q) : []),
+      equipesParaPassar: (r: Registro, t?: TabelaId): Equipe[] => (q ? equipesParaPassar(q, r, t) : []),
+      podeMandarPara: (equipeId: string, p: 'criar' | 'atribuir', t?: TabelaId) => !!q && podeMandarPara(q, equipeId, p, t),
+      podeAssumir: (t: TabelaId, r: Registro) => !!q && podeAssumir(q, t, r),
+      pessoasPara: (t: TabelaId, r: Registro): Membro[] => (q ? pessoasPara(q, t, r) : []),
+      porqueAcompanha: (c: Chamado) => (q ? porqueAcompanha(q, c) : null),
+      // Entrega de acesso
+      podeEntregarEquipe: (e: Equipe) => !!q && podeEntregarEquipe(q, e),
+      porqueNaoMexe: (m: Membro, p?: 'atribuir' | 'editar') => (q ? porqueNaoMexe(q, m, p) : 'Entre no sistema.'),
+      tetoDeEntrega: () => (q ? tetoDeEntrega(q) : ACESSO_VAZIO),
+      // Exibições e painéis
+      vePersonalizado: (x: Personalizavel) => !!q && vePersonalizado(q, x),
+      podePersonalizar: (p: 'criar' | 'editar' | 'apagar', x: Personalizavel) => !!q && podePersonalizar(q, p, x),
     }
   }, [banco, usuario])
 }
+export type Acesso = ReturnType<typeof useAcesso>

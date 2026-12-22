@@ -16,6 +16,14 @@ import type { ArteCriativo, Campanha, Criativo, DestinoCampanha, LeadMkt, Objeti
 
 const nomeDe = (banco: ReturnType<typeof useDados>['banco'], id?: string) => banco.membros.find((m) => m.id === id)?.nome
 
+// Quem cuida: vira lista só para quem pode passar adiante, e só com quem pode receber
+function Responsavel({ t, r, trocar }: { t: 'campanhas' | 'criativos' | 'leadsmkt'; r: { responsavelId?: string }; trocar: (id?: string) => void }) {
+  const { banco } = useDados()
+  const pessoas = useAcesso().pessoasPara(t, r)
+  if (!pessoas.length) return <>{nomeDe(banco, r.responsavelId) ?? 'Ninguém ainda'}</>
+  return <select value={r.responsavelId ?? ''} aria-label="Responsável" onChange={(e) => trocar(e.target.value || undefined)}><option value="">Ninguém ainda</option>{[...new Set([...pessoas, ...banco.membros.filter((m) => m.id === r.responsavelId)])].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select>
+}
+
 // ---------------------------------------------------------------------
 // Mudanças numa campanha (o mesmo caminho para botão, conselho e gaveta)
 // ---------------------------------------------------------------------
@@ -140,6 +148,7 @@ function LinhaDoTempo({ campanhas, abrir }: { campanhas: Campanha[]; abrir: (id:
 function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
   const { banco, edita, aprova, mudar, aprovar } = useCampanhas()
   const { alterar } = useDados()
+  const acesso = useAcesso()
   const [copiado, setCopiado] = useState(false)
   const [verFicha, setVerFicha] = useState(false)
   const an = analisar(banco, cp)
@@ -195,7 +204,7 @@ function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
       ) : cp.status === 'ativa' && (
         <div className="simular">
           <div><strong>Ainda sem números</strong><span className="mini">Eles entram sozinhos quando o Meta estiver ligado. Para ver a tela funcionando, crie um dia de exemplo.</span></div>
-          <button className="pequeno secundario" disabled={jaHoje} onClick={() => alterar((b) => simularDia(b, cp, novoId), 'Dia de resultado simulado', cp.nome, EMPRESA_PRINCIPAL)}>Simular um dia</button>
+          {edita && <button className="pequeno secundario" disabled={jaHoje} onClick={() => alterar((b) => simularDia(b, cp, novoId), 'Dia de resultado simulado', cp.nome, EMPRESA_PRINCIPAL, 'dados', ['desempenho', 'leadsmkt', 'oportunidades', 'contatos'])}>Simular um dia</button>}
         </div>
       )}
 
@@ -205,7 +214,7 @@ function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
         <dt>Período</dt><dd>{data(cp.inicio)} {cp.fim ? `até ${data(cp.fim)}` : 'em diante, sem data para acabar'}</dd>
         {cp.fim && <><dt>Total previsto</dt><dd><Gasto>{(() => { const n = Math.max(1, (diasAte(cp.fim) ?? 0) - (diasAte(cp.inicio) ?? 0) + 1); const e = estimar(banco, { orcamentoDiario: cp.orcamentoDiario, dias: n, projetoId: cp.projetoId, objetivo: cp.objetivo }); return `${reais(e.midia)} em ${n} dias, ${reais(e.total)} com imposto` })()}</Gasto></dd></>}
         {cp.objetivo !== 'reconhecimento' && <><dt>Máximo por contato</dt><dd>{reais(cp.custoLeadMax ?? banco.config.marketing.custoLeadMax)}</dd></>}
-        <dt>Responsável</dt><dd>{nomeDe(banco, cp.responsavelId) ?? 'Ninguém ainda'}</dd>
+        <dt>Responsável</dt><dd><Responsavel t="campanhas" r={cp} trocar={(id) => mudar(cp, { responsavelId: id }, 'Responsável da campanha', `${cp.nome} → ${nomeDe(banco, id) ?? 'ninguém'}`)} /></dd>
         {cp.observacao && <><dt>Observação</dt><dd>{cp.observacao}</dd></>}
       </dl>
 
@@ -226,6 +235,7 @@ function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
         })}
         {anuncios.length === 0 && <Vazio>Nenhum anúncio ainda.</Vazio>}
       </div>
+      {cp.status === 'rascunho' && acesso.pode('campanhas', 'apagar', cp) && <button className="texto" onClick={() => { if (confirm(`Apagar o rascunho “${cp.nome}”?`) && alterar((b) => ({ ...b, campanhas: b.campanhas.filter((c) => c.id !== cp.id), conjuntos: b.conjuntos.filter((c) => c.campanhaId !== cp.id), anuncios: b.anuncios.filter((a) => a.campanhaId !== cp.id) }), 'Rascunho de campanha apagado', cp.nome, EMPRESA_PRINCIPAL)) fechar() }}>Apagar rascunho</button>}
       {verFicha && <><h3>Ficha para copiar</h3><textarea readOnly rows={12} value={ficha} onFocus={(e) => e.target.select()} /></>}
     </Gaveta>
   )
@@ -274,8 +284,8 @@ function NovaCampanha({ projetoInicial, fechar, aoCriar }: { projetoInicial?: st
     const cp: Campanha = { id, nome, projetoId: f.projetoId, objetivo: f.objetivo, destino: f.destino, status: enviar ? 'aprovacao' : 'rascunho', orcamentoDiario: f.orcamentoDiario, inicio: f.inicio, fim: f.semFim ? undefined : f.fim, custoLeadMax: f.custoLeadMax, responsavelId: usuario.id, criadaEm: dia(0) }
     const conjuntos = f.publicoIds.map((p) => ({ id: novoId('cj'), campanhaId: id, nome: banco.publicos.find((x) => x.id === p)?.nome ?? 'Público', publicoId: p }))
     const anuncios = conjuntos.flatMap((cj) => f.criativoIds.map((cr) => ({ id: novoId('an'), campanhaId: id, conjuntoId: cj.id, criativoId: cr, nome: `${NOME_FORMATO[banco.criativos.find((x) => x.id === cr)!.formato]}: ${banco.criativos.find((x) => x.id === cr)!.nome.toLowerCase()}`, status: 'pausado' as const })))
-    alterar((b) => ({ ...b, campanhas: [cp, ...b.campanhas], conjuntos: [...b.conjuntos, ...conjuntos], anuncios: [...b.anuncios, ...anuncios] }), enviar ? 'Campanha enviada para aprovação' : 'Rascunho de campanha criado', `${nome}: ${reais(f.orcamentoDiario)} por dia`, EMPRESA_PRINCIPAL)
-    aoCriar(id)
+    const foi = alterar((b) => ({ ...b, campanhas: [cp, ...b.campanhas], conjuntos: [...b.conjuntos, ...conjuntos], anuncios: [...b.anuncios, ...anuncios] }), enviar ? 'Campanha enviada para aprovação' : 'Rascunho de campanha criado', `${nome}: ${reais(f.orcamentoDiario)} por dia`, EMPRESA_PRINCIPAL)
+    if (foi) aoCriar(id)
   }
 
   return (
@@ -401,7 +411,7 @@ export function Criativos({ abrirId }: { abrirId?: string }) {
   function criar() {
     if (!f.nome.trim() || !f.titulo.trim() || !usuario) return
     const c: Criativo = { ...f, id: novoId('cr'), nome: f.nome.trim(), titulo: f.titulo.trim(), texto: f.texto.trim(), status: 'producao', responsavelId: usuario.id, criadoEm: dia(0) }
-    alterar((b) => ({ ...b, criativos: [c, ...b.criativos] }), 'Criativo criado', c.nome, EMPRESA_PRINCIPAL)
+    if (!alterar((b) => ({ ...b, criativos: [c, ...b.criativos] }), 'Criativo criado', c.nome, EMPRESA_PRINCIPAL)) return
     setNovo(false); setF(vazio); setAbertoId(c.id)
   }
 
@@ -428,10 +438,11 @@ export function Criativos({ abrirId }: { abrirId?: string }) {
 
       {aberto && (
         <Gaveta aberta titulo={aberto.nome} sub={pjAberto?.nome} onFechar={() => { setAbertoId(null); setComentario('') }} largura={620}>
-          <div className="linha-tags espaco"><Tag cor={COR_STATUS_CRIATIVO[aberto.status]}>{NOME_STATUS_CRIATIVO[aberto.status]}</Tag><Tag>{NOME_FORMATO[aberto.formato]}</Tag><span className="mini">{nomeDe(banco, aberto.responsavelId) ?? 'Sem responsável'} · {data(aberto.criadoEm)}</span></div>
+          <div className="linha-tags espaco"><Tag cor={COR_STATUS_CRIATIVO[aberto.status]}>{NOME_STATUS_CRIATIVO[aberto.status]}</Tag><Tag>{NOME_FORMATO[aberto.formato]}</Tag><span className="mini">criado em {data(aberto.criadoEm)}</span></div>
+          <dl className="ficha-dados compacta"><dt>Responsável</dt><dd><Responsavel t="criativos" r={aberto} trocar={(id) => mudar(aberto, { responsavelId: id }, 'Responsável do criativo')} /></dd></dl>
           {edita && (
             <div className="barra-acoes-chamado">
-              {!aberto.responsavelId && <button className="pequeno" onClick={() => mudar(aberto, { responsavelId: usuario?.id, status: aberto.status === 'ideia' ? 'producao' : aberto.status }, 'Assumiu o criativo')}>Assumir</button>}
+              {acesso.podeAssumir('criativos', aberto) && <button className="pequeno" onClick={() => mudar(aberto, { responsavelId: usuario?.id, status: aberto.status === 'ideia' ? 'producao' : aberto.status }, 'Assumiu o criativo')}>Assumir</button>}
               {['ideia', 'producao', 'reprovado'].includes(aberto.status) && <button className="pequeno" onClick={() => mudar(aberto, { status: 'aprovacao', comentario: undefined }, 'Criativo enviado para aprovação')}>Enviar para aprovação</button>}
               {aberto.status === 'aprovacao' && <><button className="pequeno" onClick={() => mudar(aberto, { status: 'aprovado', comentario: undefined }, 'Criativo aprovado')}>Aprovar</button><button className="pequeno secundario" disabled={!comentario.trim()} title={comentario.trim() ? undefined : 'Escreva o que precisa mudar'} onClick={() => { mudar(aberto, { status: 'reprovado', comentario: comentario.trim() }, 'Criativo devolvido para refazer'); setComentario('') }}>Pedir para refazer</button></>}
               {aberto.status === 'aprovado' && <span className="mini">Liberado para usar em campanha.</span>}
@@ -452,6 +463,7 @@ export function Criativos({ abrirId }: { abrirId?: string }) {
               <div className="lista-acoes">{TITULOS[aberto.arte].filter((v) => v !== aberto.titulo).map((v) => <button key={v} className="linha-acao" onClick={() => mudar(aberto, { titulo: v }, 'Título do criativo trocado')}><span className="linha-principal">{v}</span><span className="mini">Usar</span></button>)}</div>
             </>
           )}
+          {acesso.pode('criativos', 'apagar', aberto) && !banco.anuncios.some((a) => a.criativoId === aberto.id) && <button className="texto" onClick={() => { if (confirm(`Apagar o criativo “${aberto.nome}”?`) && alterar((b) => ({ ...b, criativos: b.criativos.filter((c) => c.id !== aberto.id) }), 'Criativo apagado', aberto.nome, EMPRESA_PRINCIPAL)) setAbertoId(null) }}>Apagar criativo</button>}
           <h3>Onde está sendo usado</h3>
           {banco.anuncios.filter((a) => a.criativoId === aberto.id).length === 0 ? <Vazio>Em nenhuma campanha ainda.</Vazio> : banco.anuncios.filter((a) => a.criativoId === aberto.id).map((a) => <p key={a.id}><a className="link" href={`#/marketing/campanhas/${a.campanhaId}`}>{banco.campanhas.find((c) => c.id === a.campanhaId)?.nome}</a></p>)}
         </Gaveta>
@@ -547,18 +559,17 @@ export function Leads({ abrirId }: { abrirId?: string }) {
   const pjDe = (l: LeadMkt) => banco.projetos.find((p) => p.id === cpDe(l)?.projetoId)
   const op = aberto && banco.oportunidades.find((o) => o.id === aberto.oportunidadeId)
 
-  function mandar(l: LeadMkt) { alterar((b) => encaminhar(b, l, usuario, novoId), 'Lead encaminhado', `${l.nome} → ${pjDe(l)?.contaId ? `CRM da ${pjDe(l)?.nome}` : 'Hub de Vendas'}`, EMPRESA_PRINCIPAL) }
+  function mandar(l: LeadMkt) { alterar((b) => encaminhar(b, l, usuario, novoId), 'Lead encaminhado', `${l.nome} → ${pjDe(l)?.contaId ? `CRM da ${pjDe(l)?.nome}` : 'Hub de Vendas'}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades', 'contatos']) }
   function mudar(l: LeadMkt, m: Partial<LeadMkt>, acao: string) { alterar((b) => ({ ...b, leadsmkt: b.leadsmkt.map((x) => (x.id === l.id ? { ...x, ...m } : x)) }), acao, l.nome, EMPRESA_PRINCIPAL) }
   function simular() {
     const l = leadDeTeste(banco, novoId)
     if (!l) return
-    alterar((b) => receberLead(b, l, novoId), 'Contato de anúncio simulado', l.nome, EMPRESA_PRINCIPAL)
-    setAbertoId(l.id)
+    if (alterar((b) => receberLead(b, l, novoId), 'Contato de anúncio simulado', l.nome, EMPRESA_PRINCIPAL, 'dados', ['oportunidades', 'contatos'])) setAbertoId(l.id)
   }
 
   return (
     <>
-      <Cabecalho titulo="Leads" sub="Quem chamou por causa de um anúncio. O que for negócio vai para Vendas" acoes={edita && <button className="secundario" onClick={simular}>Simular contato chegando</button>} />
+      <Cabecalho titulo="Leads" sub="Quem chamou por causa de um anúncio. O que for negócio vai para Vendas" acoes={acesso.pode('leadsmkt', 'criar') && <button className="secundario" onClick={simular}>Simular contato chegando</button>} />
       <FaixaExemplo />
       <div className="regra-leads">
         <span className="linha-principal"><strong>Mandar para Vendas sozinho</strong><span className="mini">{cfg.encaminharSozinho ? 'Ligado: todo contato novo já vira oportunidade na fila do Comercial.' : 'Desligado: alguém do Marketing lê antes e decide se vale mandar.'} Contato da uAIInvest sempre vai direto para o CRM dela.</span></span>
@@ -600,7 +611,7 @@ export function Leads({ abrirId }: { abrirId?: string }) {
             <dt>E-mail</dt><dd><Sensivel acesso={contato} mascara="••••@••••">{aberto.email}</Sensivel></dd>
             <dt>Campanha</dt><dd><a className="link" href={`#/marketing/campanhas/${aberto.campanhaId}`}>{cpDe(aberto)?.nome}</a></dd>
             <dt>Anúncio</dt><dd>{banco.anuncios.find((a) => a.id === aberto.anuncioId)?.nome}</dd>
-            <dt>Com quem está</dt><dd>{nomeDe(banco, aberto.responsavelId) ?? 'Ninguém ainda'}</dd>
+            <dt>Com quem está</dt><dd><Responsavel t="leadsmkt" r={aberto} trocar={(id) => mudar(aberto, { responsavelId: id, status: id && aberto.status === 'novo' ? 'conversa' : aberto.status }, 'Responsável do lead')} /></dd>
             {aberto.motivo && <><dt>Descartado porque</dt><dd>{aberto.motivo}</dd></>}
             {aberto.contaDestino && <><dt>Foi para</dt><dd>CRM da {banco.contas.find((c) => c.id === aberto.contaDestino)?.nome}</dd></>}
             {op && <><dt>Virou negócio</dt><dd>{op.empresa} · {ETAPAS_OPORTUNIDADE.find((e) => e.id === op.etapa)?.nome}{acesso.temApp('vendas') && <> · <a className="link" href={`#/vendas/oportunidades/${op.id}`}>Abrir em Vendas</a></>}</dd></>}
@@ -609,7 +620,7 @@ export function Leads({ abrirId }: { abrirId?: string }) {
             <>
               <div className="barra-acoes-chamado">
                 <button onClick={() => mandar(aberto)}>{pjDe(aberto)?.contaId ? `Mandar para o CRM da ${pjDe(aberto)?.nome}` : 'Mandar para Vendas'}</button>
-                {aberto.status === 'novo' && <button className="secundario" onClick={() => mudar(aberto, { status: 'conversa', responsavelId: usuario?.id }, 'Assumiu a conversa com o lead')}>Assumir a conversa</button>}
+                {aberto.status === 'novo' && acesso.podeAssumir('leadsmkt', aberto) && <button className="secundario" onClick={() => mudar(aberto, { status: 'conversa', responsavelId: usuario?.id }, 'Assumiu a conversa com o lead')}>Assumir a conversa</button>}
               </div>
               <div className="form-linha">
                 <select value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo">{MOTIVOS.map((m) => <option key={m}>{m}</option>)}</select>

@@ -249,7 +249,8 @@ export function CustosFixos() {
   function criar() {
     const valor = Number(f.valor.replace(',', '.'))
     if (!f.descricao.trim() || !(valor > 0)) return
-    alterar((b) => ({ ...b, custos: [...b.custos, { id: novoId('cu'), descricao: f.descricao.trim(), categoria: f.categoria, valorMensal: valor, desde: dia(0) }] }), 'Custo fixo cadastrado', `${f.descricao} · ${reais(valor)}/mês`, EMPRESA_PRINCIPAL)
+    const foi = alterar((b) => ({ ...b, custos: [...b.custos, { id: novoId('cu'), descricao: f.descricao.trim(), categoria: f.categoria, valorMensal: valor, desde: dia(0) }] }), 'Custo fixo cadastrado', `${f.descricao} · ${reais(valor)}/mês`, EMPRESA_PRINCIPAL)
+    if (!foi) return
     setF({ descricao: '', categoria: 'ferramenta', valor: '' })
     setNovo(false)
   }

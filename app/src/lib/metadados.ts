@@ -4,14 +4,15 @@
 // para montar exibições (filtros salvos) e os painéis.
 // =====================================================================
 import type { Banco } from '../types'
-import type { AppId, CampoId, TabelaId } from './acessos'
+import { APPS, type AppId, type CampoId, type TabelaId } from './acessos'
+import { appDaFila } from './areas'
+import { emAberto, ligadosA, passouDoPrazo, prazoDe, sla, NOME_STATUS_PROBLEMA } from './chamados'
 import { receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, NOME_TIPO } from './formato'
 import { PLANOS, planoPorId, EMPRESA_PRINCIPAL } from '../data/seed'
-import { sla } from '../pages/Atendimento'
 import { caminho, medir, DESTINOS, NOME_FORMATO, NOME_STATUS_CAMPANHA, NOME_STATUS_CRIATIVO, NOME_STATUS_LEAD, OBJETIVOS } from './marketing'
 
 export type TipoCampo = 'texto' | 'numero' | 'moeda' | 'data' | 'opcao' | 'booleano' | 'referencia'
-export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas' | 'campanhas' | 'projetos' | 'anuncios' | 'criativos' | 'publicos'
+export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas' | 'campanhas' | 'projetos' | 'anuncios' | 'criativos' | 'publicos' | 'problemas'
 
 export interface Opcao { valor: string; nome: string }
 
@@ -38,6 +39,11 @@ export interface TabelaMeta {
   linhas: (b: Banco) => any[]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   titulo: (r: any, b: Banco) => string
+  // Só nas tabelas que têm fila: diz se o registro é daquela equipe (usado pelo seletor de equipe dos painéis)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  daEquipe?: (r: any, b: Banco, equipeId: string) => boolean
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  alerta?: (r: any, b: Banco) => string | null // etiqueta vermelha no cartão da fila
   campos: CampoMeta[]
 }
 
@@ -52,6 +58,8 @@ const ORIGEM_OP = op({ anuncio: 'Anúncio no Meta', cadastro: 'Cadastro no porta
 const STATUS_CONTRATO = op({ rascunho: 'Rascunho', enviado: 'Enviado', assinado: 'Assinado', encerrado: 'Encerrado' })
 const STATUS_FATURA = op({ aberta: 'Aberta', paga: 'Paga', vencida: 'Vencida' })
 const STATUS_CHAMADO = op(NOME_STATUS_CHAMADO)
+const STATUS_PROBLEMA = op(NOME_STATUS_PROBLEMA)
+const APP_FILA = APPS.filter((a) => a.id !== 'acessos').map((a) => ({ valor: a.id, nome: a.nome }))
 const PRIORIDADE = op({ alta: 'Alta', media: 'Média', baixa: 'Baixa' })
 const CANAL_CHAMADO = op({ portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' })
 const SITUACAO_SLA = op({ ok: 'No prazo', risco: 'Perto de vencer', estourado: 'Estourado', cumprido: 'Cumprido', perdido: 'Cumprido com atraso' })
@@ -71,6 +79,9 @@ const ref = (id: string, nome: string, r: TabelaRef, ler: CampoMeta['ler']): Cam
 const conta = (): CampoMeta => ref('contaId', 'Conta', 'contas', (r) => r.contaId)
 const criadoEm = (campo: string, nome = 'Criado em'): CampoMeta => ({ id: campo, nome, tipo: 'data', ler: (r) => r[campo] })
 
+// Tabelas com responsável: o registro é da equipe da fila dele ou, sem fila, da equipe de quem cuida. Sem ninguém, aparece para todas.
+const daEquipeDe = (campo: 'donoId' | 'responsavelId'): TabelaMeta['daEquipe'] => (r, b, e) => (r.equipeId ? r.equipeId === e : !r[campo] || !!b.membros.find((m) => m.id === r[campo])?.equipes.includes(e))
+
 export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'contas', nome: 'Conta', plural: 'Contas', app: 'vendas', acesso: 'contas', descricao: 'Empresas e pessoas que são clientes ou parceiras',
@@ -87,13 +98,14 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'receita', nome: 'Receita mensal', tipo: 'moeda', calculado: true, sensivel: 'faturas.valor', ler: (r, b) => receitaConta(b, r.id) },
       { id: 'agentes', nome: 'Agentes contratados', tipo: 'numero', calculado: true, ler: (r, b) => b.agentes.filter((a) => a.contaId === r.id).length },
       { id: 'usuarios', nome: 'Usuários no portal', tipo: 'numero', calculado: true, ler: (r, b) => b.membros.filter((m) => m.contaId === r.id && m.status === 'ativo').length },
-      { id: 'chamadosAbertos', nome: 'Chamados abertos', tipo: 'numero', calculado: true, ler: (r, b) => b.chamados.filter((c) => c.contaId === r.id && !['entregue', 'recusado'].includes(c.status)).length },
+      { id: 'chamadosAbertos', nome: 'Chamados abertos', tipo: 'numero', calculado: true, ler: (r, b) => b.chamados.filter((c) => c.contaId === r.id && emAberto(c)).length },
       { id: 'faturaVencida', nome: 'Tem fatura vencida', tipo: 'booleano', calculado: true, ler: (r, b) => b.faturas.some((f) => f.contaId === r.id && f.status === 'vencida') },
     ],
   },
   {
     id: 'oportunidades', nome: 'Oportunidade', plural: 'Oportunidades', app: 'vendas', acesso: 'oportunidades', descricao: 'Negócios no funil de vendas',
     linhas: (b) => b.oportunidades, titulo: (r) => r.titulo,
+    daEquipe: daEquipeDe('donoId'),
     campos: [
       { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
       { id: 'empresa', nome: 'Empresa', tipo: 'texto', ler: (r) => r.empresa },
@@ -116,6 +128,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'propostas', nome: 'Proposta', plural: 'Propostas', app: 'vendas', acesso: 'propostas', descricao: 'Propostas comerciais',
     linhas: (b) => b.propostas, titulo: (r) => `${r.numero} · ${r.empresa}`,
+    daEquipe: daEquipeDe('donoId'),
     campos: [
       { id: 'numero', nome: 'Número', tipo: 'texto', ler: (r) => r.numero },
       { id: 'empresa', nome: 'Empresa', tipo: 'texto', ler: (r) => r.empresa },
@@ -132,6 +145,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'atividades', nome: 'Atividade', plural: 'Atividades', app: 'vendas', acesso: 'atividades', descricao: 'Ligações, reuniões, e-mails e tarefas',
     linhas: (b) => b.atividades, titulo: (r) => r.titulo,
+    daEquipe: daEquipeDe('donoId'),
     campos: [
       { id: 'titulo', nome: 'Assunto', tipo: 'texto', ler: (r) => r.titulo },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_ATIVIDADE, ler: (r) => r.tipo },
@@ -147,6 +161,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'metas', nome: 'Meta', plural: 'Metas', app: 'vendas', acesso: 'metas', descricao: 'Metas mensais por vendedor',
     linhas: (b) => b.metas, titulo: (r, b) => `${b.membros.find((m) => m.id === r.donoId)?.nome} · ${r.mes}`,
+    daEquipe: daEquipeDe('donoId'),
     campos: [
       ref('donoId', 'Vendedor', 'usuarios', (r) => r.donoId),
       { id: 'mes', nome: 'Mês (AAAA-MM)', tipo: 'texto', ler: (r) => r.mes },
@@ -156,6 +171,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'campanhas', nome: 'Campanha', plural: 'Campanhas', app: 'marketing', acesso: 'campanhas', descricao: 'Campanhas de anúncio, com o resultado de cada uma',
     linhas: (b) => b.campanhas, titulo: (r) => r.nome,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
       ref('projetoId', 'O que divulga', 'projetos', (r) => r.projetoId),
@@ -191,6 +207,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'criativos', nome: 'Criativo', plural: 'Criativos', app: 'marketing', acesso: 'criativos', descricao: 'Imagens, vídeos e textos dos anúncios',
     linhas: (b) => b.criativos, titulo: (r) => r.nome,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
       { id: 'titulo', nome: 'Título do anúncio', tipo: 'texto', ler: (r) => r.titulo },
@@ -205,6 +222,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'leadsmkt', nome: 'Lead', plural: 'Leads dos anúncios', app: 'marketing', acesso: 'leadsmkt', descricao: 'Contatos que chegaram pelas campanhas',
     linhas: (b) => b.leadsmkt, titulo: (r) => r.nome,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
       { id: 'telefone', nome: 'Telefone', tipo: 'texto', sensivel: 'leadsmkt.contato', ler: (r) => r.telefone },
@@ -224,8 +242,15 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'chamados', nome: 'Chamado', plural: 'Chamados e ocorrências', app: 'atendimento', acesso: 'chamados', descricao: 'Pedidos de clientes (chamados) e pedidos entre as áreas da LN (ocorrências)',
     linhas: (b) => b.chamados, titulo: (r) => r.titulo,
+    daEquipe: (r, _b, e) => r.equipeId === e,
+    alerta: (r, b) => (emAberto(r) && passouDoPrazo(r, b.config) ? 'Prazo estourado' : null),
     campos: [
       { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'numero', nome: 'Número', tipo: 'texto', ler: (r) => r.numero },
+      { id: 'quem', nome: 'Cliente ou solicitante', tipo: 'texto', calculado: true, ler: (r, b) => (r.origem === 'interno' ? b.membros.find((m) => m.id === r.solicitanteId)?.nome : b.contas.find((c) => c.id === r.contaId)?.nome) },
+      { id: 'prazoAtual', nome: 'Próximo prazo', tipo: 'texto', calculado: true, ler: (r, b) => prazoDe(r, b.config).texto },
+      { id: 'vence', nome: 'Vence em', tipo: 'data', calculado: true, ler: (r, b) => prazoDe(r, b.config).vence },
+      { id: 'appFila', nome: 'Aplicativo da fila', tipo: 'opcao', opcoes: APP_FILA, calculado: true, ler: (r, b) => appDaFila(b, r.equipeId) },
       { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: op({ suporte: 'Suporte', sob_medida: 'Sob medida', interno: 'Interno' }), ler: (r) => r.tipo },
       { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: op({ externo: 'Chamado de cliente', interno: 'Ocorrência interna' }), ler: (r) => r.origem },
@@ -243,13 +268,38 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'primeiraRespostaEm', nome: 'Primeira resposta em', tipo: 'data', ler: (r) => r.primeiraRespostaEm },
       { id: 'resolvidoEm', nome: 'Resolvido em', tipo: 'data', ler: (r) => r.resolvidoEm },
       { id: 'avaliacao', nome: 'Avaliação (1 a 5)', tipo: 'numero', ler: (r) => r.avaliacao },
-      { id: 'aberto', nome: 'Em aberto', tipo: 'booleano', calculado: true, ler: (r) => !['entregue', 'recusado'].includes(r.status) },
+      { id: 'aberto', nome: 'Em aberto', tipo: 'booleano', calculado: true, ler: (r) => emAberto(r) },
+      ref('problemaId', 'Problema', 'problemas', (r) => r.problemaId),
       { id: 'slaResposta', nome: 'Prazo de resposta', tipo: 'opcao', opcoes: SITUACAO_SLA, calculado: true, ler: (r, b) => sla(r, b.config).resposta },
       { id: 'slaSolucao', nome: 'Prazo de solução', tipo: 'opcao', opcoes: SITUACAO_SLA, calculado: true, ler: (r, b) => sla(r, b.config).solucao },
       { id: 'idadeDias', nome: 'Dias em aberto', tipo: 'numero', calculado: true, ler: (r) => Math.max(0, -(diasEntre(r.criadoEm) ?? 0)) },
       { id: 'mensagens', nome: 'Mensagens na conversa', tipo: 'numero', calculado: true, ler: (r, b) => b.mensagens.filter((m) => m.chamadoId === r.id).length },
       { id: 'valorProjeto', nome: 'Valor do projeto', tipo: 'moeda', sensivel: 'contratos.valor', ler: (r) => r.valorProjeto },
       { id: 'valorMensal', nome: 'Mensalidade do projeto', tipo: 'moeda', sensivel: 'contratos.valor', ler: (r) => r.valorMensal },
+    ],
+  },
+  {
+    id: 'problemas', nome: 'Problema', plural: 'Problemas', app: 'atendimento', acesso: 'problemas', descricao: 'Várias ocorrências com a mesma causa: resolve uma vez, resolve todas',
+    linhas: (b) => b.problemas, titulo: (r) => r.titulo,
+    // O problema interessa à equipe que cuida dele e às que têm ocorrência ligada nele
+    daEquipe: (r, b, e) => r.equipeId === e || ligadosA(b, r.id).some((c) => c.equipeId === e),
+    campos: [
+      { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
+      { id: 'numero', nome: 'Número', tipo: 'texto', ler: (r) => r.numero },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_PROBLEMA, ler: (r) => r.status },
+      { id: 'prioridade', nome: 'Prioridade', tipo: 'opcao', opcoes: PRIORIDADE, ler: (r) => r.prioridade },
+      { id: 'ligados', nome: 'Ocorrências ligadas', tipo: 'numero', calculado: true, ler: (r, b) => ligadosA(b, r.id).length },
+      { id: 'clientes', nome: 'Clientes afetados', tipo: 'numero', calculado: true, ler: (r, b) => new Set(ligadosA(b, r.id).filter((c) => c.origem === 'externo').map((c) => c.contaId)).size },
+      ref('equipeId', 'Fila', 'equipes', (r) => r.equipeId),
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      ref('criadoPorId', 'Identificado por', 'usuarios', (r) => r.criadoPorId),
+      { id: 'appFila', nome: 'Aplicativo da fila', tipo: 'opcao', opcoes: APP_FILA, calculado: true, ler: (r, b) => appDaFila(b, r.equipeId) },
+      { id: 'causa', nome: 'Causa', tipo: 'texto', ler: (r) => r.causa },
+      { id: 'contorno', nome: 'O que fazer enquanto isso', tipo: 'texto', ler: (r) => r.contorno },
+      { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
+      criadoEm('criadoEm', 'Identificado em'),
+      { id: 'resolvidoEm', nome: 'Resolvido em', tipo: 'data', ler: (r) => r.resolvidoEm },
+      { id: 'aberto', nome: 'Em aberto', tipo: 'booleano', calculado: true, ler: (r) => r.status !== 'resolvido' },
     ],
   },
   {
@@ -299,6 +349,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'lgpd', nome: 'Pedido de titular', plural: 'Pedidos de titulares (LGPD)', app: 'contratos', acesso: 'lgpd', descricao: 'Acesso, correção, portabilidade e exclusão de dados',
     linhas: (b) => b.lgpd, titulo: (r) => `${TIPO_LGPD.find((o) => o.valor === r.tipo)?.nome}: ${r.titular}`,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'titular', nome: 'Titular', tipo: 'texto', ler: (r) => r.titular },
       { id: 'email', nome: 'E-mail do titular', tipo: 'texto', ler: (r) => r.email },
@@ -371,6 +422,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'implantacoes', nome: 'Implantação', plural: 'Implantações', app: 'ia', acesso: 'implantacoes', descricao: 'Projetos de colocar agentes no ar',
     linhas: (b) => b.implantacoes, titulo: (r) => r.titulo,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
       conta(),
@@ -384,6 +436,7 @@ export const TABELAS_META: TabelaMeta[] = [
   {
     id: 'incidentes', nome: 'Incidente', plural: 'Incidentes', app: 'ia', acesso: 'incidentes', descricao: 'Erros e falhas dos agentes',
     linhas: (b) => b.incidentes, titulo: (r) => r.descricao,
+    daEquipe: daEquipeDe('responsavelId'),
     campos: [
       { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_INCIDENTE, ler: (r) => r.tipo },
@@ -428,6 +481,8 @@ export const TABELAS_META: TabelaMeta[] = [
     linhas: (b) => b.equipes, titulo: (r) => r.nome,
     campos: [
       { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'appFila', nome: 'Aplicativo da fila', tipo: 'opcao', opcoes: APP_FILA, ler: (r) => r.fila?.app },
+      { id: 'protegida', nome: 'Protegida', tipo: 'booleano', ler: (r) => !!r.protegida },
       { id: 'membros', nome: 'Membros', tipo: 'numero', calculado: true, ler: (r, b) => b.membros.filter((m) => m.equipes.includes(r.id)).length },
       { id: 'apps', nome: 'Aplicativos liberados', tipo: 'numero', calculado: true, ler: (r) => r.acessos.apps.length },
       criadoEm('criadaEm', 'Criada em'),
@@ -464,6 +519,7 @@ export function opcoesRef(b: Banco, ref: TabelaRef): Opcao[] {
     case 'anuncios': return b.anuncios.map((c) => ({ valor: c.id, nome: c.nome }))
     case 'criativos': return b.criativos.map((c) => ({ valor: c.id, nome: c.nome }))
     case 'publicos': return b.publicos.map((c) => ({ valor: c.id, nome: c.nome }))
+    case 'problemas': return b.problemas.map((p) => ({ valor: p.id, nome: `${p.numero} ${p.titulo}` }))
     case 'oportunidades': return b.oportunidades.map((o) => ({ valor: o.id, nome: `${o.empresa} — ${o.titulo}` }))
   }
 }

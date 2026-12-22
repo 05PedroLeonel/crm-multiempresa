@@ -7,7 +7,12 @@
 //  • Usuário recebe a SOMA do que as equipes dele dão + acessos individuais.
 //    Vale sempre o maior nível (igual ao Dynamics: acesso é cumulativo).
 //  • Administrador acessa tudo.
+// Aqui fica o CATÁLOGO (o que existe para liberar) e a conta de quanto cada um tem.
+// As regras de uso (quem pode criar, assumir, passar adiante…) ficam em regras.ts.
 // No sistema real, essas mesmas regras são aplicadas pelo banco de dados.
+//
+// Só entra na lista de privilégios o que existe de verdade no sistema:
+// se a célula aparece no Painel de Acessos, algum botão depende dela.
 // =====================================================================
 
 export type AppId = 'vendas' | 'marketing' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
@@ -20,6 +25,7 @@ export type TabelaId =
   | 'agentes'
   | 'consumo'
   | 'chamados'
+  | 'problemas'
   | 'faturas'
   | 'dadosclientes'
   | 'membrosclientes'
@@ -75,6 +81,7 @@ export interface AreaApp {
   id: string
   nome: string
   tabela: TabelaId // precisa poder LER esta tabela para a área aparecer
+  comFila?: boolean // e também estar numa equipe que tenha fila neste aplicativo
 }
 
 export interface InfoApp {
@@ -119,11 +126,12 @@ export const APPS: InfoApp[] = [
   },
   {
     id: 'atendimento', nome: 'Atendimento', sigla: 'AT', cor: '#0F6E56',
-    descricao: 'Chamados, visão completa de cada cliente, usuários dos clientes e “ver como o cliente”.',
+    descricao: 'Painel do Agente por equipe, chamados, problemas, visão completa de cada cliente e “ver como o cliente”.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'chamados' },
-      { id: 'painel', nome: 'Atendimento de hoje', tabela: 'chamados' },
-      { id: 'fila', nome: 'Fila de chamados', tabela: 'chamados' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'chamados', comFila: true },
+      { id: 'painel', nome: 'Atendimento de hoje', tabela: 'chamados', comFila: true },
+      { id: 'fila', nome: 'Fila de chamados', tabela: 'chamados', comFila: true },
+      { id: 'problemas', nome: 'Problemas', tabela: 'problemas' },
       { id: 'clientes', nome: 'Clientes', tabela: 'contas' },
       { id: 'usuarios', nome: 'Usuários dos clientes', tabela: 'membrosclientes' },
       { id: 'conhecimento', nome: 'Base de conhecimento', tabela: 'artigos' },
@@ -172,9 +180,8 @@ export const APPS: InfoApp[] = [
   },
   {
     id: 'acessos', nome: 'Painel de Acessos', sigla: 'PA', cor: '#26215C',
-    descricao: 'Usuários, equipes, pedidos de cadastro, regras de segurança e auditoria.',
+    descricao: 'Usuários, equipes, pedidos de acesso, regras de segurança e auditoria.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'usuarios' },
       { id: 'usuarios', nome: 'Usuários', tabela: 'usuarios' },
       { id: 'equipes', nome: 'Equipes', tabela: 'equipes' },
       { id: 'solicitacoes', nome: 'Pedidos de acesso', tabela: 'usuarios' },
@@ -187,32 +194,33 @@ export const APPS: InfoApp[] = [
 export const appPorId = (id: AppId) => APPS.find((a) => a.id === id)!
 
 export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegios: Privilegio[] }[] = [
-  { id: 'contas', nome: 'Contas', descricao: 'Empresas e pessoas clientes', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
+  { id: 'contas', nome: 'Contas', descricao: 'Empresas e pessoas clientes', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'oportunidades', nome: 'Oportunidades', descricao: 'Funil de vendas', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
-  { id: 'contratos', nome: 'Contratos', descricao: 'Contrato-mestre e anexos', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'planos', nome: 'Planos', descricao: 'Catálogo e preços', privilegios: ['ler', 'editar'] },
-  { id: 'agentes', nome: 'Agentes', descricao: 'Agentes ativos nas contas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'contratos', nome: 'Contratos', descricao: 'Contrato-mestre e anexos. Nascem sozinhos da venda; quem edita envia, assina, renova e encerra', privilegios: ['ler', 'editar'] },
+  { id: 'planos', nome: 'Planos', descricao: 'Catálogo e preços', privilegios: ['ler'] },
+  { id: 'agentes', nome: 'Agentes', descricao: 'Agentes ativos nas contas. Nascem sozinhos do contrato', privilegios: ['ler', 'editar'] },
   { id: 'consumo', nome: 'Consumo', descricao: 'Tokens e mensagens por agente', privilegios: ['ler'] },
-  { id: 'chamados', nome: 'Chamados e ocorrências', descricao: 'Pedidos de clientes e pedidos entre as áreas da LN', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'chamados', nome: 'Chamados e ocorrências', descricao: 'Pedidos de clientes e pedidos entre as áreas da LN. Criar e atribuir seguem também a lista de equipes para quem a equipe pode mandar', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'problemas', nome: 'Problemas', descricao: 'Várias ocorrências com a mesma causa', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'faturas', nome: 'Faturas', descricao: 'Cobrança mensal', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'dadosclientes', nome: 'Dados dos clientes', descricao: 'Contatos e vendas dentro do CRM de cada cliente (LGPD)', privilegios: ['ler'] },
   { id: 'membrosclientes', nome: 'Usuários dos clientes', descricao: 'Quem entra no portal de cada cliente: aprovar, bloquear, trocar perfil', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'vercomo', nome: 'Ver como o cliente', descricao: 'Abrir o portal de um cliente em modo só leitura (fica na auditoria)', privilegios: ['ler'] },
-  { id: 'usuarios', nome: 'Usuários', descricao: 'Pessoas da empresa e pedidos de cadastro', privilegios: ['ler', 'criar', 'editar'] },
-  { id: 'equipes', nome: 'Equipes', descricao: 'Equipes e os acessos delas', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'usuarios', nome: 'Usuários', descricao: 'Pessoas da LN. Criar = liberar cadastro novo. Editar = bloquear e desbloquear. Atribuir = entregar acesso', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'equipes', nome: 'Equipes', descricao: 'Equipes, o que cada uma acessa e para quem pode mandar ocorrência', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'auditoria', nome: 'Auditoria', descricao: 'Registro de quem fez o quê', privilegios: ['ler'] },
   { id: 'atividades', nome: 'Atividades', descricao: 'Ligações, reuniões e tarefas de vendas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'propostas', nome: 'Propostas', descricao: 'Propostas comerciais enviadas aos clientes', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'metas', nome: 'Metas', descricao: 'Metas mensais de venda por pessoa', privilegios: ['ler', 'editar'] },
   { id: 'artigos', nome: 'Base de conhecimento', descricao: 'Artigos de ajuda e respostas prontas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'lgpd', nome: 'Pedidos de titulares', descricao: 'Pedidos de acesso, correção e exclusão de dados (LGPD)', privilegios: ['ler', 'criar', 'editar'] },
-  { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente', privilegios: ['ler', 'criar', 'editar'] },
-  { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar'] },
-  { id: 'personalizacao', nome: 'Personalização do sistema', descricao: 'Criar e publicar exibições e painéis para todos (área Desenvolvimento)', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'campanhas', nome: 'Campanhas', descricao: 'Campanhas, conjuntos, anúncios, públicos e projetos divulgados', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'criativos', nome: 'Criativos', descricao: 'Imagens, vídeos e textos dos anúncios', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
-  { id: 'leadsmkt', nome: 'Leads dos anúncios', descricao: 'Contatos que chegaram pelas campanhas', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'lgpd', nome: 'Pedidos de titulares', descricao: 'Pedidos de acesso, correção e exclusão de dados (LGPD)', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'apagar'] },
+  { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente. Nascem sozinhas da proposta aceita', privilegios: ['ler', 'editar', 'atribuir'] },
+  { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'personalizacao', nome: 'Personalização do sistema', descricao: 'Exibições e painéis. Próprio = só para si. Equipe = para a equipe dela. Tudo = para todos da LN. Ler abre a área Desenvolvimento', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'campanhas', nome: 'Campanhas', descricao: 'Campanhas, conjuntos, anúncios, públicos e projetos divulgados', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
+  { id: 'criativos', nome: 'Criativos', descricao: 'Imagens, vídeos e textos dos anúncios', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
+  { id: 'leadsmkt', nome: 'Leads dos anúncios', descricao: 'Contatos que chegaram pelas campanhas', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'verbamkt', nome: 'Verba de marketing', descricao: 'Ver o teto do mês. Quem edita muda o teto e aprova campanha antes de gastar', privilegios: ['ler', 'editar'] },
   { id: 'integracoes', nome: 'Conexões externas', descricao: 'Ligação com o Meta e outros serviços', privilegios: ['ler', 'editar'] },
   { id: 'iniciogeral', nome: 'Início: geral da empresa', descricao: 'Resumo da empresa inteira na tela inicial, só com números somados', privilegios: ['ler'] },
@@ -224,7 +232,7 @@ export const GRUPOS_TABELAS: { nome: string; tabelas: TabelaId[] }[] = [
   { nome: 'Tela inicial', tabelas: ['iniciogeral'] },
   { nome: 'Clientes e vendas', tabelas: ['contas', 'oportunidades', 'propostas', 'atividades', 'metas', 'planos'] },
   { nome: 'Marketing', tabelas: ['campanhas', 'criativos', 'leadsmkt', 'verbamkt', 'integracoes'] },
-  { nome: 'Atendimento', tabelas: ['chamados', 'membrosclientes', 'dadosclientes', 'vercomo', 'artigos'] },
+  { nome: 'Atendimento', tabelas: ['chamados', 'problemas', 'membrosclientes', 'dadosclientes', 'vercomo', 'artigos'] },
   { nome: 'Contratos e jurídico', tabelas: ['contratos', 'lgpd'] },
   { nome: 'Financeiro', tabelas: ['faturas', 'custos'] },
   { nome: 'Operação de IA', tabelas: ['agentes', 'consumo', 'implantacoes', 'incidentes', 'personalizacao'] },
@@ -242,6 +250,21 @@ export const NIVEIS: { valor: Nivel; nome: string; explicacao: string }[] = [
   { valor: 2, nome: 'Equipe', explicacao: 'Registros de qualquer pessoa das mesmas equipes' },
   { valor: 3, nome: 'Tudo', explicacao: 'Todos os registros da empresa' },
 ]
+
+// O que cada nível quer dizer em cada privilégio (aparece ao passar o mouse na matriz)
+const EXPLICA: Record<Privilegio, [string, string, string, string]> = {
+  ler: ['Não vê', 'Vê só o que é da própria pessoa', 'Vê o que é das equipes dela', 'Vê tudo da empresa'],
+  criar: ['Não cria', 'Cria só para si', 'Cria para as equipes dela e para as equipes liberadas', 'Cria para qualquer pessoa ou equipe'],
+  editar: ['Não muda', 'Muda só o que é da própria pessoa', 'Muda o que é das equipes dela', 'Muda tudo da empresa'],
+  apagar: ['Não apaga', 'Apaga só o que é da própria pessoa', 'Apaga o que é das equipes dela', 'Apaga qualquer um'],
+  atribuir: ['Não assume nem passa adiante', 'Só assume para si', 'Passa para colegas das equipes dela e para as equipes liberadas', 'Passa para qualquer pessoa ou equipe'],
+}
+const EXPLICA_USUARIOS: Partial<Record<Privilegio, [string, string, string, string]>> = {
+  criar: ['Não libera cadastro novo', 'Libera cadastro novo nas equipes dela', 'Libera cadastro novo nas equipes dela', 'Libera cadastro novo em qualquer equipe que não seja protegida'],
+  editar: ['Não bloqueia ninguém', 'Bloqueia gente das equipes dela', 'Bloqueia gente das equipes dela', 'Bloqueia qualquer pessoa, menos administrador e equipe protegida'],
+  atribuir: ['Não entrega acesso', 'Coloca e tira gente só das equipes dela', 'Coloca e tira gente só das equipes dela', 'Entrega acesso de qualquer equipe que não seja protegida'],
+}
+export const explicarNivel = (t: TabelaId, p: Privilegio, n: Nivel) => ((t === 'usuarios' && EXPLICA_USUARIOS[p]) || EXPLICA[p])[n]
 
 export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: string }[] = [
   { id: 'contas.desconto', tabela: 'contas', nome: 'Desconto da conta', porque: 'Negociação comercial' },
@@ -309,19 +332,13 @@ export function contarAcessos(a: Acessos) {
   return { apps: a.apps.length, tabelas, campos }
 }
 
-// Limita o que alguém pode conceder ao que ele mesmo tem (o Dynamics faz igual:
-// ninguém dá a outra pessoa mais acesso do que possui).
-export function limitar(a: Acessos, teto: Acessos): Acessos {
-  return {
-    apps: a.apps.filter((x) => teto.apps.includes(x)),
-    tabelas: Object.fromEntries(
-      Object.entries(a.tabelas).map(([t, privs]) => [
-        t,
-        Object.fromEntries(Object.entries(privs ?? {}).map(([p, n]) => [p, Math.min(n ?? 0, nivelDe(teto, t as TabelaId, p as Privilegio))])),
-      ]),
-    ),
-    campos: Object.fromEntries(Object.entries(a.campos).map(([c, n]) => [c, Math.min(n ?? 0, campoDe(teto, c as CampoId))])),
+// O que há em "novo" acima do teto, comparado com o que já existia (só o que AUMENTA conta)
+export function passaDoTeto(antes: Acessos, novo: Acessos, teto: Acessos): boolean {
+  if (novo.apps.some((x) => !antes.apps.includes(x) && !teto.apps.includes(x))) return true
+  for (const [t, privs] of Object.entries(novo.tabelas) as [TabelaId, Partial<Record<Privilegio, Nivel>>][]) {
+    for (const [p, n] of Object.entries(privs) as [Privilegio, Nivel][]) if (n > nivelDe(antes, t, p) && n > nivelDe(teto, t, p)) return true
   }
+  return (Object.entries(novo.campos) as [CampoId, AcessoCampo][]).some(([c, n]) => n > campoDe(antes, c) && n > campoDe(teto, c))
 }
 
 export function mascarar(valor: string) {

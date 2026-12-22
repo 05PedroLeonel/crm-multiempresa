@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { TABELAS_META, campoMeta, opcoesCampo, tabelaMeta, NOME_TIPO_CAMPO, type CampoMeta, type TabelaMeta } from '../lib/metadados'
-import { OPERADORES, operadorInfo, executar, valorCelula, campoVisivel, filtroVazio, contarCondicoes, type Contexto } from '../lib/exibicoes'
+import { TABELAS_META, campoMeta, tabelaMeta, NOME_TIPO_CAMPO, type CampoMeta, type TabelaMeta } from '../lib/metadados'
+import { OPERADORES, operadorInfo, executar, valorCelula, campoVisivel, filtroVazio, contarCondicoes, opcoesVisiveis, type Contexto } from '../lib/exibicoes'
 import { Aviso, Gaveta, Segmentado, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL, dia } from '../data/seed'
 import type { Condicao, Exibicao, GrupoFiltro } from '../types'
-import { COMPORTAMENTO, type AcaoRegistro } from '../lib/acoes'
+import { COMPORTAMENTO, nomeAcao, type AcaoRegistro } from '../lib/acoes'
 import type { AppId } from '../lib/acessos'
 import { irPara } from './Clientes'
-import { abrirChamado } from '../lib/areas'
+import { abrirChamado, abrirProblema, nomeEquipe } from '../lib/areas'
+import type { Personalizavel } from '../lib/regras'
 
 // ---------------------------------------------------------------------
 // Contexto do usuário para rodar exibições
@@ -22,12 +23,39 @@ export function useContexto(): Contexto | null {
 export function usePersonalizacao() {
   const { banco, usuario } = useDados()
   const acesso = useAcesso()
-  const podePublicar = acesso.nivel('personalizacao', 'editar') > 0
-  const visivel = (x: { sistema: boolean; donoId?: string }) => x.sistema || x.donoId === usuario?.id
-  const podeEditar = (x: { sistema: boolean; donoId?: string }) => (x.sistema ? podePublicar : x.donoId === usuario?.id)
+  const soMeu = { sistema: false, donoId: usuario?.id }
+  const podeCriar = acesso.podePersonalizar('criar', soMeu)
+  const visivel = acesso.vePersonalizado
+  const podeEditar = (x: Personalizavel) => acesso.podePersonalizar('editar', x)
+  const podeApagar = (x: Personalizavel) => acesso.podePersonalizar('apagar', x)
   const tabelasLiberadas = TABELAS_META.filter((t) => acesso.nivel(t.acesso, 'ler') > 0)
   const exibicoes = banco.exibicoes.filter(visivel)
-  return { podePublicar, visivel, podeEditar, tabelasLiberadas, exibicoes }
+  return { podeCriar, visivel, podeEditar, podeApagar, tabelasLiberadas, exibicoes }
+}
+
+// Etiqueta de quem vê: do sistema, da equipe ou só da pessoa
+export function TagQuemVe({ x, meu = 'Meu', sistema }: { x: Personalizavel; meu?: string; sistema?: string }) {
+  const { banco } = useDados()
+  if (x.sistema) return sistema ? <Tag cor="roxo">{sistema}</Tag> : null
+  return x.equipeId ? <Tag cor="teal">{nomeEquipe(banco, x.equipeId)}</Tag> : <Tag cor="azul">{meu}</Tag>
+}
+
+// Quem vê a exibição ou o painel. Só mostra o que o nível de "Personalização do sistema" da pessoa deixa.
+export function QuemVe({ x, p, onChange }: { x: Personalizavel; p: 'criar' | 'editar'; onChange: (m: Personalizavel) => void }) {
+  const { banco, usuario } = useDados()
+  const acesso = useAcesso()
+  const equipes = banco.equipes.filter((e) => acesso.podePersonalizar(p, { sistema: false, equipeId: e.id }) && (usuario?.admin || usuario?.equipes.includes(e.id)))
+  const todos = acesso.podePersonalizar(p, { sistema: true })
+  if (!equipes.length && !todos) return null
+  return (
+    <label className="campo curto-quem">Quem vê
+      <select value={x.sistema ? 'todos' : x.equipeId ?? 'eu'} onChange={(e) => { const v = e.target.value; onChange(v === 'todos' ? { sistema: true, donoId: undefined, equipeId: undefined } : { sistema: false, donoId: usuario?.id, equipeId: v === 'eu' ? undefined : v }) }}>
+        <option value="eu">Só eu</option>
+        {equipes.map((e) => <option key={e.id} value={e.id}>Equipe {e.nome}</option>)}
+        {todos && <option value="todos">Todos da LN</option>}
+      </select>
+    </label>
+  )
 }
 
 // ---------------------------------------------------------------------
@@ -39,7 +67,7 @@ export function useAcoesRegistro() {
   const acoesDe = (t: TabelaMeta, r: unknown): AcaoRegistro[] => {
     const c = COMPORTAMENTO[t.id]
     if (!c || !usuario) return []
-    return c.acoes.filter((a) => a.disponivel(r, usuario) && acesso.pode(a.tabela, a.privilegio, r as { id: string }))
+    return c.acoes.filter((a) => a.disponivel(r, usuario) && (a.permitido ? a.permitido(acesso, r) : acesso.pode(a.tabela, a.privilegio, r as { id: string })))
   }
   // Para onde o clique leva. null = a pessoa não tem o aplicativo daquele registro.
   const rota = (t: TabelaMeta, r: unknown) => {
@@ -50,17 +78,19 @@ export function useAcoesRegistro() {
     if (t.id === 'contas' && !acesso.temApp('atendimento')) destino = destino.replace('atendimento/clientes', 'vendas/contas')
     return acesso.temApp(destino.split('/')[0] as AppId) ? destino : null
   }
+  const abrir = (t: TabelaMeta, r: unknown) => { const d = rota(t, r); const id = (r as { id: string }).id; if (d === 'aqui') (COMPORTAMENTO[t.id].abrirAqui === 'problema' ? abrirProblema : abrirChamado)(id); else if (d) irPara(d) }
   const executar = (a: AcaoRegistro, t: TabelaMeta, r: unknown) => {
     if (!usuario) return
+    if (a.soAbre) return abrir(t, r)
     const titulo = t.titulo(r, banco)
-    alterar((b) => a.executar(b, r, usuario), a.auditoria, `${t.nome}: ${titulo}`, ((r as { contaId?: string }).contaId) ?? EMPRESA_PRINCIPAL)
+    alterar((b) => a.executar(b, r, usuario), a.auditoria, `${t.nome}: ${titulo}`, ((r as { contaId?: string }).contaId) ?? EMPRESA_PRINCIPAL, 'dados', a.efeitos)
   }
   const responsavel = (t: TabelaMeta, r: unknown) => {
     const campo = COMPORTAMENTO[t.id]?.responsavel
     const id = campo ? (r as Record<string, string | undefined>)[campo] : undefined
     return campo ? { id, nome: id ? banco.membros.find((m) => m.id === id)?.nome : undefined, sou: id === usuario?.id } : null
   }
-  return { acoesDe, rota, executar, responsavel, abrir: (t: TabelaMeta, r: unknown) => { const d = rota(t, r); if (d === 'aqui') abrirChamado((r as { id: string }).id); else if (d) irPara(d) } }
+  return { acoesDe, rota, executar, responsavel, abrir }
 }
 
 export function BotoesAcao({ tabela, registro, compacto }: { tabela: TabelaMeta; registro: unknown; compacto?: boolean }) {
@@ -69,7 +99,7 @@ export function BotoesAcao({ tabela, registro, compacto }: { tabela: TabelaMeta;
   if (!acoes.length) return null
   return (
     <span className="botoes-acao" onClick={(e) => e.stopPropagation()}>
-      {acoes.slice(0, compacto ? 2 : 3).map((a) => <button key={a.id} className={a.principal ? 'pequeno' : 'secundario pequeno'} onClick={() => executar(a, tabela, registro)}>{a.nome}</button>)}
+      {acoes.slice(0, compacto ? 2 : 3).map((a) => <button key={a.id} className={a.principal ? 'pequeno' : 'secundario pequeno'} onClick={() => executar(a, tabela, registro)}>{nomeAcao(a, registro)}</button>)}
     </span>
   )
 }
@@ -124,9 +154,9 @@ function valorPadrao(c: CampoMeta, op: Condicao['operador']): Condicao['valor'] 
 }
 
 function LinhaCondicao({ cond, tabela, campos, mudar, tirar }: { cond: Condicao; tabela: TabelaMeta; campos: CampoMeta[]; mudar: (c: Condicao) => void; tirar: () => void }) {
-  const { banco } = useDados()
+  const ctx = useContexto()
   const c = campoMeta(tabela, cond.campo)
-  if (!c) return null
+  if (!c || !ctx) return null
   const info = operadorInfo(c.tipo, cond.operador)
   const lista = Array.isArray(cond.valor) ? cond.valor : []
   const tipoInput = c.tipo === 'data' ? 'date' : c.tipo === 'numero' || c.tipo === 'moeda' ? 'number' : 'text'
@@ -144,7 +174,7 @@ function LinhaCondicao({ cond, tabela, campos, mudar, tirar }: { cond: Condicao;
         {info.valor === 'dias' && <><input type="number" min={0} className="curto" value={Number(cond.valor ?? 0)} aria-label="Dias" onChange={(e) => mudar({ ...cond, valor: Number(e.target.value) })} /><span className="mini">dias</span></>}
         {info.valor === 'lista' && (
           <div className="chips-escolha">
-            {opcoesCampo(banco, c).filter((o) => c.ref !== 'contas' || o.valor !== EMPRESA_PRINCIPAL || tabela.id === 'chamados').map((o) => (
+            {opcoesVisiveis(ctx, c).filter((o) => c.ref !== 'contas' || o.valor !== EMPRESA_PRINCIPAL || tabela.id === 'chamados').map((o) => (
               <button key={o.valor} type="button" className={`chip ${lista.includes(o.valor) ? 'ativo' : ''}`} onClick={() => mudar({ ...cond, valor: lista.includes(o.valor) ? lista.filter((x) => x !== o.valor) : [...lista, o.valor] })}>{o.nome}</button>
             ))}
           </div>
@@ -189,9 +219,10 @@ export function EditorFiltro({ grupo, tabela, campos, mudar, tirar, nivel = 0 }:
 export function EditorExibicao({ inicial, tabelaInicial, onSalvar, onCancelar }: { inicial?: Exibicao; tabelaInicial?: string; onSalvar: (e: Exibicao) => void; onCancelar: () => void }) {
   const { usuario, alterar } = useDados()
   const ctx = useContexto()
-  const { podePublicar, tabelasLiberadas, podeEditar } = usePersonalizacao()
+  const acesso = useAcesso()
+  const { tabelasLiberadas, podeEditar } = usePersonalizacao()
   const editando = !!inicial && podeEditar(inicial)
-  const [ex, setEx] = useState<Exibicao>(() => inicial ? { ...inicial, ...(editando ? {} : { id: '', nome: `${inicial.nome} (cópia)`, sistema: false, donoId: usuario?.id }) } : {
+  const [ex, setEx] = useState<Exibicao>(() => inicial ? { ...inicial, ...(editando ? {} : { id: '', nome: `${inicial.nome} (cópia)`, sistema: false, donoId: usuario?.id, equipeId: undefined }) } : {
     id: '', nome: '', tabela: tabelaInicial ?? tabelasLiberadas[0]?.id ?? 'chamados', colunas: [], filtro: filtroVazio(), sistema: false, donoId: usuario?.id, atualizadaEm: '',
   })
   const tabela = tabelaMeta(ex.tabela)
@@ -204,8 +235,8 @@ export function EditorExibicao({ inicial, tabelaInicial, onSalvar, onCancelar }:
   function salvar() {
     if (!ex.nome.trim()) return
     const final: Exibicao = { ...ex, nome: ex.nome.trim(), colunas, id: ex.id || novoId('ex'), atualizadaEm: new Date().toISOString(), donoId: ex.sistema ? undefined : ex.donoId ?? usuario?.id }
-    alterar((b) => ({ ...b, exibicoes: b.exibicoes.some((x) => x.id === final.id) ? b.exibicoes.map((x) => (x.id === final.id ? final : x)) : [...b.exibicoes, final] }), ex.id ? 'Exibição alterada' : 'Exibição criada', `${final.nome} · ${tabela!.plural}${final.sistema ? ' · para todos' : ' · pessoal'}`, EMPRESA_PRINCIPAL)
-    onSalvar(final)
+    const salvou = alterar((b) => ({ ...b, exibicoes: b.exibicoes.some((x) => x.id === final.id) ? b.exibicoes.map((x) => (x.id === final.id ? final : x)) : [...b.exibicoes, final] }), ex.id ? 'Exibição alterada' : 'Exibição criada', `${final.nome} · ${tabela!.plural}${final.sistema ? ' · para todos' : final.equipeId ? ' · para a equipe' : ' · pessoal'}`, EMPRESA_PRINCIPAL)
+    if (salvou) onSalvar(final)
   }
 
   return (
@@ -252,8 +283,20 @@ export function EditorExibicao({ inicial, tabelaInicial, onSalvar, onCancelar }:
 
         <h3>Quem usa</h3>
         <div className="opcoes-publicar">
-          <label className="opcao-radio"><input type="radio" checked={!ex.sistema} onChange={() => setEx({ ...ex, sistema: false })} /> <span><strong>Só eu</strong><span className="mini">Aparece só para você nos painéis</span></span></label>
-          <label className={`opcao-radio ${podePublicar ? '' : 'desabilitada'}`}><input type="radio" disabled={!podePublicar} checked={ex.sistema} onChange={() => setEx({ ...ex, sistema: true })} /> <span><strong>Todos da LN</strong><span className="mini">{podePublicar ? 'Cada pessoa vê só os registros que os acessos dela permitem' : 'Precisa do acesso “Personalização do sistema”'}</span></span></label>
+          {([
+            { id: 'eu', nome: 'Só eu', texto: 'Aparece só para você nos painéis', x: { sistema: false, donoId: usuario?.id } },
+            ...(usuario?.equipes ?? []).map((id) => ({ id, nome: `Equipe ${nomeEquipe(ctx.banco, id)}`, texto: 'Aparece para quem é dessa equipe', x: { sistema: false, donoId: usuario?.id, equipeId: id } })),
+            { id: 'todos', nome: 'Todos da LN', texto: 'Cada pessoa vê só os registros que os acessos dela permitem', x: { sistema: true } },
+          ] as { id: string; nome: string; texto: string; x: Personalizavel }[]).map((o) => {
+            const livre = acesso.podePersonalizar(ex.id ? 'editar' : 'criar', o.x)
+            const marcado = (ex.sistema ? 'todos' : ex.equipeId ?? 'eu') === o.id
+            return (
+              <label key={o.id} className={`opcao-radio ${livre || marcado ? '' : 'desabilitada'}`}>
+                <input type="radio" disabled={!livre && !marcado} checked={marcado} onChange={() => setEx({ ...ex, sistema: o.x.sistema, donoId: o.x.donoId, equipeId: o.x.equipeId })} />
+                <span><strong>{o.nome}</strong><span className="mini">{livre || marcado ? o.texto : 'Precisa de um nível maior em “Personalização do sistema”, no Painel de Acessos'}</span></span>
+              </label>
+            )
+          })}
         </div>
 
         <div className="form-linha espaco-topo">

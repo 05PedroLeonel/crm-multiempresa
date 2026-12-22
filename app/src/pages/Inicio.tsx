@@ -6,6 +6,8 @@ import { APPS, type AppId, type TabelaId } from '../lib/acessos'
 import { numero, reais } from '../lib/formato'
 import { DA_AREA, NOME_AREA, resumirArea, resumirEmpresa, type AtencaoResumo, type Leitor, type ResumoArea } from '../lib/resumos'
 import { executar } from '../lib/exibicoes'
+import { pedidosDeAcesso } from '../lib/chamados'
+import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
 import { Painel, Tag } from '../components/ui'
 import { GraficoBarras, GraficoColunas, GraficoLinha } from '../components/graficos'
 import { TONS } from '../components/anuncio'
@@ -34,6 +36,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
   ]
   const atual = abas.find((a) => a.id === exibicao) ?? abas[0]
   const negada = exibicao && !abas.some((a) => a.id === exibicao)
+  const meuPedido = pedidosDeAcesso(banco).find((p) => p.membro.id === u.id)?.chamado
 
   // O que esta pessoa pode ver
   const meu = useMemo<Leitor>(() => ({ ve: (t) => acesso.pode(t, 'ler'), lista: (t, l) => acesso.filtrar(t, l), campo: acesso.campo, nomes: () => true }), [acesso])
@@ -59,7 +62,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
         </div>
         <div className="atalhos">
           {acesso.temApp('vendas') && acesso.pode('oportunidades', 'criar') && <a className="botao-link secundario" href="#/vendas/oportunidades">Nova oportunidade</a>}
-          {acesso.temApp('atendimento') && acesso.pode('chamados', 'criar') && <a className="botao-link secundario" href="#/atendimento/fila">Novo chamado</a>}
+          {acesso.temApp('atendimento') && acesso.pode('chamados', 'criar') && acesso.areasDe('atendimento').some((a) => a.id === 'fila') && <a className="botao-link secundario" href="#/atendimento/fila">Novo chamado</a>}
           <a className="botao-link" href="#/ajuda">Pedir ajuda a outra área</a>
         </div>
       </header>
@@ -74,7 +77,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
         </nav>
       )}
 
-      {!atual ? <p className="vazio">Você ainda não tem acesso a nenhum aplicativo. Fale com um administrador ou abra um pedido na Central de ajuda.</p>
+      {!atual ? <p className="vazio">Você ainda não tem acesso a nenhum aplicativo. {meuPedido ? `O seu pedido (${meuPedido.numero}) está com ${nomeEquipe(banco, meuPedido.equipeId)}: assim que escolherem as suas equipes, eles aparecem aqui.` : 'Peça na Central de ajuda, no assunto “Acesso a sistema”.'}</p>
         : atual.id === 'geral' ? <GeralEmpresa leitor={tudo} />
           : atual.id === 'minhas' ? <MinhasAreas leitor={meu} apps={ORDEM.filter((id) => apps.some((a) => a.id === id))} />
             : <VisaoArea r={resumirArea(banco, meu, atual.app!)} />}
@@ -199,11 +202,18 @@ function ListaAtencao({ itens, limite, vazio, semArea }: { itens: AtencaoResumo[
 // Uma área
 // ---------------------------------------------------------------------
 function VisaoArea({ r }: { r: ResumoArea }) {
+  const { banco } = useDados()
   const acesso = useAcesso()
   const app = APPS.find((a) => a.id === r.app)!
   const cor = TONS[COR_AREA[r.app]]
   const naFila = useFila(r.app)
   const alcance = ALCANCE[acesso.nivel(TABELA_BASE[r.app], 'ler')]
+  const areas = acesso.areasDe(r.app)
+  const temPainel = areas.some((a) => a.id === 'paineis')
+  // Acessos não tem painel: o pedido é atendido por quem entrega acesso, na fila dele
+  const entrega = r.app === 'acessos' ? equipeDeAcesso(banco) : undefined
+  const pedidos = pedidosDeAcesso(banco).length
+  const veFila = !!entrega && acesso.temApp('atendimento') && acesso.equipesDoApp('atendimento').some((e) => e.id === entrega.id)
   return (
     <div className="visao-area" style={{ ['--s1' as string]: cor.medio, ['--claro' as string]: cor.claro, ['--forte' as string]: cor.forte }}>
       <section className="faixa-area">
@@ -219,8 +229,9 @@ function VisaoArea({ r }: { r: ResumoArea }) {
       <div className="duas-colunas alinhar-topo">
         <Painel titulo="O que pede atenção"><ListaAtencao itens={r.atencao} limite={6} vazio="Tudo em ordem por aqui." semArea /></Painel>
         <Painel titulo="Onde resolver">
-          <a className="ir-painel" href={`#/${r.app}/paineis`}><span className="linha-principal"><strong>Painel {DA_AREA[r.app]}</strong><span className="mini">{naFila === 0 ? 'Fila vazia agora' : `${numero(naFila)} ${naFila === 1 ? 'item' : 'itens'} na fila para assumir ou resolver`}</span></span><span className="seta">›</span></a>
-          <div className="chips-areas">{acesso.areasDe(r.app).filter((a) => a.id !== 'paineis').map((a) => <a key={a.id} href={`#/${r.app}/${a.id}`}>{a.nome}</a>)}</div>
+          {temPainel && <a className="ir-painel" href={`#/${r.app}/paineis`}><span className="linha-principal"><strong>{r.app === 'atendimento' ? 'Painel do Agente' : `Painel ${DA_AREA[r.app]}`}</strong><span className="mini">{naFila === 0 ? 'Fila vazia agora' : `${numero(naFila)} ${naFila === 1 ? 'item' : 'itens'} na fila para assumir ou resolver`}</span></span><span className="seta">›</span></a>}
+          {entrega && <a className="ir-painel" href={veFila ? '#/atendimento/paineis' : '#/acessos/solicitacoes'}><span className="linha-principal"><strong>{veFila ? 'Painel do Agente' : 'Pedidos de acesso'}</strong><span className="mini">{pedidos === 0 ? `Nenhum pedido de acesso em aberto. Quem atende é a equipe ${entrega.nome}` : `${pedidos} ${pedidos === 1 ? 'pedido' : 'pedidos'} de acesso com a equipe ${entrega.nome}`}</span></span><span className="seta">›</span></a>}
+          <div className="chips-areas">{areas.filter((a) => a.id !== 'paineis').map((a) => <a key={a.id} href={`#/${r.app}/${a.id}`}>{a.nome}</a>)}</div>
         </Painel>
       </div>
     </div>

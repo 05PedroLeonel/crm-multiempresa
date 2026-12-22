@@ -17,6 +17,14 @@ export interface Conta {
   observacao?: string
 }
 
+// O que a equipe recebe. Sem fila, ela não aparece como destino de chamado nem de ocorrência.
+export interface FilaEquipe {
+  app: AppId // em qual aplicativo a fila aparece
+  atende: 'clientes' | 'interno' | 'ambos'
+  ajuda: string // uma linha dizendo com o que ela ajuda (aparece na Central de ajuda)
+  assuntos: string[] // opções de assunto das ocorrências internas
+}
+
 export interface Equipe {
   id: string
   nome: string
@@ -24,6 +32,9 @@ export interface Equipe {
   cor: CorEquipe
   acessos: Acessos
   criadaEm: string
+  fila?: FilaEquipe
+  enviaPara: string[] // além dela mesma, para quais equipes pode mandar (nível "Equipe" em Criar e Atribuir)
+  protegida?: boolean // só um administrador coloca ou tira gente
 }
 
 export interface Membro {
@@ -108,10 +119,12 @@ export interface Consumo {
   custoWhats: number
 }
 
-export type StatusChamado = 'triagem' | 'proposta' | 'aprovado' | 'desenvolvimento' | 'entregue' | 'recusado'
+// triagem = ninguém pegou · desenvolvimento = alguém está cuidando · aguardando = falta o solicitante responder
+export type StatusChamado = 'triagem' | 'desenvolvimento' | 'aguardando' | 'proposta' | 'aprovado' | 'entregue' | 'recusado'
 
 export interface Chamado {
   id: string
+  numero: string // CH-0001 (cliente) ou OC-0001 (ocorrência interna)
   contaId: string
   titulo: string
   descricao: string
@@ -124,14 +137,39 @@ export interface Chamado {
   status: StatusChamado
   prioridade: 'baixa' | 'media' | 'alta'
   equipeId?: string // fila
+  passouPor?: string[] // equipes que já cuidaram dele: continuam acompanhando, sem mexer
   responsavelId?: string
   criadoEm: string
   prazo: string
   primeiraRespostaEm?: string
   resolvidoEm?: string
+  pausadoEm?: string // desde quando espera o solicitante (o prazo para de correr)
+  pausaMs?: number // quanto tempo já ficou parado esperando o solicitante
   avaliacao?: number // 1 a 5, dada pelo solicitante
   valorProjeto?: number
   valorMensal?: number
+  problemaId?: string // faz parte de um problema conhecido
+  membroId?: string // pedido de acesso: quem vai receber (quando não é o próprio solicitante)
+}
+
+// Várias ocorrências com a mesma causa
+export type StatusProblema = 'identificado' | 'aguardando' | 'assistida' | 'resolvido'
+
+export interface Problema {
+  id: string
+  numero: string // PB-0001
+  titulo: string
+  descricao: string
+  causa?: string
+  contorno?: string // o que dizer ou fazer enquanto não resolve
+  status: StatusProblema
+  prioridade: 'baixa' | 'media' | 'alta'
+  equipeId: string
+  responsavelId?: string
+  passouPor?: string[] // equipes que já cuidaram: continuam acompanhando
+  criadoPorId?: string
+  criadoEm: string
+  resolvidoEm?: string
 }
 
 export interface Fatura {
@@ -300,6 +338,7 @@ export interface Configuracoes {
     sessaoDias: number
     bloquearAposInatividadeDias: number
     revisaoAcessosMeses: number
+    ajudaPara: string[] // equipes para quem qualquer colaborador pode abrir ocorrência, mesmo sem outro acesso
   }
   marketing: ConfigMarketing
 }
@@ -457,8 +496,9 @@ export interface Exibicao {
   colunas: string[]
   filtro: GrupoFiltro
   ordem?: { campo: string; direcao: 'asc' | 'desc' }
-  sistema: boolean // true = vale para todos; false = pessoal
+  sistema: boolean // true = vale para todos; false = pessoal ou de uma equipe
   donoId?: string
+  equipeId?: string // preenchido = só esta equipe vê
   atualizadaEm: string
 }
 
@@ -490,6 +530,7 @@ export interface Painel {
   componentes: ComponentePainel[]
   sistema: boolean
   donoId?: string
+  equipeId?: string // preenchido = só esta equipe vê
   atualizadoEm: string
 }
 
@@ -503,6 +544,7 @@ export interface Banco {
   agentes: Agente[]
   consumo: Consumo[]
   chamados: Chamado[]
+  problemas: Problema[]
   faturas: Fatura[]
   contatos: Contato[]
   vendas: Venda[]

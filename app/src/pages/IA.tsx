@@ -183,12 +183,12 @@ export function Implantacoes({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar } = useDados()
   const acesso = useAcesso()
   const [aberta, setAberta] = useState<string | null>(abrirId ?? null)
-  const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo' && (m.equipes.includes('eq-ia') || m.admin))
+  const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
   const lista = banco.implantacoes
   const imp = lista.find((i) => i.id === aberta)
   const nomeConta = (id: string) => banco.contas.find((c) => c.id === id)?.nome ?? id
   const pode = acesso.pode('implantacoes', 'editar')
-  const mudar = (i: Implantacao, m: Partial<Implantacao>, acao: string) => alterar((b) => ({ ...b, implantacoes: b.implantacoes.map((x) => (x.id === i.id ? { ...x, ...m } : x)), agentes: m.etapa === 'publicado' && i.agenteId ? b.agentes.map((a) => (a.id === i.agenteId ? { ...a, status: 'ativo' } : a)) : b.agentes }), acao, `${i.titulo}`, i.contaId)
+  const mudar = (i: Implantacao, m: Partial<Implantacao>, acao: string) => alterar((b) => ({ ...b, implantacoes: b.implantacoes.map((x) => (x.id === i.id ? { ...x, ...m } : x)), agentes: m.etapa === 'publicado' && i.agenteId ? b.agentes.map((a) => (a.id === i.agenteId ? { ...a, status: 'ativo' } : a)) : b.agentes }), acao, `${i.titulo}`, i.contaId, 'dados', ['agentes']) // publicado: o agente entra no ar sozinho
 
   return (
     <>
@@ -218,7 +218,7 @@ export function Implantacoes({ abrirId }: { abrirId?: string } = {}) {
       <Gaveta aberta={!!imp} titulo={imp?.titulo ?? ''} sub={imp ? `${nomeConta(imp.contaId)} · aberta em ${data(imp.criadaEm)}` : ''} onFechar={() => setAberta(null)}>
         {imp && (
           <>
-            <label className="campo">Responsável<select disabled={!pode} value={imp.responsavelId ?? ''} onChange={(e) => mudar(imp, { responsavelId: e.target.value || undefined }, 'Responsável da implantação')}><option value="">Ninguém</option>{internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
+            <label className="campo">Responsável<select disabled={acesso.pessoasPara('implantacoes', imp).length === 0} value={imp.responsavelId ?? ''} onChange={(e) => mudar(imp, { responsavelId: e.target.value || undefined }, 'Responsável da implantação')}><option value="">Ninguém</option>{[...new Set([...acesso.pessoasPara('implantacoes', imp), ...internos.filter((m) => m.id === imp.responsavelId)])].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
             <h3>Checklist</h3>
             <ul className="checklist">
               {imp.checklist.map((c, k) => (
@@ -244,6 +244,8 @@ export function Implantacoes({ abrirId }: { abrirId?: string } = {}) {
 function ListaIncidentes({ itens }: { itens: Incidente[] }) {
   const { banco, alterar } = useDados()
   const acesso = useAcesso()
+  const nome = (id?: string) => banco.membros.find((m) => m.id === id)?.nome
+  const quem = (i: Incidente, id: string) => alterar((b) => ({ ...b, incidentes: b.incidentes.map((x) => (x.id === i.id ? { ...x, responsavelId: id || undefined } : x)) }), 'Responsável do incidente', `${i.descricao} · ${nome(id) ?? 'ninguém'}`, i.contaId)
   return (
     <ul className="lista-pessoas">
       {itens.sort((a, b) => Number(a.resolvido) - Number(b.resolvido) || b.quando.localeCompare(a.quando)).map((i) => {
@@ -251,8 +253,9 @@ function ListaIncidentes({ itens }: { itens: Incidente[] }) {
         return (
           <li key={i.id}>
             <span className={`marca-tom ${i.resolvido ? 'verde' : i.tipo === 'fora_do_ar' ? 'vermelho' : 'ambar'}`} />
-            <span className="linha-principal"><strong>{NOME_INCIDENTE[i.tipo]}: {i.descricao}</strong><span className="mini">{ag?.nome} · {banco.contas.find((c) => c.id === i.contaId)?.nome} · {dataHora(i.quando)}</span></span>
-            {i.resolvido ? <Tag cor="verde">Resolvido</Tag> : acesso.pode('incidentes', 'editar') ? <button className="secundario" onClick={() => alterar((b) => ({ ...b, incidentes: b.incidentes.map((x) => (x.id === i.id ? { ...x, resolvido: true } : x)) }), 'Incidente resolvido', i.descricao, i.contaId)}>Marcar resolvido</button> : <Tag cor="ambar">Aberto</Tag>}
+            <span className="linha-principal"><strong>{NOME_INCIDENTE[i.tipo]}: {i.descricao}</strong><span className="mini">{ag?.nome} · {banco.contas.find((c) => c.id === i.contaId)?.nome} · {dataHora(i.quando)}{i.responsavelId ? ` · com ${nome(i.responsavelId)}` : ''}</span></span>
+            {!i.resolvido && acesso.pessoasPara('incidentes', i).length > 0 && <select value={i.responsavelId ?? ''} aria-label="Responsável" onChange={(e) => quem(i, e.target.value)}><option value="">Sem responsável</option>{[...new Set([...acesso.pessoasPara('incidentes', i), ...banco.membros.filter((m) => m.id === i.responsavelId)])].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select>}
+            {i.resolvido ? <Tag cor="verde">Resolvido</Tag> :  acesso.pode('incidentes', 'editar', i) ? <button className="secundario" onClick={() => alterar((b) => ({ ...b, incidentes: b.incidentes.map((x) => (x.id === i.id ? { ...x, resolvido: true } : x)) }), 'Incidente resolvido', i.descricao, i.contaId)}>Marcar resolvido</button> : <Tag cor="ambar">Aberto</Tag>}
           </li>
         )
       })}
@@ -271,7 +274,8 @@ export function Incidentes() {
   function criar() {
     const ag = banco.agentes.find((a) => a.id === f.agenteId)
     if (!ag || !f.descricao.trim()) return
-    alterar((b) => ({ ...b, incidentes: [{ id: novoId('inc'), agenteId: ag.id, contaId: ag.contaId, quando: new Date().toISOString(), tipo: f.tipo, descricao: f.descricao.trim(), resolvido: false }, ...b.incidentes] }), 'Incidente registrado', `${NOME_INCIDENTE[f.tipo]} · ${ag.nome}`, ag.contaId)
+    const foi = alterar((b) => ({ ...b, incidentes: [{ id: novoId('inc'), agenteId: ag.id, contaId: ag.contaId, quando: new Date().toISOString(), tipo: f.tipo, descricao: f.descricao.trim(), resolvido: false }, ...b.incidentes] }), 'Incidente registrado', `${NOME_INCIDENTE[f.tipo]} · ${ag.nome}`, ag.contaId)
+    if (!foi) return
     setF({ agenteId: '', tipo: 'erro', descricao: '' })
     setNovo(false)
   }

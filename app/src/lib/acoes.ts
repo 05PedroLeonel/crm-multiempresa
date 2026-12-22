@@ -3,54 +3,74 @@
 // abrir no lugar certo do aplicativo e ações rápidas (assumir, resolver…).
 // Cada ação confere o Painel de Acessos antes de aparecer.
 // =====================================================================
-import type { Banco, Membro } from '../types'
+import type { Banco, Membro, Problema } from '../types'
 import type { Privilegio, TabelaId } from './acessos'
+import type { Acesso } from './store'
 import { encaminhar } from './marketing'
-import { aoAssumir } from './formato'
+import { novoId } from './datas'
+import { EQUIPE_N2 } from './areas'
+import * as ch from './chamados'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type R = any
 
 export interface AcaoRegistro {
   id: string
-  nome: string
+  nome: string | ((r: R) => string)
   principal?: boolean // botão de destaque (ex.: Assumir)
   tabela: TabelaId
   privilegio: Privilegio
+  permitido?: (a: Acesso, r: R) => boolean // quando não basta ter o privilégio no registro
   disponivel: (r: R, eu: Membro) => boolean
   executar: (b: Banco, r: R, eu: Membro) => Banco
   auditoria: string
+  efeitos?: (keyof Banco)[] // tabelas em que o sistema mexe sozinho por causa desta ação
+  soAbre?: boolean // o botão só abre o registro, onde a ação é concluída
 }
 
 export interface ComportamentoTabela {
   abrir?: (r: R) => string // rota do aplicativo
-  abrirAqui?: boolean // abre por cima da tela, sem trocar de aplicativo
+  abrirAqui?: 'chamado' | 'problema' // abre por cima da tela, sem trocar de aplicativo
   responsavel?: string // campo de "quem assumiu"
   acoes: AcaoRegistro[]
 }
 
-const agora = () => new Date().toISOString()
-const novoId = (prefixo: string) => `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-const em = <K extends keyof Banco>(b: Banco, lista: K, id: string, m: object): Banco => ({ ...b, [lista]: (b[lista] as unknown as { id: string }[]).map((x) => (x.id === id ? { ...x, ...m } : x)) })
-const aberto = (r: R) => !['entregue', 'recusado'].includes(r.status)
+export const nomeAcao = (a: AcaoRegistro, r: R) => (typeof a.nome === 'function' ? a.nome(r) : a.nome)
 
-const assumir = (lista: keyof Banco, tabela: TabelaId, campo = 'responsavelId', quando: (r: R) => boolean = () => true, privilegio: Privilegio = 'editar'): AcaoRegistro => ({
-  id: 'assumir', nome: 'Assumir', principal: true, tabela, privilegio,
-  disponivel: (r) => !r[campo] && quando(r), // com alguém já cuidando, a troca é feita abrindo o registro
+const em = <K extends keyof Banco>(b: Banco, lista: K, id: string, m: object): Banco => ({ ...b, [lista]: (b[lista] as unknown as { id: string }[]).map((x) => (x.id === id ? { ...x, ...m } : x)) })
+
+// Assumir é atribuir para si mesmo: só quando ninguém pegou. Com alguém já cuidando, a troca é feita abrindo o registro.
+const assumir = (lista: keyof Banco, tabela: TabelaId, campo = 'responsavelId', quando: (r: R) => boolean = () => true): AcaoRegistro => ({
+  id: 'assumir', nome: 'Assumir', principal: true, tabela, privilegio: 'atribuir',
+  permitido: (a, r) => a.podeAssumir(tabela, r),
+  disponivel: (r) => !r[campo] && quando(r),
   executar: (b, r, eu) => em(b, lista, r.id, { [campo]: eu.id }),
   auditoria: 'Assumiu pelo painel',
 })
+
+// Pedido de acesso não se resolve com um clique: quem entrega abre a ocorrência e escolhe as equipes
+const entregaAcesso = (a: Acesso, r: R) => ch.pedeAcesso(r) && a.pode('usuarios', 'atribuir') && a.pode('chamados', 'editar', r)
 
 const ETAPAS_IMPL = ['configurar', 'testar', 'homologar', 'publicado']
 
 export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
   chamados: {
-    abrirAqui: true,
+    abrirAqui: 'chamado',
     responsavel: 'responsavelId',
     acoes: [
-      { ...assumir('chamados', 'chamados', 'responsavelId', aberto), executar: (b, r, eu) => em(b, 'chamados', r.id, { responsavelId: eu.id, status: aoAssumir(r) }) },
-      { id: 'resolver', nome: 'Resolver', tabela: 'chamados', privilegio: 'editar', disponivel: (r, eu) => aberto(r) && r.responsavelId === eu.id, executar: (b, r) => em(b, 'chamados', r.id, { status: 'entregue', resolvidoEm: agora(), primeiraRespostaEm: r.primeiraRespostaEm ?? agora() }), auditoria: 'Chamado resolvido pelo painel' },
-      { id: 'escalar', nome: 'Escalar N2', tabela: 'chamados', privilegio: 'editar', disponivel: (r) => aberto(r) && r.nivel === 1 && r.origem === 'externo', executar: (b, r) => em(b, 'chamados', r.id, { nivel: 2, equipeId: 'eq-n2', responsavelId: undefined }), auditoria: 'Chamado escalado para o N2' },
+      { ...assumir('chamados', 'chamados', 'responsavelId', ch.emAberto), executar: (b, r, eu) => ch.mudarChamado(b, r.id, ch.assumir(r, eu)) },
+      { id: 'retomar', nome: 'Retomar', tabela: 'chamados', privilegio: 'editar', disponivel: (r, eu) => r.status === 'aguardando' && r.responsavelId === eu.id, executar: (b, r) => ch.mudarChamado(b, r.id, ch.retomar(r)), auditoria: 'Atendimento retomado pelo painel' },
+      { id: 'entregar', nome: 'Entregar acesso', tabela: 'usuarios', privilegio: 'atribuir', permitido: entregaAcesso, disponivel: (r, eu) => ch.emAberto(r) && r.status !== 'aguardando' && r.responsavelId === eu.id, soAbre: true, executar: (b) => b, auditoria: '' },
+      { id: 'resolver', nome: 'Resolver', tabela: 'chamados', privilegio: 'editar', permitido: (a, r) => a.pode('chamados', 'editar', r) && !entregaAcesso(a, r), disponivel: (r, eu) => ch.emAberto(r) && !ch.COM_SOLICITANTE.includes(r.status) && r.tipo !== 'sob_medida' && r.responsavelId === eu.id, executar: (b, r) => ch.mudarChamado(b, r.id, ch.resolver(r)), auditoria: 'Chamado resolvido pelo painel' },
+      { id: 'escalar', nome: 'Escalar N2', tabela: 'chamados', privilegio: 'atribuir', permitido: (a, r) => a.pode('chamados', 'atribuir', r) && a.podeMandarPara(EQUIPE_N2, 'atribuir'), disponivel: (r) => ch.emAberto(r) && r.nivel === 1 && r.origem === 'externo', executar: (b, r) => ch.mudarChamado(b, r.id, ch.passarPara(b, r, EQUIPE_N2)), auditoria: 'Chamado escalado para o N2' },
+    ],
+  },
+  problemas: {
+    abrirAqui: 'problema',
+    responsavel: 'responsavelId',
+    acoes: [
+      assumir('problemas', 'problemas', 'responsavelId', (r) => r.status !== 'resolvido'),
+      { id: 'andar', nome: (r) => ch.ACAO_PROBLEMA[(r as Problema).status], tabela: 'problemas', privilegio: 'editar', disponivel: (r, eu) => !!ch.proximoDoProblema(r) && r.responsavelId === eu.id, executar: (b, r) => ch.andarProblema(b, r, ch.proximoDoProblema(r)!), auditoria: 'Problema avançou pelo painel', efeitos: ['chamados', 'mensagens'] },
     ],
   },
   incidentes: {
@@ -69,8 +89,8 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
       {
         id: 'avancar', nome: 'Avançar etapa', tabela: 'implantacoes', privilegio: 'editar',
         disponivel: (r, eu) => r.responsavelId === eu.id && r.etapa !== 'publicado' && (r.etapa !== 'homologar' || r.checklist.every((c: { feito: boolean }) => c.feito)),
-        executar: (b, r) => em(b, 'implantacoes', r.id, { etapa: ETAPAS_IMPL[ETAPAS_IMPL.indexOf(r.etapa) + 1] }),
-        auditoria: 'Implantação avançou pelo painel',
+        executar: (b, r) => { const etapa = ETAPAS_IMPL[ETAPAS_IMPL.indexOf(r.etapa) + 1]; const nb = em(b, 'implantacoes', r.id, { etapa }); return etapa === 'publicado' && r.agenteId ? em(nb, 'agentes', r.agenteId, { status: 'ativo' }) : nb },
+        auditoria: 'Implantação avançou pelo painel', efeitos: ['agentes'],
       },
     ],
   },
@@ -85,7 +105,7 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
   oportunidades: {
     abrir: (r) => `vendas/oportunidades/${r.id}`,
     responsavel: 'donoId',
-    acoes: [assumir('oportunidades', 'oportunidades', 'donoId', (r) => !r.donoId && !['ganha', 'perdida'].includes(r.etapa), 'atribuir')],
+    acoes: [assumir('oportunidades', 'oportunidades', 'donoId', (r) => !['ganha', 'perdida'].includes(r.etapa))],
   },
   atividades: {
     abrir: () => 'vendas/atividades',
@@ -100,7 +120,7 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
     abrir: (r) => `atendimento/clientes/${r.contaId}`,
     acoes: [{ id: 'aprovar', nome: 'Aprovar', principal: true, tabela: 'membrosclientes', privilegio: 'editar', disponivel: (r) => r.status === 'pendente', executar: (b, r) => em(b, 'membros', r.id, { status: 'ativo' }), auditoria: 'Usuário de cliente aprovado pelo painel' }],
   },
-  usuarios: { abrir: (r) => (r.status === 'pendente' ? 'acessos/solicitacoes' : 'acessos/usuarios'), acoes: [] },
+  usuarios: { abrir: (r) => (r.status === 'pendente' ? 'acessos/solicitacoes' : `acessos/usuarios/${r.id}`), acoes: [] },
   propostas: { abrir: (r) => `vendas/propostas/${r.id}`, acoes: [] },
   contratos: { abrir: (r) => `contratos/contratos/${r.id}`, acoes: [] },
   campanhas: {
@@ -115,7 +135,7 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
     abrir: (r) => `marketing/criativos/${r.id}`,
     responsavel: 'responsavelId',
     acoes: [
-      assumir('criativos', 'criativos', 'responsavelId', (r) => ['ideia', 'producao', 'reprovado'].includes(r.status) && !r.responsavelId),
+      assumir('criativos', 'criativos', 'responsavelId', (r) => ['ideia', 'producao', 'reprovado'].includes(r.status)),
       { id: 'aprovar', nome: 'Aprovar', principal: true, tabela: 'criativos', privilegio: 'editar', disponivel: (r) => r.status === 'aprovacao', executar: (b, r) => em(b, 'criativos', r.id, { status: 'aprovado' }), auditoria: 'Criativo aprovado pelo painel' },
       { id: 'refazer', nome: 'Pedir para refazer', tabela: 'criativos', privilegio: 'editar', disponivel: (r) => r.status === 'aprovacao', executar: (b, r) => em(b, 'criativos', r.id, { status: 'reprovado' }), auditoria: 'Criativo devolvido pelo painel' },
     ],
@@ -124,8 +144,8 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
     abrir: (r) => `marketing/leads/${r.id}`,
     responsavel: 'responsavelId',
     acoes: [
-      { id: 'encaminhar', nome: 'Encaminhar', principal: true, tabela: 'leadsmkt', privilegio: 'editar', disponivel: (r) => ['novo', 'conversa'].includes(r.status), executar: (b, r, eu) => encaminhar(b, r, eu, novoId), auditoria: 'Lead encaminhado pelo painel' },
-      { id: 'conversar', nome: 'Assumir conversa', tabela: 'leadsmkt', privilegio: 'editar', disponivel: (r) => r.status === 'novo', executar: (b, r, eu) => em(b, 'leadsmkt', r.id, { status: 'conversa', responsavelId: eu.id }), auditoria: 'Assumiu a conversa com o lead' },
+      { id: 'encaminhar', nome: 'Encaminhar', principal: true, tabela: 'leadsmkt', privilegio: 'editar', disponivel: (r) => ['novo', 'conversa'].includes(r.status), executar: (b, r, eu) => encaminhar(b, r, eu, novoId), auditoria: 'Lead encaminhado pelo painel', efeitos: ['oportunidades', 'contatos'] },
+      { id: 'conversar', nome: 'Assumir conversa', tabela: 'leadsmkt', privilegio: 'atribuir', permitido: (a, r) => a.podeAssumir('leadsmkt', r), disponivel: (r) => r.status === 'novo', executar: (b, r, eu) => em(b, 'leadsmkt', r.id, { status: 'conversa', responsavelId: eu.id }), auditoria: 'Assumiu a conversa com o lead' },
     ],
   },
   desempenho: { abrir: (r) => `marketing/campanhas/${r.campanhaId}`, acoes: [] },

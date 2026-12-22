@@ -120,7 +120,7 @@ export function Atividades() {
     if (!f.titulo.trim() || !usuario) return
     const op = banco.oportunidades.find((o) => o.id === f.oportunidadeId)
     const at: Atividade = { id: novoId('at'), tipo: f.tipo, titulo: f.titulo.trim(), quando: f.quando, oportunidadeId: f.oportunidadeId || undefined, contaId: op?.contaId, donoId: usuario.id, concluida: false, notas: f.notas.trim() || undefined }
-    alterar((b) => ({ ...b, atividades: [at, ...b.atividades] }), 'Atividade criada', `${NOME_ATIVIDADE[at.tipo]}: ${at.titulo}`, EMPRESA_PRINCIPAL)
+    if (!alterar((b) => ({ ...b, atividades: [at, ...b.atividades] }), 'Atividade criada', `${NOME_ATIVIDADE[at.tipo]}: ${at.titulo}`, EMPRESA_PRINCIPAL)) return
     setF({ ...f, titulo: '', notas: '' })
     setNova(false)
   }
@@ -141,6 +141,7 @@ export function Atividades() {
                     <span className="mini">{NOME_ATIVIDADE[a.tipo]} · {data(a.quando)}{vinculo(a) ? ` · ${vinculo(a)}` : ''}{a.donoId !== usuario?.id ? ` · ${nomeDono(a.donoId)}` : ''}</span>
                     {a.notas && <span className="mini">{a.notas}</span>}
                   </span>
+                  {acesso.pode('atividades', 'apagar', a) && <button className="texto" onClick={() => confirm(`Apagar “${a.titulo}”?`) && alterar((b) => ({ ...b, atividades: b.atividades.filter((x) => x.id !== a.id) }), 'Atividade apagada', a.titulo, EMPRESA_PRINCIPAL)}>Apagar</button>}
                 </li>
               ))}
             </ul>
@@ -171,7 +172,8 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar, usuario } = useDados()
   const acesso = useAcesso()
   const propostas = acesso.filtrar('propostas', banco.propostas)
-  const ops = acesso.filtrar('oportunidades', banco.oportunidades).filter((o) => !['ganha', 'perdida'].includes(o.etapa))
+  // A proposta muda o valor e a etapa da oportunidade: só dá para propor nas que a pessoa pode editar
+  const ops = acesso.filtrar('oportunidades', banco.oportunidades, 'editar').filter((o) => !['ganha', 'perdida'].includes(o.etapa))
   const valor = acesso.campo('oportunidades.valor')
   const maxDesconto = acesso.campo('contas.desconto') >= 3 ? 1 : 0.1
   const [busca, setBusca] = useState('')
@@ -188,7 +190,8 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
     if (!op || !usuario || f.itens.length === 0) return
     const numero = `PRO-${String(banco.propostas.length + 1).padStart(4, '0')}`
     const p: Proposta = { id: novoId('pr'), numero, oportunidadeId: op.id, empresa: op.empresa, itens: f.itens, desconto: Math.min(f.desconto, maxDesconto), validade: f.validade, status: 'rascunho', donoId: usuario.id, criadaEm: dia(0) }
-    alterar((b) => ({ ...b, propostas: [p, ...b.propostas], oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, valorMensal: totalProposta(p), etapa: o.etapa === 'lead' || o.etapa === 'qualificacao' ? 'proposta' : o.etapa } : o)) }), 'Proposta criada', `${numero} · ${op.empresa}`, op.contaId ?? EMPRESA_PRINCIPAL)
+    const foi = alterar((b) => ({ ...b, propostas: [p, ...b.propostas], oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, valorMensal: totalProposta(p), etapa: o.etapa === 'lead' || o.etapa === 'qualificacao' ? 'proposta' : o.etapa } : o)) }), 'Proposta criada', `${numero} · ${op.empresa}`, op.contaId ?? EMPRESA_PRINCIPAL)
+    if (!foi) return
     setNova(false)
     setAberta(p.id)
   }
@@ -214,10 +217,10 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
         propostas: nb.propostas.map((x) => (x.id === p.id ? { ...x, status: 'aceita' } : x)),
         oportunidades: nb.oportunidades.map((o) => (o.id === op.id ? { ...o, etapa: 'ganha', contaId, valorMensal: totalProposta(p) } : o)),
       }
-    }, 'Proposta aceita', `${p.numero} · ${p.empresa}: contratos enviados para assinatura e implantação criada`, op.contaId ?? EMPRESA_PRINCIPAL)
+    }, 'Proposta aceita', `${p.numero} · ${p.empresa}: contratos enviados para assinatura e implantação criada`, op.contaId ?? EMPRESA_PRINCIPAL, 'dados', ['contas', 'contratos', 'agentes', 'implantacoes', 'oportunidades'])
   }
 
-  const mudar = (p: Proposta, st: Proposta['status'], acao: string) => alterar((b) => ({ ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status: st } : x)), oportunidades: st === 'recusada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId ? { ...o, etapa: 'perdida' } : o)) : st === 'enviada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId && ['lead', 'qualificacao'].includes(o.etapa) ? { ...o, etapa: 'proposta' } : o)) : b.oportunidades }), acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL)
+  const mudar = (p: Proposta, st: Proposta['status'], acao: string) => alterar((b) => ({ ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status: st } : x)), oportunidades: st === 'recusada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId ? { ...o, etapa: 'perdida' } : o)) : st === 'enviada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId && ['lead', 'qualificacao'].includes(o.etapa) ? { ...o, etapa: 'proposta' } : o)) : b.oportunidades }), acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades'])
 
   return (
     <>

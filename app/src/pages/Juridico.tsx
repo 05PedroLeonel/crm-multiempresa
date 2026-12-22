@@ -131,7 +131,7 @@ function DetalheContrato({ contrato: c, fechar }: { contrato: Contrato; fechar: 
         agentes: assinado ? b.agentes.map((a) => (a.contratoId === c.id && a.status === 'ativando' ? { ...a, status: 'ativo' } : a)) : b.agentes,
         contas: assinado && c.tipo === 'mestre' ? b.contas.map((x) => (x.id === c.contaId && x.status === 'negociacao' ? { ...x, status: 'ativa' } : x)) : b.contas,
       }
-    }, acao, `${c.titulo} — ${conta?.nome}`, c.contaId)
+    }, acao, `${c.titulo} — ${conta?.nome}`, c.contaId, 'dados', ['agentes', 'contas']) // assinado: liga o agente e ativa a conta sozinho
   }
 
   return (
@@ -221,7 +221,8 @@ export function Lgpd() {
 
   function criar() {
     if (!f.contaId || !f.titular.trim()) return
-    alterar((b) => ({ ...b, lgpd: [{ id: novoId('lg'), contaId: f.contaId, titular: f.titular.trim(), email: f.email.trim(), tipo: f.tipo, status: 'aberta', abertaEm: dia(0), prazo: dia(-15) }, ...b.lgpd] }), 'Pedido LGPD registrado', `${NOME_LGPD[f.tipo]} · ${f.titular} · ${nomeConta(f.contaId)}`, f.contaId)
+    const foi = alterar((b) => ({ ...b, lgpd: [{ id: novoId('lg'), contaId: f.contaId, titular: f.titular.trim(), email: f.email.trim(), tipo: f.tipo, status: 'aberta', abertaEm: dia(0), prazo: dia(-15) }, ...b.lgpd] }), 'Pedido LGPD registrado', `${NOME_LGPD[f.tipo]} · ${f.titular} · ${nomeConta(f.contaId)}`, f.contaId)
+    if (!foi) return
     setF({ contaId: '', titular: '', email: '', tipo: 'acesso' })
     setNovo(false)
   }
@@ -245,7 +246,7 @@ export function Lgpd() {
                     <td>{NOME_LGPD[l.tipo]}</td>
                     <td>{nomeConta(l.contaId)}</td>
                     <td className={!fechado && d <= 5 ? 'neg' : ''}>{data(l.prazo)}{!fechado && <div className="mini">{d >= 0 ? `faltam ${d} dias` : `atrasado ${-d} dias`}</div>}</td>
-                    <td>{podeEditar ? <select value={l.responsavelId ?? ''} onChange={(e) => mudar(l, { responsavelId: e.target.value || undefined }, 'Responsável do pedido LGPD')} aria-label="Responsável"><option value="">Ninguém</option>{internos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select> : internos.find((m) => m.id === l.responsavelId)?.nome ?? '—'}</td>
+                    <td>{acesso.pessoasPara('lgpd', l).length > 0 ? <select value={l.responsavelId ?? ''} onChange={(e) => mudar(l, { responsavelId: e.target.value || undefined }, 'Responsável do pedido LGPD')} aria-label="Responsável"><option value="">Ninguém</option>{[...new Set([...acesso.pessoasPara('lgpd', l), ...internos.filter((m) => m.id === l.responsavelId)])].map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select> : internos.find((m) => m.id === l.responsavelId)?.nome ?? '—'}</td>
                     <td>{podeEditar && !fechado ? <select value={l.status} onChange={(e) => mudar(l, { status: e.target.value as SolicitacaoLgpd['status'] }, `Pedido LGPD: ${NOME_STATUS_LGPD[e.target.value as SolicitacaoLgpd['status']]}`)} aria-label="Situação">{(Object.keys(NOME_STATUS_LGPD) as SolicitacaoLgpd['status'][]).map((s) => <option key={s} value={s}>{NOME_STATUS_LGPD[s]}</option>)}</select> : <Tag cor={l.status === 'concluida' ? 'verde' : l.status === 'negada' ? 'cinza' : 'ambar'}>{NOME_STATUS_LGPD[l.status]}</Tag>}</td>
                   </tr>
                 )

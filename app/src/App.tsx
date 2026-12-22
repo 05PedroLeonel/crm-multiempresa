@@ -12,7 +12,11 @@ import { Oportunidades } from './pages/Vendas'
 import { ResumoVendas, Atividades, Propostas, Metas } from './pages/VendasExtras'
 import { CatalogoInterno, ConsumoInterno } from './pages/Comum'
 import { ListaContas, UsuariosClientes } from './pages/Clientes'
-import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes, CentralAjuda, JanelaChamado } from './pages/Atendimento'
+import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes } from './pages/Atendimento'
+import { JanelaChamado } from './pages/Chamado'
+import { pedidosDeAcesso } from './lib/chamados'
+import { JanelaProblema, Problemas } from './pages/Problemas'
+import { CentralAjuda } from './pages/Ajuda'
 import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './pages/Juridico'
 import { Resultado, ReceitaRecorrente, Faturas, Inadimplencia, CustosFixos } from './pages/Financeiro'
 import { SaudeAgentes, AgentesIA, Implantacoes, Incidentes } from './pages/IA'
@@ -37,6 +41,13 @@ function useRota() {
 
 const ir = (caminho: string) => { window.location.hash = `/${caminho}` }
 
+// Aparece quando o Painel de Acessos barra uma gravação. Na prática é raro: a tela já esconde o que a pessoa não pode.
+function Bloqueio() {
+  const { bloqueio, fecharBloqueio } = useDados()
+  if (!bloqueio) return null
+  return <div className="aviso alerta bloqueio" role="alert"><span><strong>Não foi salvo.</strong> {bloqueio} Quem libera é o Painel de Acessos.</span><button className="texto" onClick={fecharBloqueio}>Fechar</button></div>
+}
+
 // ---------------- Tela interna (LN) ----------------
 type Pagina = (id?: string) => ReactElement
 const PAGINAS: Record<string, Pagina> = {
@@ -46,7 +57,6 @@ const PAGINAS: Record<string, Pagina> = {
   'financeiro/paineis': (id) => <PaineisDoApp app="financeiro" abrirId={id} />,
   'ia/paineis': (id) => <PaineisDoApp app="ia" abrirId={id} />,
   'ia/desenvolvimento': () => <Desenvolvimento />,
-  'acessos/paineis': (id) => <PaineisDoApp app="acessos" abrirId={id} />,
   'vendas/resumo': () => <ResumoVendas />,
   'vendas/atividades': () => <Atividades />,
   'vendas/oportunidades': (id) => <Oportunidades key={id ?? 'quadro'} abrirId={id} />,
@@ -66,6 +76,7 @@ const PAGINAS: Record<string, Pagina> = {
   'marketing/conexao': () => <ConexaoMeta />,
   'atendimento/painel': () => <PainelAtendimento />,
   'atendimento/fila': (id) => <FilaChamados key={id ?? 'fila'} abrirId={id} />,
+  'atendimento/problemas': () => <Problemas />,
   'atendimento/clientes': (id) => <ListaContas key={id ?? 'lista'} base="atendimento/clientes" abrirId={id} modo="atendimento" />,
   'atendimento/usuarios': () => <UsuariosClientes />,
   'atendimento/conhecimento': () => <BaseConhecimento />,
@@ -88,7 +99,7 @@ const PAGINAS: Record<string, Pagina> = {
   'ia/incidentes': () => <Incidentes />,
   'ia/consumo': () => <ConsumoInterno />,
   'ia/catalogo': () => <CatalogoInterno />,
-  'acessos/usuarios': () => <Usuarios />,
+  'acessos/usuarios': (id) => <Usuarios key={id ?? 'lista'} abrirId={id} />,
   'acessos/equipes': () => <Equipes />,
   'acessos/solicitacoes': () => <Solicitacoes />,
   'acessos/seguranca': () => <RegrasSeguranca />,
@@ -112,12 +123,13 @@ function Interno({ partes }: { partes: string[] }) {
   const app = apps.find((a) => a.id === appId)
   const areas = app ? acesso.areasDe(app.id) : []
   const area = areas.find((a) => a.id === partes[1]) ?? areas[0]
-  const pedidos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'pendente').length
+  const pedidos = pedidosDeAcesso(banco).length
   useEffect(() => setMenuApps(false), [appId])
 
   const ajuda = partes[0] === 'ajuda'
   const inicio = !partes[0] || partes[0] === 'inicio'
   const pagina = app && area ? PAGINAS[`${app.id}/${area.id}`] : null
+  const semArea = app && partes[1] && area?.id !== partes[1] // pediu uma área que não existe ou não está liberada
   return (
     <div className="sistema">
       <header className="topo">
@@ -172,10 +184,13 @@ function Interno({ partes }: { partes: string[] }) {
         )}
         <main className="conteudo">
           <div className="faixa-maquete">Maquete · dados de exemplo salvos só neste navegador</div>
-          {ajuda ? <CentralAjuda /> : pagina ? pagina(partes[2]) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
+          {semArea && <div className="aviso alerta">Essa área não está liberada para você. Mostrando {area?.nome}.</div>}
+          {ajuda ? <CentralAjuda /> : pagina ? pagina(semArea ? undefined : partes.slice(2).join('/') || undefined) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
         </main>
       </div>
       <JanelaChamado />
+      <JanelaProblema />
+      <Bloqueio />
     </div>
   )
 }
@@ -239,6 +254,7 @@ function Portal({ partes }: { partes: string[] }) {
           {paginas[area.id]}
         </main>
       </div>
+      <Bloqueio />
     </div>
   )
 }
