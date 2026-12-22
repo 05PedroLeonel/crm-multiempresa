@@ -5,7 +5,8 @@ import { campoMeta, tabelaMeta, type CampoMeta, type TabelaMeta } from '../lib/m
 import { executar, agregar, agrupar, formatarMedida, podeLerCampo, NOME_AGREGACAO, type Contexto } from '../lib/exibicoes'
 import { Aviso, Cabecalho, Gaveta, Segmentado, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
-import { GavetaRegistros, GavetaEditorExibicao, GradeResultados, useContexto, usePersonalizacao } from './Exibicoes'
+import { BotoesAcao, GavetaRegistros, GavetaEditorExibicao, GradeResultados, useAcoesRegistro, useContexto, usePersonalizacao } from './Exibicoes'
+import { valorCelula, campoVisivel } from '../lib/exibicoes'
 import type { Agregacao, ComponentePainel, Exibicao, FormatoPainel, Painel, TipoVisual } from '../types'
 
 // Paleta categórica (ordem fixa; nunca reciclada: o que passar de 7 vira "Outros")
@@ -19,10 +20,12 @@ export const FORMATOS: { id: FormatoPainel; nome: string; descricao: string; col
   { id: 'regular3', nome: '3 colunas', descricao: 'Três gráficos lado a lado e três listas embaixo', colunas: 3, slots: [{ visual: 'barras', largura: 1 }, { visual: 'colunas', largura: 1 }, { visual: 'rosca', largura: 1 }, { visual: 'lista', largura: 1 }, { visual: 'lista', largura: 1 }, { visual: 'lista', largura: 1 }] },
   { id: 'destaque3', nome: 'Destaque', descricao: '3 colunas com um gráfico grande em evidência', colunas: 3, slots: [{ visual: 'linha', largura: 2 }, { visual: 'numero', largura: 1 }, { visual: 'barras', largura: 1 }, { visual: 'rosca', largura: 1 }, { visual: 'lista', largura: 1 }] },
   { id: 'duas2', nome: '2 colunas', descricao: 'Quatro blocos grandes, bom para telas menores', colunas: 2, slots: [{ visual: 'colunas', largura: 1 }, { visual: 'rosca', largura: 1 }, { visual: 'lista', largura: 1 }, { visual: 'lista', largura: 1 }] },
+  { id: 'fila', nome: 'Fila de trabalho', descricao: '4 filas lado a lado para assumir e resolver, com números em cima', colunas: 4, slots: [{ visual: 'numero', largura: 1 }, { visual: 'numero', largura: 1 }, { visual: 'numero', largura: 1 }, { visual: 'numero', largura: 1 }, { visual: 'fila', largura: 1 }, { visual: 'fila', largura: 1 }, { visual: 'fila', largura: 1 }, { visual: 'fila', largura: 1 }] },
   { id: 'branco', nome: 'Em branco', descricao: '3 colunas vazias: você monta do zero', colunas: 3, slots: [] },
 ]
 
 export const VISUAIS: { id: TipoVisual; nome: string; icone: string; agrupa: boolean }[] = [
+  { id: 'fila', nome: 'Fila de trabalho', icone: '✋', agrupa: false },
   { id: 'numero', nome: 'Número', icone: '#', agrupa: false },
   { id: 'lista', nome: 'Lista', icone: '☰', agrupa: false },
   { id: 'barras', nome: 'Barras', icone: '▤', agrupa: true },
@@ -33,7 +36,7 @@ export const VISUAIS: { id: TipoVisual; nome: string; icone: string; agrupa: boo
 
 const NOME_APP = (a: Painel['app']) => (a === 'geral' ? 'Início' : APPS.find((x) => x.id === a)?.nome ?? a)
 const chavePref = (u: string, app: string) => `crm-ln-painel-${u}-${app}`
-const PAINEIS_BASE = ['pn-geral', 'pn-vendas', 'pn-atendimento', 'pn-contratos', 'pn-financeiro', 'pn-ia', 'pn-acessos']
+const PAINEIS_BASE = ['pn-geral', 'pn-vendas', 'pn-atendimento', 'pn-contratos', 'pn-financeiro', 'pn-ia', 'pn-acessos', 'pn-vendas-fila', 'pn-at-fila', 'pn-ct-fila', 'pn-fin-fila', 'pn-ia-fila', 'pn-ac-fila']
 
 // ---------------------------------------------------------------------
 // Gráficos
@@ -158,6 +161,37 @@ function GraficoLinha({ dados, fmt, abrir }: { dados: Ponto[]; fmt: (v: number |
 }
 
 // ---------------------------------------------------------------------
+// Fila de trabalho: cartões com o que a pessoa pode assumir e resolver
+// ---------------------------------------------------------------------
+function FilaTrabalho({ t, linhas, colunas, limite, verTodos }: { t: TabelaMeta; linhas: unknown[]; colunas: string[]; limite: number; verTodos: () => void }) {
+  const ctx = useContexto()
+  const { rota, abrir, responsavel } = useAcoesRegistro()
+  if (!ctx) return null
+  if (linhas.length === 0) return <div className="fila-vazia"><span aria-hidden="true">✓</span>Nada na fila.</div>
+  const detalhes = colunas.map((c) => campoMeta(t, c)).filter((c): c is CampoMeta => !!c && campoVisivel(ctx, c)).slice(1, 4)
+  return (
+    <div className="fila-trabalho">
+      <span className="fila-total">{linhas.length} {linhas.length === 1 ? 'item' : 'itens'}</span>
+      {linhas.slice(0, limite).map((r) => {
+        const resp = responsavel(t, r)
+        const abrivel = !!rota(t, r)
+        return (
+          <div key={(r as { id: string }).id} className={`cartao-fila ${abrivel ? 'clicavel' : ''}`} onClick={() => abrir(t, r)} role={abrivel ? 'button' : undefined} tabIndex={abrivel ? 0 : undefined} onKeyDown={(e) => e.key === 'Enter' && abrir(t, r)}>
+            <strong>{t.titulo(r, ctx.banco)}</strong>
+            <span className="mini">{detalhes.map((c) => valorCelula(ctx, c, r)).filter((v) => v !== '—').join(' · ')}</span>
+            <div className="cartao-fila-rodape">
+              {resp && (resp.id ? <Tag cor={resp.sou ? 'verde' : 'cinza'}>{resp.sou ? 'Com você' : resp.nome}</Tag> : <Tag cor="ambar">Sem responsável</Tag>)}
+              <BotoesAcao tabela={t} registro={r} />
+            </div>
+          </div>
+        )
+      })}
+      {linhas.length > limite && <button className="link" onClick={verTodos}>Ver todos ({linhas.length})</button>}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------
 // Um componente do painel
 // ---------------------------------------------------------------------
 export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; abrir: (titulo: string, t: TabelaMeta, linhas: unknown[], colunas: string[]) => void }) {
@@ -182,11 +216,14 @@ export function ConteudoComponente({ comp, abrir }: { comp: ComponentePainel; ab
       </button>
     )
   }
+  if (comp.visual === 'fila') {
+    return <FilaTrabalho t={t} linhas={res.linhas} colunas={ex.colunas} limite={comp.limite ?? 6} verTodos={() => abrir(comp.titulo, t, res.linhas, ex.colunas)} />
+  }
   if (comp.visual === 'lista') {
     const limite = comp.limite ?? 5
     return (
       <div className="comp-lista">
-        <GradeResultados tabela={t} linhas={res.linhas} colunas={ex.colunas.slice(0, comp.largura >= 3 ? 7 : comp.largura === 2 ? 5 : 3)} limite={limite} vazio="Nada aqui. Tudo em dia." />
+        <GradeResultados tabela={t} linhas={res.linhas} colunas={ex.colunas.slice(0, comp.largura >= 3 ? 7 : comp.largura === 2 ? 5 : 3)} limite={limite} vazio="Nada aqui. Tudo em dia." interativa />
         {res.linhas.length > limite && <button className="link" onClick={() => abrir(comp.titulo, t, res.linhas, ex.colunas)}>Ver todos ({res.linhas.length})</button>}
       </div>
     )
@@ -260,7 +297,7 @@ function ConfigComponente({ inicial, colunas, onSalvar, onFechar }: { inicial: C
             {campoAgr?.tipo === 'data' && <label className="campo">Período<select value={c.periodo ?? 'mes'} onChange={(e) => setC({ ...c, periodo: e.target.value as ComponentePainel['periodo'] })}><option value="dia">Por dia</option><option value="semana">Por semana</option><option value="mes">Por mês</option></select></label>}
           </div>
         )}
-        {t && c.visual !== 'lista' && (
+        {t && c.visual !== 'lista' && c.visual !== 'fila' && (
           <div className="form-linha">
             <label className="campo">Calcular
               <select value={c.agregacao} onChange={(e) => { const a = e.target.value as Agregacao; setC({ ...c, agregacao: a, campoValor: a === 'contagem' ? undefined : c.campoValor ?? numericos[0]?.id }) }}>
@@ -270,7 +307,7 @@ function ConfigComponente({ inicial, colunas, onSalvar, onFechar }: { inicial: C
             {c.agregacao !== 'contagem' && <label className="campo">de<select value={c.campoValor ?? ''} onChange={(e) => setC({ ...c, campoValor: e.target.value })}>{numericos.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</select></label>}
           </div>
         )}
-        {c.visual === 'lista' && <label className="campo curto">Linhas<select value={c.limite ?? 5} onChange={(e) => setC({ ...c, limite: Number(e.target.value) })}>{[3, 5, 8, 10, 15].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
+        {(c.visual === 'lista' || c.visual === 'fila') && <label className="campo curto">Itens<select value={c.limite ?? 5} onChange={(e) => setC({ ...c, limite: Number(e.target.value) })}>{[3, 5, 8, 10, 15].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
         <div className="campo">Largura
           <Segmentado rotulo="Largura" opcoes={([1, 2, 3, 4] as const).filter((n) => n <= colunas).map((n) => ({ valor: n, nome: n === colunas ? 'Inteira' : `${n} coluna${n > 1 ? 's' : ''}` }))} valor={Math.min(c.largura, colunas) as ComponentePainel['largura']} onChange={(v) => setC({ ...c, largura: v })} />
         </div>

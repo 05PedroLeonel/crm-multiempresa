@@ -287,6 +287,7 @@ export interface Incidente {
   tipo: 'erro' | 'lentidao' | 'fora_do_ar' | 'resposta_ruim'
   descricao: string
   resolvido: boolean
+  responsavelId?: string
 }
 
 export interface Configuracoes {
@@ -339,7 +340,7 @@ export interface Exibicao {
   atualizadaEm: string
 }
 
-export type TipoVisual = 'numero' | 'lista' | 'barras' | 'colunas' | 'rosca' | 'linha'
+export type TipoVisual = 'fila' | 'numero' | 'lista' | 'barras' | 'colunas' | 'rosca' | 'linha'
 export type Agregacao = 'contagem' | 'soma' | 'media' | 'minimo' | 'maximo'
 
 export interface ComponentePainel {
@@ -355,7 +356,7 @@ export interface ComponentePainel {
   largura: 1 | 2 | 3 | 4
 }
 
-export type FormatoPainel = 'visao4' | 'regular3' | 'destaque3' | 'duas2' | 'branco'
+export type FormatoPainel = 'fila' | 'visao4' | 'regular3' | 'destaque3' | 'duas2' | 'branco'
 
 export interface Painel {
   id: string

@@ -5,6 +5,9 @@ import { OPERADORES, operadorInfo, executar, valorCelula, campoVisivel, filtroVa
 import { Aviso, Gaveta, Segmentado, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
 import type { Condicao, Exibicao, GrupoFiltro } from '../types'
+import { COMPORTAMENTO, type AcaoRegistro } from '../lib/acoes'
+import type { AppId } from '../lib/acessos'
+import { irPara } from './Clientes'
 
 // ---------------------------------------------------------------------
 // Contexto do usuário para rodar exibições
@@ -27,21 +30,64 @@ export function usePersonalizacao() {
 }
 
 // ---------------------------------------------------------------------
+// Ações sobre registros (abrir, assumir, resolver…), sempre conferindo o acesso
+// ---------------------------------------------------------------------
+export function useAcoesRegistro() {
+  const { banco, usuario, alterar } = useDados()
+  const acesso = useAcesso()
+  const acoesDe = (t: TabelaMeta, r: unknown): AcaoRegistro[] => {
+    const c = COMPORTAMENTO[t.id]
+    if (!c || !usuario) return []
+    return c.acoes.filter((a) => a.disponivel(r, usuario) && acesso.pode(a.tabela, a.privilegio, r as { id: string }))
+  }
+  const rota = (t: TabelaMeta, r: unknown) => {
+    const destino = COMPORTAMENTO[t.id]?.abrir?.(r)
+    if (!destino) return null
+    return acesso.temApp(destino.split('/')[0] as AppId) ? destino : null
+  }
+  const executar = (a: AcaoRegistro, t: TabelaMeta, r: unknown) => {
+    if (!usuario) return
+    const titulo = t.titulo(r, banco)
+    alterar((b) => a.executar(b, r, usuario), a.auditoria, `${t.nome}: ${titulo}`, ((r as { contaId?: string }).contaId) ?? EMPRESA_PRINCIPAL)
+  }
+  const responsavel = (t: TabelaMeta, r: unknown) => {
+    const campo = COMPORTAMENTO[t.id]?.responsavel
+    const id = campo ? (r as Record<string, string | undefined>)[campo] : undefined
+    return campo ? { id, nome: id ? banco.membros.find((m) => m.id === id)?.nome : undefined, sou: id === usuario?.id } : null
+  }
+  return { acoesDe, rota, executar, responsavel, abrir: (t: TabelaMeta, r: unknown) => { const d = rota(t, r); if (d) irPara(d) } }
+}
+
+export function BotoesAcao({ tabela, registro, compacto }: { tabela: TabelaMeta; registro: unknown; compacto?: boolean }) {
+  const { acoesDe, executar } = useAcoesRegistro()
+  const acoes = acoesDe(tabela, registro)
+  if (!acoes.length) return null
+  return (
+    <span className="botoes-acao" onClick={(e) => e.stopPropagation()}>
+      {acoes.slice(0, compacto ? 2 : 3).map((a) => <button key={a.id} className={a.principal ? 'pequeno' : 'secundario pequeno'} onClick={() => executar(a, tabela, registro)}>{a.nome}</button>)}
+    </span>
+  )
+}
+
+// ---------------------------------------------------------------------
 // Grade de resultados de uma exibição
 // ---------------------------------------------------------------------
-export function GradeResultados({ tabela, linhas, colunas, limite = 200, vazio = 'Nenhum registro atende aos filtros.' }: { tabela: TabelaMeta; linhas: unknown[]; colunas: string[]; limite?: number; vazio?: string }) {
+export function GradeResultados({ tabela, linhas, colunas, limite = 200, vazio = 'Nenhum registro atende aos filtros.', interativa }: { tabela: TabelaMeta; linhas: unknown[]; colunas: string[]; limite?: number; vazio?: string; interativa?: boolean }) {
   const ctx = useContexto()
+  const { rota, abrir, acoesDe } = useAcoesRegistro()
   if (!ctx) return null
   const cols = colunas.map((c) => campoMeta(tabela, c)).filter((c): c is CampoMeta => !!c && campoVisivel(ctx, c))
+  if (interativa) { const atuais = tabela.linhas(ctx.banco) as { id: string }[]; linhas = linhas.map((r) => atuais.find((x) => x.id === (r as { id: string }).id) ?? r) }
   if (linhas.length === 0) return <div className="vazio-grande">{vazio}</div>
   return (
     <div className="grade-rolagem">
       <table className="grade-exibicao">
-        <thead><tr>{cols.length === 0 ? <th>{tabela.nome}</th> : cols.map((c) => <th key={c.id} className={c.tipo === 'moeda' || c.tipo === 'numero' ? 'num' : ''}>{c.nome}</th>)}</tr></thead>
+        <thead><tr>{cols.length === 0 ? <th>{tabela.nome}</th> : cols.map((c) => <th key={c.id} className={c.tipo === 'moeda' || c.tipo === 'numero' ? 'num' : ''}>{c.nome}</th>)}{interativa && linhas.some((r) => acoesDe(tabela, r).length) && <th />}</tr></thead>
         <tbody>
           {linhas.slice(0, limite).map((r, i) => (
-            <tr key={i}>
+            <tr key={i} className={interativa && rota(tabela, r) ? 'clicavel' : ''} onClick={interativa ? () => abrir(tabela, r) : undefined} title={interativa && rota(tabela, r) ? 'Abrir' : undefined}>
               {cols.length === 0 ? <td>{tabela.titulo(r, ctx.banco)}</td> : cols.map((c) => <td key={c.id} className={c.tipo === 'moeda' || c.tipo === 'numero' ? 'num' : ''}>{valorCelula(ctx, c, r)}</td>)}
+              {interativa && linhas.some((x) => acoesDe(tabela, x).length) && <td className="td-acoes"><BotoesAcao tabela={tabela} registro={r} compacto /></td>}
             </tr>
           ))}
         </tbody>
@@ -54,7 +100,7 @@ export function GradeResultados({ tabela, linhas, colunas, limite = 200, vazio =
 export function GavetaRegistros({ titulo, sub, tabela, linhas, colunas, onFechar }: { titulo: string; sub?: string; tabela?: TabelaMeta; linhas: unknown[]; colunas: string[]; onFechar: () => void }) {
   return (
     <Gaveta aberta={!!tabela} titulo={titulo} sub={sub ?? `${linhas.length} registro${linhas.length === 1 ? '' : 's'}`} onFechar={onFechar} largura={860}>
-      {tabela && <GradeResultados tabela={tabela} linhas={linhas} colunas={colunas} />}
+      {tabela && <GradeResultados tabela={tabela} linhas={linhas} colunas={colunas} interativa />}
     </Gaveta>
   )
 }

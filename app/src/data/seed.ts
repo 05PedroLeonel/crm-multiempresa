@@ -9,7 +9,7 @@ export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 export const EMPRESA_PRINCIPAL = 'ln'
 export const NOME_EMPRESA = 'LN'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
-export const VERSAO_BANCO = 7
+export const VERSAO_BANCO = 8
 
 function aleatorio(semente: number) {
   let s = semente
@@ -369,6 +369,8 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'in-1', agenteId: 'ag-ana-site', contaId: 'ana', quando: hora(2, 10), tipo: 'resposta_ruim', descricao: 'Informou horário de sábado errado (18h em vez de 12h).', resolvido: false },
       { id: 'in-2', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(4, 19), tipo: 'lentidao', descricao: 'Respostas levando mais de 20 segundos entre 19h e 19h30.', resolvido: true },
       { id: 'in-3', agenteId: 'ag-uai-atendimento', contaId: 'uai', quando: hora(6, 3), tipo: 'erro', descricao: 'Falha ao enviar mensagem pelo WhatsApp (número desconectado por 12 min).', resolvido: true },
+      { id: 'in-4', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(0, 15), tipo: 'erro', descricao: 'Agente não conseguiu consultar a agenda (integração devolveu erro 500).', resolvido: false },
+      { id: 'in-5', agenteId: 'ag-uai-pesquisa', contaId: 'uai', quando: hora(1, 9), tipo: 'lentidao', descricao: 'Relatório de pesquisa demorando mais de 1 minuto.', resolvido: false, responsavelId: 'u-leo' },
     ],
     exibicoes: exibicoesIniciais(),
     paineis: paineisIniciais(),

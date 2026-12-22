@@ -35,6 +35,7 @@ Na versão real: quem é da LN entra com a conta Microsoft ou Google da empresa 
 
 - **Exibição** = um filtro salvo sobre uma tabela: colunas, ordem e condições com E/OU e grupos. Há operadores para texto, número, valor em R$, datas (hoje, últimos/próximos N dias, este mês, mês passado…), opções, sim/não e ligações ("sou eu", "das minhas equipes").
 - **Painel** = blocos (número, lista, barras, colunas, rosca, linha no tempo), cada um usando uma exibição. Formatos: Visão geral (4 colunas), 3 colunas, Destaque, 2 colunas, Em branco.
+- **Fila de trabalho**: bloco de painel com cartões do que dá para assumir (chamados, incidentes, implantações, pedidos LGPD, leads, usuários para aprovar…). Cada cartão tem ações rápidas (Assumir, Resolver, Escalar N2, Avançar etapa, Aprovar, Marcar paga) que conferem o acesso e ficam na auditoria; clicar abre o registro no aplicativo.
 - Cada aplicativo tem a área **Painéis** com o painel do sistema pronto; o Início tem o **Painel principal**. Qualquer pessoa cria e duplica painéis pessoais; publicar para todos exige o acesso **Personalização do sistema**.
 - **Operação de IA → Desenvolvimento**: todas as exibições e painéis, e o catálogo de **tabelas e campos** (tipo, valores possíveis, campo sensível).
 - A mesma exibição traz registros diferentes para cada pessoa, conforme os acessos. Campo restrito não aparece, não filtra e não soma. Clicar numa barra ou fatia mostra os registros.

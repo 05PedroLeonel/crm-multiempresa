@@ -318,6 +318,7 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_INCIDENTE, ler: (r) => r.tipo },
       { id: 'resolvido', nome: 'Resolvido', tipo: 'booleano', ler: (r) => r.resolvido },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
       ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
       conta(),
       { id: 'quando', nome: 'Quando', tipo: 'data', ler: (r) => r.quando },
