@@ -22,15 +22,19 @@ export const NOME_TIPO: Record<TipoConta, string> = {
 }
 
 export const NOME_STATUS_CHAMADO: Record<StatusChamado, string> = {
-  triagem: 'Triagem',
+  triagem: 'Na fila',
   proposta: 'Proposta enviada',
   aprovado: 'Aprovado',
-  desenvolvimento: 'Em desenvolvimento',
-  entregue: 'Entregue',
+  desenvolvimento: 'Em andamento',
+  entregue: 'Resolvido',
   recusado: 'Recusado',
 }
 
 export const FLUXO_CHAMADO: StatusChamado[] = ['triagem', 'proposta', 'aprovado', 'desenvolvimento', 'entregue']
+// Projeto sob medida passa por proposta e aprovação. Suporte e ocorrência interna vão direto.
+export const fluxoDe = (c: { tipo: string }): StatusChamado[] => (c.tipo === 'sob_medida' ? FLUXO_CHAMADO : ['triagem', 'desenvolvimento', 'entregue'])
+// Assumir um pedido simples já coloca em andamento
+export const aoAssumir = (c: { tipo: string; status: StatusChamado }): StatusChamado => (c.status === 'triagem' && c.tipo !== 'sob_medida' ? 'desenvolvimento' : c.status)
 
 // Receita: contratos assinados, já com desconto
 export function receitaConta(b: Banco, contaId: string) {

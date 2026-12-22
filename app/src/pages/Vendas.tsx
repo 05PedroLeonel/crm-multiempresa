@@ -15,13 +15,15 @@ export function TagTipo({ tipo }: { tipo: TipoConta }) {
   return <Tag cor={cor}>{NOME_TIPO[tipo]}</Tag>
 }
 
-export function Oportunidades() {
+export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar, usuario } = useDados()
   const acesso = useAcesso()
   const internos = useInternos()
   const ops = acesso.filtrar('oportunidades', banco.oportunidades)
   const valor = acesso.campo('oportunidades.valor')
-  const [aberta, setAberta] = useState<Oportunidade | null>(null)
+  const [abertaId, setAbertaId] = useState<string | null>(abrirId ?? null)
+  const aberta = ops.find((o) => o.id === abertaId) ?? null
+  const setAberta = (o: Oportunidade | null) => setAbertaId(o?.id ?? null)
   const [nova, setNova] = useState(false)
   const [f, setF] = useState({ titulo: '', empresa: '', contato: '', email: '', valor: '', planoId: '' })
   const [busca, setBusca] = useState('')
@@ -55,15 +57,19 @@ export function Oportunidades() {
   function atribuir(op: Oportunidade, donoId: string) {
     const dono = internos.find((m) => m.id === donoId)
     alterar((b) => ({ ...b, oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, donoId } : o)) }), 'Oportunidade atribuída', `${op.titulo} → ${dono?.nome}`, EMPRESA_PRINCIPAL)
-    setAberta({ ...op, donoId })
   }
 
+  function ajustar(op: Oportunidade, m: Partial<Oportunidade>, detalhe: string) {
+    alterar((b) => ({ ...b, oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, ...m } : o)) }), 'Oportunidade atualizada', `${op.titulo}: ${detalhe}`, EMPRESA_PRINCIPAL)
+  }
+
+  const lead = aberta && banco.leadsmkt.find((l) => l.oportunidadeId === aberta.id)
   const visiveis = ops.filter((o) => (o.titulo + o.empresa + o.contato).toLowerCase().includes(busca.toLowerCase()))
   const nomeDono = (id?: string) => internos.find((m) => m.id === id)?.nome
 
   return (
     <>
-      <Cabecalho titulo="Oportunidades" sub="Do primeiro contato até o contrato. Cadastros pelo portal entram aqui como lead." acoes={acesso.pode('oportunidades', 'criar') && <button onClick={() => setNova(true)}>Nova oportunidade</button>} />
+      <Cabecalho titulo="Oportunidades" sub="Do primeiro contato até o contrato. Cadastro no portal e lead de anúncio entram aqui sozinhos." acoes={acesso.pode('oportunidades', 'criar') && <button onClick={() => setNova(true)}>Nova oportunidade</button>} />
       <div className="barra-filtros"><Busca valor={busca} onChange={setBusca} placeholder="Buscar oportunidade ou empresa" /></div>
       <div className="quadro">
         {ETAPAS_OPORTUNIDADE.map((e) => {
@@ -78,6 +84,7 @@ export function Oportunidades() {
                   <span className="valor-ficha"><Sensivel acesso={valor} mascara="R$ ••••">{reais(o.valorMensal)}/mês</Sensivel></span>
                   <span className="linha-tags">
                     {o.origem === 'cadastro' && <Tag cor="teal">Portal</Tag>}
+                    {o.origem === 'anuncio' && <Tag cor="rosa">Anúncio</Tag>}
                     {nomeDono(o.donoId) ? <span className="mini">{nomeDono(o.donoId)}</span> : <Tag cor="ambar">Sem dono</Tag>}
                   </span>
                 </button>
@@ -93,9 +100,15 @@ export function Oportunidades() {
             <dl className="ficha-dados">
               <dt>Contato</dt><dd>{aberta.contato || '—'}</dd>
               <dt>E-mail</dt><dd>{aberta.email || '—'}</dd>
-              <dt>Valor mensal</dt><dd><Sensivel acesso={valor} mascara="R$ ••••">{reais(aberta.valorMensal)}</Sensivel></dd>
-              <dt>Plano</dt><dd>{planoPorId(aberta.planoId ?? '')?.nome ?? '—'}</dd>
-              <dt>Origem</dt><dd>{{ cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual' }[aberta.origem]}</dd>
+              <dt>Plano</dt><dd>{acesso.pode('oportunidades', 'editar', aberta) && valor >= 3 ? (
+                <select value={aberta.planoId ?? ''} aria-label="Plano" onChange={(e) => { const p = planoPorId(e.target.value); ajustar(aberta, { planoId: p?.id, valorMensal: p?.preco_mensal ?? aberta.valorMensal }, `plano ${p?.nome ?? 'a definir'}`) }}>
+                  <option value="">Ainda não sei</option>
+                  {PLANOS.map((p) => <option key={p.id} value={p.id}>{p.nome} ({reais(p.preco_mensal)})</option>)}
+                </select>
+              ) : planoPorId(aberta.planoId ?? '')?.nome ?? '—'}</dd>
+              <dt>Valor mensal</dt><dd><Sensivel acesso={valor} mascara="R$ ••••">{aberta.valorMensal ? reais(aberta.valorMensal) : 'a definir'}</Sensivel></dd>
+              <dt>Origem</dt><dd>{{ cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual', anuncio: 'Anúncio no Meta' }[aberta.origem]}{aberta.campanhaId && ` · ${banco.campanhas.find((c) => c.id === aberta.campanhaId)?.nome ?? ''}`}</dd>
+              {lead?.mensagem && <><dt>O que a pessoa disse</dt><dd>“{lead.mensagem}”</dd></>}
               <dt>Criada em</dt><dd>{data(aberta.criadaEm)}</dd>
               <dt>Responsável</dt>
               <dd>

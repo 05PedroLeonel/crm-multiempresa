@@ -3,11 +3,12 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { TABELAS_META, campoMeta, opcoesCampo, tabelaMeta, NOME_TIPO_CAMPO, type CampoMeta, type TabelaMeta } from '../lib/metadados'
 import { OPERADORES, operadorInfo, executar, valorCelula, campoVisivel, filtroVazio, contarCondicoes, type Contexto } from '../lib/exibicoes'
 import { Aviso, Gaveta, Segmentado, Tag } from '../components/ui'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL, dia } from '../data/seed'
 import type { Condicao, Exibicao, GrupoFiltro } from '../types'
 import { COMPORTAMENTO, type AcaoRegistro } from '../lib/acoes'
 import type { AppId } from '../lib/acessos'
 import { irPara } from './Clientes'
+import { abrirChamado } from '../lib/areas'
 
 // ---------------------------------------------------------------------
 // Contexto do usuário para rodar exibições
@@ -40,9 +41,13 @@ export function useAcoesRegistro() {
     if (!c || !usuario) return []
     return c.acoes.filter((a) => a.disponivel(r, usuario) && acesso.pode(a.tabela, a.privilegio, r as { id: string }))
   }
+  // Para onde o clique leva. null = a pessoa não tem o aplicativo daquele registro.
   const rota = (t: TabelaMeta, r: unknown) => {
-    const destino = COMPORTAMENTO[t.id]?.abrir?.(r)
+    const c = COMPORTAMENTO[t.id]
+    if (c?.abrirAqui) return acesso.pode(t.acesso, 'ler', r as { id: string }) ? 'aqui' : null
+    let destino = c?.abrir?.(r)
     if (!destino) return null
+    if (t.id === 'contas' && !acesso.temApp('atendimento')) destino = destino.replace('atendimento/clientes', 'vendas/contas')
     return acesso.temApp(destino.split('/')[0] as AppId) ? destino : null
   }
   const executar = (a: AcaoRegistro, t: TabelaMeta, r: unknown) => {
@@ -55,7 +60,7 @@ export function useAcoesRegistro() {
     const id = campo ? (r as Record<string, string | undefined>)[campo] : undefined
     return campo ? { id, nome: id ? banco.membros.find((m) => m.id === id)?.nome : undefined, sou: id === usuario?.id } : null
   }
-  return { acoesDe, rota, executar, responsavel, abrir: (t: TabelaMeta, r: unknown) => { const d = rota(t, r); if (d) irPara(d) } }
+  return { acoesDe, rota, executar, responsavel, abrir: (t: TabelaMeta, r: unknown) => { const d = rota(t, r); if (d === 'aqui') abrirChamado((r as { id: string }).id); else if (d) irPara(d) } }
 }
 
 export function BotoesAcao({ tabela, registro, compacto }: { tabela: TabelaMeta; registro: unknown; compacto?: boolean }) {
@@ -113,7 +118,7 @@ function valorPadrao(c: CampoMeta, op: Condicao['operador']): Condicao['valor'] 
   if (info.valor === 'lista') return []
   if (info.valor === 'dias') return 30
   if (info.valor === 'nenhum') return undefined
-  if (c.tipo === 'data') return new Date().toISOString().slice(0, 10)
+  if (c.tipo === 'data') return dia(0)
   if (c.tipo === 'numero' || c.tipo === 'moeda') return 0
   return ''
 }

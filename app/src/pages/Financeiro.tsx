@@ -3,6 +3,8 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, META, planoPorId, dia } from '../data/seed'
+import { mes } from '../lib/datas'
+import { medir, noPeriodo } from '../lib/marketing'
 import { TagTipo } from './Vendas'
 import { irPara } from './Clientes'
 import type { Custo, Fatura } from '../types'
@@ -35,21 +37,28 @@ export function Resultado() {
   const receita = linhas.reduce((s, l) => s + l.receita, 0)
   const variaveis = linhas.reduce((s, l) => s + l.custo.ia + l.custo.whats + l.custo.impostos, 0)
   const fixos = acesso.pode('custos', 'ler') ? banco.custos.reduce((s, x) => s + x.valorMensal, 0) : linhas.reduce((s, l) => s + l.custo.rateio, 0)
-  const resultado = receita - variaveis - fixos
+  // A mesma conta do Início: anúncio também sai do caixa
+  const anuncios = medir(noPeriodo(banco, 30), banco.config.marketing.impostoMeta).total
+  const resultado = receita - variaveis - fixos - anuncios
+  const pesos = [
+    { nome: 'custos fixos', valor: fixos }, { nome: 'anúncios', valor: anuncios },
+    ...linhas.filter((l) => l.margem < 0).map((l) => ({ nome: `o uso da ${l.x.nome}`, valor: l.custo.ia + l.custo.whats })),
+  ].sort((a, b) => b.valor - a.valor).slice(0, 2)
   const dias = [...new Set(banco.consumo.map((x) => x.data))].sort()
   const custoDia = dias.map((d) => banco.consumo.filter((x) => x.data === d).reduce((s, x) => s + x.custoIA + x.custoWhats, 0))
   const ver = vValor >= 2 && vCusto >= 2
 
   return (
     <>
-      <Cabecalho titulo="Resultado" sub="Receita do mês contra custos variáveis (IA, WhatsApp, impostos) e fixos" />
+      <Cabecalho titulo="Resultado" sub="O que entra por mês contra tudo que sai: IA, WhatsApp, impostos, anúncios e custos fixos" />
       <div className="grade-indicadores">
         <Indicador rotulo="Receita do mês" valor={v(receita)} detalhe={`${reais(linhas.reduce((s, l) => s + (l.cheio - l.receita), 0))} em descontos`} />
         <Indicador rotulo="Custos variáveis" valor={c(variaveis)} detalhe="IA + WhatsApp + impostos" />
         <Indicador rotulo="Custos fixos" valor={c(fixos)} detalhe="infra, ferramentas e outros" />
+        <Indicador rotulo="Anúncios" valor={<Sensivel acesso={acesso.campo('campanhas.gasto')} mascara="R$ ••••">{reais(anuncios)}</Sensivel>} detalhe="últimos 30 dias, com imposto" />
         <Indicador rotulo="Resultado" valor={ver ? reais(resultado) : 'Restrito'} tom={ver ? (resultado >= 0 ? 'bom' : 'ruim') : undefined} detalhe={ver && receita ? `${Math.round((resultado / receita) * 100)}% da receita` : undefined} />
       </div>
-      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho porque a uAIInvest (parceiro fundador) usa bastante e não paga mensalidade. Cada novo cliente no Agente WhatsApp melhora o resultado em cerca de {reais((planoPorId('agente-whatsapp')?.margem_mes ?? 0) + (planoPorId('crm-start')?.margem_mes ?? 0))} por mês.</Aviso>}
+      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho. O que mais pesa: {pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}. Cada novo cliente no Agente WhatsApp melhora o resultado em cerca de {reais((planoPorId('agente-whatsapp')?.margem_mes ?? 0) + (planoPorId('crm-start')?.margem_mes ?? 0))} por mês.</Aviso>}
       {vCusto >= 2 && <Painel titulo="Custo diário de IA e WhatsApp (30 dias)"><Barras valores={custoDia} rotulos={dias.map(data)} formatar={reais} /></Painel>}
       <Painel titulo="Por conta" className="sem-padding-tabela">
         <table>
@@ -126,7 +135,7 @@ export function Faturas() {
   const faturas = acesso.filtrar('faturas', banco.faturas)
   const [status, setStatus] = useState<'todas' | Fatura['status']>('todas')
   const nomeConta = (id: string) => banco.contas.find((c) => c.id === id)?.nome ?? id
-  const compAtual = new Date().toISOString().slice(0, 7)
+  const compAtual = mes(0)
 
   function gerarMes() {
     const contas = banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL && c.status === 'ativa' && !banco.faturas.some((f) => f.contaId === c.id && f.competencia === compAtual))

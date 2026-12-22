@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
-import { data, dataHora, mesAno, numero, somaConsumo, NOME_STATUS_CHAMADO, FLUXO_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX } from '../lib/formato'
+import { data, dataHora, mesAno, numero, somaConsumo, NOME_STATUS_CHAMADO, FLUXO_CHAMADO, aoAssumir, fluxoDe, NOME_PRIORIDADE, COR_EQUIPE_HEX } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, planoPorId, dia } from '../data/seed'
+import { AREAS_OCORRENCIA, categoriasInternas, EVENTO_CHAMADO } from '../lib/areas'
 import { irPara } from './Clientes'
 import type { Artigo, Banco, Chamado, Configuracoes, StatusChamado } from '../types'
 
@@ -51,7 +52,6 @@ function restante(limite: number) {
 }
 
 const CATEGORIAS_EXTERNAS = ['Acesso ao portal', 'Agente com erro', 'Cobrança', 'Dúvida', 'Novo agente', 'Integração', 'Outro']
-const CATEGORIAS_INTERNAS = ['Acesso a sistema', 'Equipamento', 'Dúvida sobre o CRM', 'Financeiro e RH', 'Outro']
 const NOME_CANAL = { portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' } as const
 
 function nomeSolicitante(b: Banco, c: Chamado) {
@@ -93,7 +93,7 @@ export function PainelAtendimento() {
 
   return (
     <>
-      <Cabecalho titulo="Painel do atendimento" sub="O que precisa de atenção agora" acoes={<Segmentado rotulo="Origem" opcoes={[{ valor: 'todos', nome: 'Tudo' }, { valor: 'externo', nome: 'Clientes' }, { valor: 'interno', nome: 'Interno' }]} valor={origem} onChange={setOrigem} />} />
+      <Cabecalho titulo="Atendimento de hoje" sub="O que precisa de atenção agora" acoes={<Segmentado rotulo="Origem" opcoes={[{ valor: 'todos', nome: 'Tudo' }, { valor: 'externo', nome: 'Clientes' }, { valor: 'interno', nome: 'Ocorrências internas' }]} valor={origem} onChange={setOrigem} />} />
       <div className="grade-indicadores">
         <Indicador rotulo="Abertos" valor={String(abertos.length)} detalhe={`${meus.length} com você`} />
         <Indicador rotulo="Prazo estourado" valor={String(estourados.length)} tom={estourados.length ? 'ruim' : 'bom'} detalhe={`${risco.length} em risco`} />
@@ -165,7 +165,7 @@ export function FilaChamados({ abrirId }: { abrirId?: string } = {}) {
       <Cabecalho titulo="Fila de chamados" sub={`Você vê ${['nada', 'só os seus', 'as filas das suas equipes', 'todas as filas'][acesso.nivel('chamados', 'ler')]}`} acoes={acesso.pode('chamados', 'criar') && <button onClick={() => setNovo(true)}>Novo chamado</button>} />
       <div className="barra-filtros">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar chamado, cliente ou categoria" />
-        <Segmentado rotulo="Origem" opcoes={[{ valor: 'todos', nome: 'Todos' }, { valor: 'externo', nome: 'Clientes' }, { valor: 'interno', nome: 'Internos' }]} valor={origem} onChange={setOrigem} />
+        <Segmentado rotulo="Origem" opcoes={[{ valor: 'todos', nome: 'Todos' }, { valor: 'externo', nome: 'Clientes' }, { valor: 'interno', nome: 'Ocorrências internas' }]} valor={origem} onChange={setOrigem} />
         <select value={fila} onChange={(e) => setFila(e.target.value)} aria-label="Fila">
           <option value="">Todas as filas</option>
           {filasVisiveis.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
@@ -229,6 +229,22 @@ export function FilaChamados({ abrirId }: { abrirId?: string } = {}) {
   )
 }
 
+// Fica no fundo do sistema esperando alguém pedir para abrir um chamado (painel, busca, sino).
+// Assim dá para conversar e resolver sem sair do aplicativo em que a pessoa está.
+export function JanelaChamado() {
+  const { banco } = useDados()
+  const acesso = useAcesso()
+  const [id, setId] = useState<string | null>(null)
+  useEffect(() => {
+    const abrir = (e: Event) => setId((e as CustomEvent<string>).detail)
+    window.addEventListener(EVENTO_CHAMADO, abrir)
+    return () => window.removeEventListener(EVENTO_CHAMADO, abrir)
+  }, [])
+  const chamado = banco.chamados.find((c) => c.id === id)
+  if (!chamado || !acesso.pode('chamados', 'ler', chamado)) return null
+  return <DetalheChamado key={chamado.id} chamado={chamado} fechar={() => setId(null)} />
+}
+
 function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () => void }) {
   const { banco, alterar, usuario } = useDados()
   const acesso = useAcesso()
@@ -242,8 +258,9 @@ function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () =
   const s = sla(c, banco.config)
   const artigos = acesso.pode('artigos', 'ler') ? banco.artigos : []
   const nomeConta = c.contaId === EMPRESA_PRINCIPAL ? 'Interno · LN' : banco.contas.find((x) => x.id === c.contaId)?.nome ?? ''
-  const i = FLUXO_CHAMADO.indexOf(c.status)
-  const prox = i >= 0 && i < FLUXO_CHAMADO.length - 2 ? FLUXO_CHAMADO[i + 1] : null
+  const fluxo = fluxoDe(c)
+  const i = fluxo.indexOf(c.status)
+  const prox = i >= 0 && i < fluxo.length - 2 ? fluxo[i + 1] : null
 
   function mudar(m: Partial<Chamado>, acao: string, detalhe = '') {
     alterar((b) => {
@@ -281,10 +298,10 @@ function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () =
   return (
     <Gaveta aberta titulo={c.titulo} sub={`${nomeConta} · ${nomeSolicitante(banco, c)}`} onFechar={fechar} largura={680}>
       <div className="linha-tags espaco">
-        <Tag cor={c.origem === 'interno' ? 'rosa' : 'azul'}>{c.origem === 'interno' ? 'Chamado interno' : 'Cliente'}</Tag>
+        <Tag cor={c.origem === 'interno' ? 'rosa' : 'azul'}>{c.origem === 'interno' ? 'Ocorrência interna' : 'Chamado de cliente'}</Tag>
         <Tag>{c.categoria}</Tag>
-        <Tag>{NOME_CANAL[c.canal]}</Tag>
-        <Tag cor="roxo">N{c.nivel}</Tag>
+        <Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : 'roxo'}>{NOME_STATUS_CHAMADO[c.status]}</Tag>
+        {c.origem === 'externo' && <><Tag>{NOME_CANAL[c.canal]}</Tag><Tag>N{c.nivel}</Tag></>}
         <Tag cor={c.prioridade === 'alta' ? 'vermelho' : c.prioridade === 'media' ? 'ambar' : 'cinza'}>{NOME_PRIORIDADE[c.prioridade]}</Tag>
         <TagSla s={s.resposta} rotulo="Resposta" />
         <TagSla s={s.solucao} rotulo="Solução" />
@@ -292,8 +309,8 @@ function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () =
 
       {podeEditar && aberto(c) && (
         <div className="barra-acoes-chamado">
-          {!c.responsavelId && <button className="secundario" onClick={() => mudar({ responsavelId: usuario?.id }, 'Pegou o chamado')}>Pegar para mim</button>}
-          {prox && <button className="secundario" onClick={() => mudar({ status: prox, ...(prox === 'proposta' && c.tipo === 'sob_medida' && c.valorProjeto === undefined ? { valorProjeto: 3000, valorMensal: 497 } : {}) }, `Chamado: ${NOME_STATUS_CHAMADO[prox]}`)}>→ {NOME_STATUS_CHAMADO[prox]}</button>}
+          {!c.responsavelId && <button className="secundario" onClick={() => mudar({ responsavelId: usuario?.id, status: aoAssumir(c) }, 'Assumiu o chamado')}>Assumir</button>}
+          {prox && <button className="secundario" onClick={() => mudar({ status: prox, ...(prox === 'proposta' && c.tipo === 'sob_medida' && c.valorProjeto === undefined ? { valorProjeto: 3000, valorMensal: 497 } : {}) }, `Chamado: ${NOME_STATUS_CHAMADO[prox]}`)}>{prox === 'desenvolvimento' ? 'Começar' : `Marcar: ${NOME_STATUS_CHAMADO[prox].toLowerCase()}`}</button>}
           {c.origem === 'externo' && c.nivel === 1 && <button className="secundario" onClick={() => mudar({ nivel: 2, equipeId: 'eq-n2', responsavelId: undefined }, 'Escalado para o N2')}>Escalar para N2</button>}
           {c.origem === 'externo' && c.nivel === 2 && c.equipeId === 'eq-n2' && <button className="secundario" onClick={() => mudar({ nivel: 1, equipeId: 'eq-atendimento' }, 'Devolvido ao N1')}>Devolver ao N1</button>}
           <button onClick={() => mudar({ status: 'entregue', resolvidoEm: new Date().toISOString() }, 'Chamado resolvido')}>Resolver</button>
@@ -310,7 +327,7 @@ function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () =
       {aba === 'conversa' && (
         <>
           <div className="conversa">
-            <div className="msg cliente"><div className="msg-topo"><strong>{nomeSolicitante(banco, c)}</strong><span className="mini">{data(c.criadoEm)} · abriu o chamado</span></div><p>{c.descricao}</p></div>
+            <div className="msg cliente"><div className="msg-topo"><strong>{nomeSolicitante(banco, c)}</strong><span className="mini">{data(c.criadoEm)} · {c.origem === 'interno' ? 'abriu a ocorrência' : 'abriu o chamado'}</span></div><p>{c.descricao || c.titulo}</p></div>
             {msgs.map((m) => (
               <div key={m.id} className={`msg ${m.tipo}`}>
                 <div className="msg-topo"><strong>{m.autor}</strong><span className="mini">{m.tipo === 'nota' ? 'nota interna · ' : ''}{dataHora(m.quando)}</span></div>
@@ -360,11 +377,11 @@ function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () =
           <dt>Categoria</dt>
           <dd>{podeEditar ? (
             <select value={c.categoria} onChange={(e) => mudar({ categoria: e.target.value }, 'Categoria alterada', e.target.value)} aria-label="Categoria">
-              {(c.origem === 'interno' ? CATEGORIAS_INTERNAS : CATEGORIAS_EXTERNAS).map((x) => <option key={x}>{x}</option>)}
+              {[...new Set([c.categoria, ...(c.origem === 'interno' ? categoriasInternas(c.equipeId) : CATEGORIAS_EXTERNAS)])].map((x) => <option key={x}>{x}</option>)}
             </select>
           ) : c.categoria}</dd>
           {c.valorProjeto !== undefined && <><dt>Proposta</dt><dd>R$ {numero(c.valorProjeto)} + R$ {numero(c.valorMensal ?? 0)}/mês</dd></>}
-          {c.origem === 'externo' && <><dt>Cliente</dt><dd><button className="link" onClick={() => irPara(`atendimento/clientes/${c.contaId}`)}>Abrir {nomeConta}</button></dd></>}
+          {c.origem === 'externo' && <><dt>Cliente</dt><dd>{acesso.temApp('atendimento') ? <button className="link" onClick={() => { fechar(); irPara(`atendimento/clientes/${c.contaId}`) }}>Abrir {nomeConta}</button> : nomeConta}</dd></>}
         </dl>
       )}
     </Gaveta>
@@ -377,25 +394,27 @@ function NovoChamadoInterno({ aberto: estaAberto, fechar }: { aberto: boolean; f
   const contas = acesso.filtrar('contas', banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL))
   const [f, setF] = useState({ contaId: '', titulo: '', descricao: '', canal: 'telefone' as Chamado['canal'], categoria: 'Dúvida', prioridade: 'media' as Chamado['prioridade'], equipeId: 'eq-atendimento' })
   const interno = f.contaId === EMPRESA_PRINCIPAL
+  const areas = AREAS_OCORRENCIA.filter((a) => banco.equipes.some((e) => e.id === a.equipeId))
   function criar() {
     if (!f.contaId || !f.titulo.trim() || !usuario) return
     const regra = banco.config.sla[f.prioridade]
-    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId: f.contaId, titulo: f.titulo.trim(), descricao: f.descricao.trim(), tipo: interno ? 'interno' : 'suporte', origem: interno ? 'interno' : 'externo', canal: interno ? 'interno' : f.canal, categoria: f.categoria, nivel: 1, solicitanteId: interno ? usuario.id : b.membros.find((m) => m.contaId === f.contaId && m.papel === 'admin_cliente')?.id, status: 'triagem', prioridade: f.prioridade, equipeId: interno ? 'eq-central' : f.equipeId, responsavelId: usuario.id, criadoEm: dia(0), prazo: dia(-Math.ceil(regra.solucao / 24)) }, ...b.chamados] }), 'Chamado registrado pela LN', `${f.titulo}`, f.contaId)
+    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId: f.contaId, titulo: f.titulo.trim(), descricao: f.descricao.trim(), tipo: interno ? 'interno' : 'suporte', origem: interno ? 'interno' : 'externo', canal: interno ? 'interno' : f.canal, categoria: f.categoria, nivel: 1, solicitanteId: interno ? usuario.id : b.membros.find((m) => m.contaId === f.contaId && m.papel === 'admin_cliente')?.id, status: 'triagem', prioridade: f.prioridade, equipeId: f.equipeId, responsavelId: interno && !usuario.equipes.includes(f.equipeId) ? undefined : usuario.id, criadoEm: new Date().toISOString(), prazo: dia(-Math.ceil(regra.solucao / 24)) }, ...b.chamados] }), 'Chamado registrado pela LN', `${f.titulo}`, f.contaId)
     setF({ ...f, titulo: '', descricao: '' })
     fechar()
   }
   return (
     <Gaveta aberta={estaAberto} titulo="Novo chamado" sub="Registrar um atendimento que chegou por telefone, e-mail ou WhatsApp" onFechar={fechar}>
       <div className="form-coluna">
-        <label className="campo">Para quem<select value={f.contaId} onChange={(e) => setF({ ...f, contaId: e.target.value, categoria: e.target.value === EMPRESA_PRINCIPAL ? CATEGORIAS_INTERNAS[0] : 'Dúvida' })}>
+        <label className="campo">Para quem<select value={f.contaId} onChange={(e) => { const i = e.target.value === EMPRESA_PRINCIPAL; const eq = i ? 'eq-central' : 'eq-atendimento'; setF({ ...f, contaId: e.target.value, equipeId: eq, categoria: i ? categoriasInternas(eq)[0] : 'Dúvida' }) }}>
           <option value="">Escolher…</option>
-          <option value={EMPRESA_PRINCIPAL}>Interno (colaborador da LN)</option>
+          <option value={EMPRESA_PRINCIPAL}>Interno (uma área da LN)</option>
           {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
         </select></label>
         <label className="campo">Assunto<input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></label>
         <label className="campo">O que aconteceu<textarea rows={4} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></label>
+        {interno && <label className="campo">Área que vai atender<select value={f.equipeId} onChange={(e) => setF({ ...f, equipeId: e.target.value, categoria: categoriasInternas(e.target.value)[0] })}>{areas.map((a) => <option key={a.equipeId} value={a.equipeId}>{a.nome}</option>)}</select></label>}
         {!interno && <label className="campo">Canal<select value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value as Chamado['canal'] })}>{(['telefone', 'email', 'whatsapp', 'portal'] as const).map((x) => <option key={x} value={x}>{NOME_CANAL[x]}</option>)}</select></label>}
-        <label className="campo">Categoria<select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{(interno ? CATEGORIAS_INTERNAS : CATEGORIAS_EXTERNAS).map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label className="campo">Categoria<select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{(interno ? categoriasInternas(f.equipeId) : CATEGORIAS_EXTERNAS).map((x) => <option key={x}>{x}</option>)}</select></label>
         <div className="campo">Prioridade<Segmentado rotulo="Prioridade" opcoes={[{ valor: 'baixa', nome: 'Baixa' }, { valor: 'media', nome: 'Média' }, { valor: 'alta', nome: 'Alta' }]} valor={f.prioridade} onChange={(v) => setF({ ...f, prioridade: v })} /></div>
         {!interno && <label className="campo">Fila<select value={f.equipeId} onChange={(e) => setF({ ...f, equipeId: e.target.value })}>{filas(banco).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>}
         <button onClick={criar} disabled={!f.contaId || !f.titulo.trim()}>Registrar chamado</button>
@@ -496,7 +515,7 @@ export function BaseConhecimento() {
         {artigo && (
           <>
             <div className="linha-tags espaco">{artigo.publico ? <Tag cor="verde">Público: clientes também veem</Tag> : <Tag cor="roxo">Só a equipe da LN</Tag>}<Tag>Usado {artigo.usos} vezes</Tag></div>
-            <div className="texto-artigo">{artigo.conteudo.split('\\n').map((l, i) => <p key={i}>{l}</p>)}</div>
+            <div className="texto-artigo">{artigo.conteudo.split(/\\n|\n/).map((l, i) => <p key={i}>{l}</p>)}</div>
             {acesso.pode('artigos', 'editar') && <div className="form-linha"><button className="secundario" onClick={() => setEditando(artigo)}>Editar</button>{acesso.pode('artigos', 'apagar') && <button className="perigo" onClick={() => { alterar((b) => ({ ...b, artigos: b.artigos.filter((x) => x.id !== artigo.id) }), 'Artigo apagado', artigo.titulo, EMPRESA_PRINCIPAL); setAbertoId(null) }}>Apagar</button>}</div>}
           </>
         )}
@@ -553,7 +572,9 @@ export function DadosClientes() {
 // ---------------------------------------------------------------------
 export function CentralAjuda() {
   const { banco, usuario, alterar } = useDados()
-  const [f, setF] = useState({ titulo: '', descricao: '', categoria: CATEGORIAS_INTERNAS[0], prioridade: 'media' as Chamado['prioridade'] })
+  const areas = AREAS_OCORRENCIA.filter((a) => banco.equipes.some((e) => e.id === a.equipeId))
+  const [f, setF] = useState({ titulo: '', descricao: '', equipeId: 'eq-central', categoria: categoriasInternas('eq-central')[0], prioridade: 'media' as Chamado['prioridade'] })
+  const area = areas.find((a) => a.equipeId === f.equipeId)
   const [abertoId, setAbertoId] = useState<string | null>(null)
   const [resposta, setResposta] = useState('')
   const meus = banco.chamados.filter((c) => c.origem === 'interno' && c.solicitanteId === usuario?.id).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))
@@ -563,43 +584,59 @@ export function CentralAjuda() {
   function abrir() {
     if (!usuario || !f.titulo.trim()) return
     const regra = banco.config.sla[f.prioridade]
-    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId: EMPRESA_PRINCIPAL, titulo: f.titulo.trim(), descricao: f.descricao.trim(), tipo: 'interno', origem: 'interno', canal: 'interno', categoria: f.categoria, nivel: 1, solicitanteId: usuario.id, status: 'triagem', prioridade: f.prioridade, equipeId: 'eq-central', criadoEm: dia(0), prazo: dia(-Math.ceil(regra.solucao / 24)) }, ...b.chamados] }), 'Pedido interno aberto', f.titulo, EMPRESA_PRINCIPAL)
+    alterar((b) => ({ ...b, chamados: [{ id: novoId('ch'), contaId: EMPRESA_PRINCIPAL, titulo: f.titulo.trim(), descricao: f.descricao.trim(), tipo: 'interno', origem: 'interno', canal: 'interno', categoria: f.categoria, nivel: 1, solicitanteId: usuario.id, status: 'triagem', prioridade: f.prioridade, equipeId: f.equipeId, criadoEm: new Date().toISOString(), prazo: dia(-Math.ceil(regra.solucao / 24)) }, ...b.chamados] }), 'Ocorrência aberta', `${f.titulo} · para ${area?.nome ?? 'Central interna'}`, EMPRESA_PRINCIPAL)
     setF({ ...f, titulo: '', descricao: '' })
   }
 
   return (
     <>
-      <Cabecalho titulo="Ajuda" sub="Peça ajuda à Central interna: acesso, equipamento, dúvidas sobre o CRM" />
+      <Cabecalho titulo="Central de ajuda" sub="Precisa de alguma coisa de outra área? Abra uma ocorrência e ela cai no painel de quem resolve" />
       <div className="duas-colunas alinhar-topo">
-        <Painel titulo="Novo pedido">
+        <Painel titulo="Nova ocorrência">
           <div className="form-coluna">
+            <div className="campo">Quem pode ajudar?
+              <div className="escolha-area">
+                {areas.map((a) => (
+                  <button key={a.equipeId} type="button" className={f.equipeId === a.equipeId ? 'ativo' : ''} aria-pressed={f.equipeId === a.equipeId} onClick={() => setF({ ...f, equipeId: a.equipeId, categoria: a.categorias[0] })}>
+                    <strong>{a.nome}</strong><span>{a.ajuda}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <label className="campo">O que você precisa?<input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: preciso de acesso ao Financeiro" /></label>
             {sugestoes.length > 0 && (
               <div className="sugestoes">
                 <span className="mini">Talvez isto resolva:</span>
-                {sugestoes.map((a) => <details key={a.id}><summary>{a.titulo}</summary><div className="texto-artigo">{a.conteudo.split('\\n').map((l, i) => <p key={i}>{l}</p>)}</div></details>)}
+                {sugestoes.map((a) => <details key={a.id}><summary>{a.titulo}</summary><div className="texto-artigo">{a.conteudo.split(/\\n|\n/).map((l, i) => <p key={i}>{l}</p>)}</div></details>)}
               </div>
             )}
             <label className="campo">Detalhes<textarea rows={3} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></label>
-            <label className="campo">Assunto<select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{CATEGORIAS_INTERNAS.map((c) => <option key={c}>{c}</option>)}</select></label>
+            <label className="campo">Assunto<select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{categoriasInternas(f.equipeId).map((c) => <option key={c}>{c}</option>)}</select></label>
             <div className="campo">Urgência<Segmentado rotulo="Urgência" opcoes={[{ valor: 'baixa', nome: 'Pode esperar' }, { valor: 'media', nome: 'Normal' }, { valor: 'alta', nome: 'Estou parado' }]} valor={f.prioridade} onChange={(v) => setF({ ...f, prioridade: v })} /></div>
-            <button onClick={abrir} disabled={!f.titulo.trim()}>Enviar pedido</button>
-            <p className="mini">Pedido de acesso a aplicativo cai na Central e o administrador libera no Painel de Acessos.</p>
+            <button onClick={abrir} disabled={!f.titulo.trim()}>Enviar para {area?.para ?? 'a Central interna'}</button>
           </div>
         </Painel>
-        <Painel titulo={`Meus pedidos (${meus.length})`}>
+        <div>
+        <Painel titulo={`Minhas ocorrências (${meus.length})`}>
           {meus.length === 0 ? <Vazio>Você ainda não pediu nada.</Vazio> : (
             <div className="lista-acoes">
               {meus.map((c) => (
                 <button key={c.id} className="linha-acao" onClick={() => setAbertoId(c.id)}>
                   <span className={`marca-tom ${aberto(c) ? 'azul' : 'verde'}`} aria-hidden="true" />
-                  <span className="linha-principal"><strong>{c.titulo}</strong><span className="mini">{c.categoria} · {data(c.criadoEm)} · {NOME_STATUS_CHAMADO[c.status]}{c.responsavelId ? ` · com ${banco.membros.find((m) => m.id === c.responsavelId)?.nome}` : ''}</span></span>
+                  <span className="linha-principal"><strong>{c.titulo}</strong><span className="mini">{banco.equipes.find((e) => e.id === c.equipeId)?.nome} · {data(c.criadoEm)} · {NOME_STATUS_CHAMADO[c.status]}{c.responsavelId ? ` · com ${banco.membros.find((m) => m.id === c.responsavelId)?.nome}` : ''}</span></span>
                   <span className="seta">›</span>
                 </button>
               ))}
             </div>
           )}
         </Painel>
+        <Painel titulo="Talvez já tenha resposta">
+          <p className="mini">Os artigos mais abertos da base de conhecimento.</p>
+          <div className="perguntas">
+            {[...banco.artigos].sort((a, b) => b.usos - a.usos).slice(0, 5).map((a) => <details key={a.id}><summary>{a.titulo}<span className="mini">{a.categoria}</span></summary><div className="texto-artigo">{a.conteudo.split(/\\n|\n/).map((l, i) => <p key={i}>{l}</p>)}</div></details>)}
+          </div>
+        </Painel>
+        </div>
       </div>
 
       <Gaveta aberta={!!chamado} titulo={chamado?.titulo ?? ''} sub={chamado ? `${chamado.categoria} · ${NOME_STATUS_CHAMADO[chamado.status]}` : ''} onFechar={() => setAbertoId(null)}>
@@ -613,7 +650,7 @@ export function CentralAjuda() {
             </div>
             {aberto(chamado) ? (
               <div className="compositor">
-                <textarea rows={3} value={resposta} onChange={(e) => setResposta(e.target.value)} placeholder="Escreva para a Central" />
+                <textarea rows={3} value={resposta} onChange={(e) => setResposta(e.target.value)} placeholder="Escreva para quem está atendendo" />
                 <button disabled={!resposta.trim()} onClick={() => { alterar((b) => ({ ...b, mensagens: [...b.mensagens, { id: novoId('ms'), chamadoId: chamado.id, autor: usuario?.nome ?? '', tipo: 'cliente', texto: resposta.trim(), quando: new Date().toISOString() }] }), 'Mensagem no pedido interno', chamado.titulo, EMPRESA_PRINCIPAL); setResposta('') }}>Enviar</button>
               </div>
             ) : (

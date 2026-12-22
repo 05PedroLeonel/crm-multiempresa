@@ -69,6 +69,9 @@ interface Contexto {
   reiniciar: () => void
 }
 
+// Tabelas internas: o portal do cliente nem recebe
+const SO_DA_LN = { atividades: [], propostas: [], metas: [], custos: [], implantacoes: [], incidentes: [], lgpd: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [] } satisfies Partial<Banco>
+
 const Ctx = createContext<Contexto | null>(null)
 
 function auditar(b: Banco, quem: string, contaId: string, acao: string, detalhe: string, categoria: 'acesso' | 'dados' = 'dados'): Banco {
@@ -111,6 +114,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       contatos: banco.contatos.filter((x) => x.contaId === c),
       vendas: banco.vendas.filter((x) => x.contaId === c),
       auditoria: banco.auditoria.filter((x) => x.contaId === c),
+      ...SO_DA_LN,
     }
   }, [banco, usuario])
 

@@ -12,11 +12,14 @@ import { Oportunidades } from './pages/Vendas'
 import { ResumoVendas, Atividades, Propostas, Metas } from './pages/VendasExtras'
 import { CatalogoInterno, ConsumoInterno } from './pages/Comum'
 import { ListaContas, UsuariosClientes } from './pages/Clientes'
-import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes, CentralAjuda } from './pages/Atendimento'
+import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes, CentralAjuda, JanelaChamado } from './pages/Atendimento'
 import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './pages/Juridico'
 import { Resultado, ReceitaRecorrente, Faturas, Inadimplencia, CustosFixos } from './pages/Financeiro'
 import { SaudeAgentes, AgentesIA, Implantacoes, Incidentes } from './pages/IA'
-import { Inicio, BuscaGlobal, Sino } from './pages/Inicio'
+import { Inicio } from './pages/Inicio'
+import { BuscaGlobal, Sino } from './pages/Topo'
+import { ConexaoMeta, ProjetosMkt, PublicosMkt, ResumoCampanhas, VerbaMkt, VisaoMeta } from './pages/Marketing'
+import { Campanhas, Criativos, Leads } from './pages/MarketingCampanhas'
 import { PaineisDoApp } from './pages/Paineis'
 import { Desenvolvimento } from './pages/Desenvolvimento'
 import { InicioPortal, CrmPortal, AgentesPortal, ConsumoPortal, ContratarPortal, ChamadosPortal, MembrosPortal, ContratosPortal } from './pages/Portal'
@@ -46,11 +49,21 @@ const PAGINAS: Record<string, Pagina> = {
   'acessos/paineis': (id) => <PaineisDoApp app="acessos" abrirId={id} />,
   'vendas/resumo': () => <ResumoVendas />,
   'vendas/atividades': () => <Atividades />,
-  'vendas/oportunidades': () => <Oportunidades />,
-  'vendas/propostas': () => <Propostas />,
+  'vendas/oportunidades': (id) => <Oportunidades key={id ?? 'quadro'} abrirId={id} />,
+  'vendas/propostas': (id) => <Propostas key={id ?? 'lista'} abrirId={id} />,
   'vendas/contas': (id) => <ListaContas key={id ?? 'lista'} base="vendas/contas" abrirId={id} modo="vendas" />,
   'vendas/metas': () => <Metas />,
   'vendas/catalogo': () => <CatalogoInterno />,
+  'marketing/paineis': (id) => <PaineisDoApp app="marketing" abrirId={id} />,
+  'marketing/resumo': () => <ResumoCampanhas />,
+  'marketing/projetos': () => <ProjetosMkt />,
+  'marketing/campanhas': (id) => <Campanhas key={id ?? 'lista'} abrirId={id} />,
+  'marketing/meta': () => <VisaoMeta />,
+  'marketing/criativos': (id) => <Criativos key={id ?? 'quadro'} abrirId={id} />,
+  'marketing/publicos': () => <PublicosMkt />,
+  'marketing/leads': (id) => <Leads key={id ?? 'lista'} abrirId={id} />,
+  'marketing/verba': () => <VerbaMkt />,
+  'marketing/conexao': () => <ConexaoMeta />,
   'atendimento/painel': () => <PainelAtendimento />,
   'atendimento/fila': (id) => <FilaChamados key={id ?? 'fila'} abrirId={id} />,
   'atendimento/clientes': (id) => <ListaContas key={id ?? 'lista'} base="atendimento/clientes" abrirId={id} modo="atendimento" />,
@@ -59,7 +72,7 @@ const PAGINAS: Record<string, Pagina> = {
   'atendimento/sla': () => <PrazosSla />,
   'atendimento/dados': () => <DadosClientes />,
   'contratos/painel': () => <PainelJuridico />,
-  'contratos/contratos': () => <ContratosJuridico />,
+  'contratos/contratos': (id) => <ContratosJuridico key={id ?? 'lista'} abrirId={id} />,
   'contratos/renovacoes': () => <Renovacoes />,
   'contratos/lgpd': () => <Lgpd />,
   'contratos/modelos': () => <Modelos />,
@@ -71,7 +84,7 @@ const PAGINAS: Record<string, Pagina> = {
   'financeiro/consumo': () => <ConsumoInterno />,
   'ia/saude': () => <SaudeAgentes />,
   'ia/agentes': (id) => <AgentesIA key={id ?? 'lista'} abrirId={id} />,
-  'ia/implantacoes': () => <Implantacoes />,
+  'ia/implantacoes': (id) => <Implantacoes key={id ?? 'quadro'} abrirId={id} />,
   'ia/incidentes': () => <Incidentes />,
   'ia/consumo': () => <ConsumoInterno />,
   'ia/catalogo': () => <CatalogoInterno />,
@@ -103,6 +116,7 @@ function Interno({ partes }: { partes: string[] }) {
   useEffect(() => setMenuApps(false), [appId])
 
   const ajuda = partes[0] === 'ajuda'
+  const inicio = !partes[0] || partes[0] === 'inicio'
   const pagina = app && area ? PAGINAS[`${app.id}/${area.id}`] : null
   return (
     <div className="sistema">
@@ -111,7 +125,7 @@ function Interno({ partes }: { partes: string[] }) {
         <div className="seletor-app">
           <button className="botao-apps" onClick={() => setMenuApps(!menuApps)} aria-expanded={menuApps} aria-label="Trocar de aplicativo">
             <IconeApps />
-            {app ? app.nome : ajuda ? 'Central de ajuda' : 'Aplicativos'}
+            {app ? app.nome : ajuda ? 'Central de ajuda' : 'Início'}
           </button>
           {menuApps && (
             <div className="menu-apps" role="menu">
@@ -158,9 +172,10 @@ function Interno({ partes }: { partes: string[] }) {
         )}
         <main className="conteudo">
           <div className="faixa-maquete">Maquete · dados de exemplo salvos só neste navegador</div>
-          {ajuda ? <CentralAjuda /> : pagina ? pagina(partes[2]) : <Inicio aviso={appId && !app ? 'Você não tem acesso a esse aplicativo. Estes são os seus:' : undefined} />}
+          {ajuda ? <CentralAjuda /> : pagina ? pagina(partes[2]) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
         </main>
       </div>
+      <JanelaChamado />
     </div>
   )
 }

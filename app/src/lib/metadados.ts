@@ -8,9 +8,10 @@ import type { AppId, CampoId, TabelaId } from './acessos'
 import { receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, NOME_TIPO } from './formato'
 import { PLANOS, planoPorId, EMPRESA_PRINCIPAL } from '../data/seed'
 import { sla } from '../pages/Atendimento'
+import { caminho, medir, DESTINOS, NOME_FORMATO, NOME_STATUS_CAMPANHA, NOME_STATUS_CRIATIVO, NOME_STATUS_LEAD, OBJETIVOS } from './marketing'
 
 export type TipoCampo = 'texto' | 'numero' | 'moeda' | 'data' | 'opcao' | 'booleano' | 'referencia'
-export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas'
+export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas' | 'campanhas' | 'projetos' | 'anuncios' | 'criativos' | 'publicos'
 
 export interface Opcao { valor: string; nome: string }
 
@@ -47,7 +48,7 @@ const diasEntre = (iso?: string) => (iso ? Math.round((new Date((iso.length === 
 const STATUS_CONTA = op({ ativa: 'Ativa', negociacao: 'Em negociação', pausada: 'Pausada' })
 const TIPO_CONTA = op(NOME_TIPO)
 const ETAPA_OP = ETAPAS_OPORTUNIDADE.map((e) => ({ valor: e.id, nome: e.nome }))
-const ORIGEM_OP = op({ cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual' })
+const ORIGEM_OP = op({ anuncio: 'Anúncio no Meta', cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual' })
 const STATUS_CONTRATO = op({ rascunho: 'Rascunho', enviado: 'Enviado', assinado: 'Assinado', encerrado: 'Encerrado' })
 const STATUS_FATURA = op({ aberta: 'Aberta', paga: 'Paga', vencida: 'Vencida' })
 const STATUS_CHAMADO = op(NOME_STATUS_CHAMADO)
@@ -104,6 +105,7 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'chance', nome: 'Chance de fechar (%)', tipo: 'numero', calculado: true, ler: (r) => Math.round((ETAPAS_OPORTUNIDADE.find((e) => e.id === r.etapa)?.chance ?? 0) * 100) },
       ref('planoId', 'Plano de interesse', 'planos', (r) => r.planoId),
       { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: ORIGEM_OP, ler: (r) => r.origem },
+      ref('campanhaId', 'Campanha de origem', 'campanhas', (r) => r.campanhaId),
       ref('donoId', 'Responsável', 'usuarios', (r) => r.donoId),
       ref('equipeId', 'Fila da equipe', 'equipes', (r) => r.equipeId),
       conta(),
@@ -152,13 +154,81 @@ export const TABELAS_META: TabelaMeta[] = [
     ],
   },
   {
-    id: 'chamados', nome: 'Chamado', plural: 'Chamados', app: 'atendimento', acesso: 'chamados', descricao: 'Suporte, sob medida e pedidos internos',
+    id: 'campanhas', nome: 'Campanha', plural: 'Campanhas', app: 'marketing', acesso: 'campanhas', descricao: 'Campanhas de anúncio, com o resultado de cada uma',
+    linhas: (b) => b.campanhas, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      ref('projetoId', 'O que divulga', 'projetos', (r) => r.projetoId),
+      { id: 'objetivo', nome: 'Objetivo', tipo: 'opcao', opcoes: Object.entries(OBJETIVOS).map(([valor, o]) => ({ valor, nome: o.nome })), ler: (r) => r.objetivo },
+      { id: 'destino', nome: 'Para onde leva', tipo: 'opcao', opcoes: Object.entries(DESTINOS).map(([valor, o]) => ({ valor, nome: o.nome })), ler: (r) => r.destino },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: op(NOME_STATUS_CAMPANHA), ler: (r) => r.status },
+      { id: 'orcamentoDiario', nome: 'Verba por dia', tipo: 'moeda', sensivel: 'campanhas.gasto', ler: (r) => r.orcamentoDiario },
+      { id: 'inicio', nome: 'Início', tipo: 'data', ler: (r) => r.inicio },
+      { id: 'fim', nome: 'Fim', tipo: 'data', ler: (r) => r.fim },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      { id: 'gasto', nome: 'Gasto total', tipo: 'moeda', calculado: true, sensivel: 'campanhas.gasto', ler: (r, b) => medir(b.desempenho.filter((l) => l.campanhaId === r.id), 0).gasto },
+      { id: 'contatos', nome: 'Contatos recebidos', tipo: 'numero', calculado: true, ler: (r, b) => b.leadsmkt.filter((l) => l.campanhaId === r.id).length },
+      { id: 'custoLead', nome: 'Custo por contato', tipo: 'moeda', calculado: true, sensivel: 'campanhas.gasto', ler: (r, b) => medir(b.desempenho.filter((l) => l.campanhaId === r.id), 0).cpl },
+      { id: 'acimaDoLimite', nome: 'Custo por contato acima do limite', tipo: 'booleano', calculado: true, sensivel: 'campanhas.gasto', ler: (r, b) => { const c = medir(b.desempenho.filter((l) => l.campanhaId === r.id), 0).cpl; return c !== null && c > (r.custoLeadMax ?? b.config.marketing.custoLeadMax) } },
+      { id: 'vendas', nome: 'Vendas fechadas', tipo: 'numero', calculado: true, ler: (r, b) => caminho(b, b.leadsmkt.filter((l) => l.campanhaId === r.id)).vendas },
+      criadoEm('criadaEm', 'Criada em'),
+    ],
+  },
+  {
+    id: 'desempenho', nome: 'Resultado do dia', plural: 'Resultado diário dos anúncios', app: 'marketing', acesso: 'campanhas', descricao: 'Gasto, exibições, cliques e contatos por anúncio e por dia',
+    linhas: (b) => b.desempenho, titulo: (r, b) => `${b.anuncios.find((a) => a.id === r.anuncioId)?.nome} · ${r.data}`,
+    campos: [
+      { id: 'data', nome: 'Dia', tipo: 'data', ler: (r) => r.data },
+      ref('campanhaId', 'Campanha', 'campanhas', (r) => r.campanhaId),
+      ref('anuncioId', 'Anúncio', 'anuncios', (r) => r.anuncioId),
+      ref('projetoId', 'O que divulga', 'projetos', (r, b) => b.campanhas.find((c) => c.id === r.campanhaId)?.projetoId),
+      { id: 'gasto', nome: 'Gasto', tipo: 'moeda', sensivel: 'campanhas.gasto', ler: (r) => r.gasto },
+      { id: 'impressoes', nome: 'Exibições', tipo: 'numero', ler: (r) => r.impressoes },
+      { id: 'cliques', nome: 'Cliques', tipo: 'numero', ler: (r) => r.cliques },
+      { id: 'leads', nome: 'Contatos', tipo: 'numero', ler: (r) => r.leads },
+    ],
+  },
+  {
+    id: 'criativos', nome: 'Criativo', plural: 'Criativos', app: 'marketing', acesso: 'criativos', descricao: 'Imagens, vídeos e textos dos anúncios',
+    linhas: (b) => b.criativos, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'titulo', nome: 'Título do anúncio', tipo: 'texto', ler: (r) => r.titulo },
+      ref('projetoId', 'O que divulga', 'projetos', (r) => r.projetoId),
+      { id: 'formato', nome: 'Formato', tipo: 'opcao', opcoes: op(NOME_FORMATO), ler: (r) => r.formato },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: op(NOME_STATUS_CRIATIVO), ler: (r) => r.status },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      criadoEm('criadoEm', 'Criado em'),
+      { id: 'usos', nome: 'Anúncios que usam', tipo: 'numero', calculado: true, ler: (r, b) => b.anuncios.filter((a) => a.criativoId === r.id).length },
+    ],
+  },
+  {
+    id: 'leadsmkt', nome: 'Lead', plural: 'Leads dos anúncios', app: 'marketing', acesso: 'leadsmkt', descricao: 'Contatos que chegaram pelas campanhas',
+    linhas: (b) => b.leadsmkt, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'telefone', nome: 'Telefone', tipo: 'texto', sensivel: 'leadsmkt.contato', ler: (r) => r.telefone },
+      { id: 'email', nome: 'E-mail', tipo: 'texto', sensivel: 'leadsmkt.contato', ler: (r) => r.email },
+      { id: 'cidade', nome: 'Cidade', tipo: 'texto', ler: (r) => r.cidade },
+      ref('campanhaId', 'Campanha', 'campanhas', (r) => r.campanhaId),
+      ref('anuncioId', 'Anúncio', 'anuncios', (r) => r.anuncioId),
+      { id: 'canal', nome: 'Chegou por', tipo: 'opcao', opcoes: Object.entries(DESTINOS).map(([valor, o]) => ({ valor, nome: o.nome })), ler: (r) => r.canal },
+      { id: 'recebidoEm', nome: 'Chegou em', tipo: 'data', ler: (r) => r.recebidoEm },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: op(NOME_STATUS_LEAD), ler: (r) => r.status },
+      { id: 'motivo', nome: 'Motivo do descarte', tipo: 'texto', ler: (r) => r.motivo },
+      { id: 'mensagem', nome: 'Mensagem', tipo: 'texto', ler: (r) => r.mensagem },
+      ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
+      ref('oportunidadeId', 'Oportunidade', 'oportunidades', (r) => r.oportunidadeId),
+    ],
+  },
+  {
+    id: 'chamados', nome: 'Chamado', plural: 'Chamados e ocorrências', app: 'atendimento', acesso: 'chamados', descricao: 'Pedidos de clientes (chamados) e pedidos entre as áreas da LN (ocorrências)',
     linhas: (b) => b.chamados, titulo: (r) => r.titulo,
     campos: [
       { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
       { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: op({ suporte: 'Suporte', sob_medida: 'Sob medida', interno: 'Interno' }), ler: (r) => r.tipo },
-      { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: op({ externo: 'Cliente', interno: 'Equipe da LN' }), ler: (r) => r.origem },
+      { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: op({ externo: 'Chamado de cliente', interno: 'Ocorrência interna' }), ler: (r) => r.origem },
       { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: CANAL_CHAMADO, ler: (r) => r.canal },
       { id: 'categoria', nome: 'Categoria', tipo: 'texto', ler: (r) => r.categoria },
       { id: 'nivel', nome: 'Nível', tipo: 'opcao', opcoes: op({ '1': 'N1', '2': 'N2' }), ler: (r) => String(r.nivel) },
@@ -209,7 +279,7 @@ export const TABELAS_META: TabelaMeta[] = [
   },
   {
     id: 'contratos', nome: 'Contrato', plural: 'Contratos', app: 'contratos', acesso: 'contratos', descricao: 'Contrato-mestre e anexos de plano',
-    linhas: (b) => b.contratos, titulo: (r) => r.titulo,
+    linhas: (b) => b.contratos, titulo: (r, b) => `${b.contas.find((c) => c.id === r.contaId)?.nome ?? ''}: ${r.titulo.replace(/ \(serviço.*\)$/, '')}`,
     campos: [
       { id: 'titulo', nome: 'Título', tipo: 'texto', ler: (r) => r.titulo },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: op({ mestre: 'Contrato-mestre', anexo: 'Anexo' }), ler: (r) => r.tipo },
@@ -228,7 +298,7 @@ export const TABELAS_META: TabelaMeta[] = [
   },
   {
     id: 'lgpd', nome: 'Pedido de titular', plural: 'Pedidos de titulares (LGPD)', app: 'contratos', acesso: 'lgpd', descricao: 'Acesso, correção, portabilidade e exclusão de dados',
-    linhas: (b) => b.lgpd, titulo: (r) => `${r.titular} · ${r.tipo}`,
+    linhas: (b) => b.lgpd, titulo: (r) => `${TIPO_LGPD.find((o) => o.valor === r.tipo)?.nome}: ${r.titular}`,
     campos: [
       { id: 'titular', nome: 'Titular', tipo: 'texto', ler: (r) => r.titular },
       { id: 'email', nome: 'E-mail do titular', tipo: 'texto', ler: (r) => r.email },
@@ -290,7 +360,7 @@ export const TABELAS_META: TabelaMeta[] = [
       ref('planoId', 'Plano', 'planos', (r) => r.planoId),
       { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: CANAL_AGENTE, ler: (r) => r.canal },
       { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_AGENTE, ler: (r) => r.status },
-      { id: 'modelo', nome: 'Modelo', tipo: 'opcao', opcoes: op({ 'Claude Haiku 5.5': 'Claude Haiku 5.5', 'Claude Sonnet 5.5': 'Claude Sonnet 5.5' }), ler: (r) => r.modelo ?? 'Claude Haiku 5.5' },
+      { id: 'modelo', nome: 'Modelo', tipo: 'opcao', opcoes: op({ 'Claude Haiku 5.5': 'Claude Haiku 5.5', 'Claude Sonnet 5.5': 'Claude Sonnet 5.5', 'Claude Haiku 5.5 + Sonnet 5.5': 'Haiku 5.5 + Sonnet 5.5' }), ler: (r) => r.modelo ?? 'Claude Haiku 5.5' },
       { id: 'promptVersao', nome: 'Versão do prompt', tipo: 'numero', ler: (r) => r.promptVersao ?? 1 },
       { id: 'chave', nome: 'Chave', tipo: 'texto', sensivel: 'agentes.chave', ler: (r) => r.chave },
       { id: 'respostas30', nome: 'Respostas (30 dias)', tipo: 'numero', calculado: true, ler: (r, b) => somaConsumo(b.consumo.filter((c) => c.agenteId === r.id)).respostas },
@@ -389,6 +459,11 @@ export function opcoesRef(b: Banco, ref: TabelaRef): Opcao[] {
     case 'equipes': return b.equipes.map((e) => ({ valor: e.id, nome: e.nome }))
     case 'agentes': return b.agentes.map((a) => ({ valor: a.id, nome: `${a.nome} (${b.contas.find((c) => c.id === a.contaId)?.nome ?? ''})` }))
     case 'planos': return PLANOS.map((p) => ({ valor: p.id, nome: p.nome }))
+    case 'campanhas': return b.campanhas.map((c) => ({ valor: c.id, nome: c.nome }))
+    case 'projetos': return b.projetos.map((c) => ({ valor: c.id, nome: c.nome }))
+    case 'anuncios': return b.anuncios.map((c) => ({ valor: c.id, nome: c.nome }))
+    case 'criativos': return b.criativos.map((c) => ({ valor: c.id, nome: c.nome }))
+    case 'publicos': return b.publicos.map((c) => ({ valor: c.id, nome: c.nome }))
     case 'oportunidades': return b.oportunidades.map((o) => ({ valor: o.id, nome: `${o.empresa} — ${o.titulo}` }))
   }
 }

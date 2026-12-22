@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { AcessoCampo, Nivel } from '../lib/acessos'
 import type { CorEquipe } from '../types'
 
@@ -108,13 +108,23 @@ export function Segmentado<T extends string | number>({ opcoes, valor, onChange,
   )
 }
 
+// Quando há uma gaveta por cima da outra, o Esc fecha só a de cima
+const pilha: symbol[] = []
+
 export function Gaveta({ aberta, titulo, sub, onFechar, children, largura }: { aberta: boolean; titulo: string; sub?: string; onFechar: () => void; children: ReactNode; largura?: number }) {
+  const fecharRef = useRef(onFechar)
+  useEffect(() => { fecharRef.current = onFechar })
   useEffect(() => {
     if (!aberta) return
-    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && onFechar()
+    const eu = Symbol('gaveta')
+    pilha.push(eu)
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && pilha[pilha.length - 1] === eu) fecharRef.current() }
     window.addEventListener('keydown', tecla)
-    return () => window.removeEventListener('keydown', tecla)
-  }, [aberta, onFechar])
+    return () => {
+      window.removeEventListener('keydown', tecla)
+      pilha.splice(pilha.indexOf(eu), 1)
+    }
+  }, [aberta])
   if (!aberta) return null
   return (
     <div className="gaveta-fundo" onClick={onFechar}>

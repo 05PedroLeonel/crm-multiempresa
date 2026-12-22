@@ -207,9 +207,11 @@ language sql stable security definer set search_path = public as $$
   select coalesce((select admin from membros where user_id = auth.uid() and status = 'ativo' and tipo = 'interno'), false)
 $$;
 
+-- Só para cliente. Para quem é da LN volta vazio: senão "a conta dele" seria a própria LN,
+-- e qualquer colaborador leria todas as ocorrências internas.
 create or replace function minha_conta() returns uuid
 language sql stable security definer set search_path = public as $$
-  select conta_id from membros where user_id = auth.uid() and status = 'ativo'
+  select conta_id from membros where user_id = auth.uid() and status = 'ativo' and tipo = 'cliente'
 $$;
 
 create or replace function meu_papel() returns papel_cliente
@@ -312,6 +314,10 @@ create policy ln_consumo on consumo for select using (sou_interno() and alcanca(
 create policy ln_chamados on chamados for select using (sou_interno() and alcanca(meu_nivel('chamados', 'ler'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
 create policy ln_chamados_editar on chamados for update using (alcanca(meu_nivel('chamados', 'editar'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id) or alcanca(meu_nivel('chamados', 'atribuir'), coalesce(responsavel_id, dono_da_conta(conta_id)), equipe_id));
 
+-- Ocorrência interna: qualquer pessoa da LN pede ajuda a outra área e acompanha o próprio pedido
+create policy ln_chamados_criar on chamados for insert with check (sou_interno() and (meu_nivel('chamados', 'criar') > 0 or (origem = 'interno' and solicitante_id = eu_id())));
+create policy ln_minhas_ocorrencias on chamados for select using (sou_interno() and solicitante_id = eu_id());
+
 create policy ln_faturas on faturas for select using (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id)));
 create policy ln_faturas_criar on faturas for insert with check (meu_nivel('faturas', 'criar') > 0);
 create policy ln_faturas_editar on faturas for update using (alcanca(meu_nivel('faturas', 'editar'), dono_da_conta(conta_id)));
@@ -327,7 +333,8 @@ create policy ln_planos_editar on planos for update using (meu_nivel('planos', '
 create policy ln_equipes on equipes for select using (meu_nivel('equipes', 'ler') > 0 or id in (select minhas_equipes()));
 create policy ln_equipes_criar on equipes for insert with check (meu_nivel('equipes', 'criar') = 3);
 create policy ln_equipes_editar on equipes for update using (meu_nivel('equipes', 'editar') = 3);
-create policy ln_membros on membros for select using (id = eu_id() or (tipo = 'interno' and meu_nivel('usuarios', 'ler') > 0) or conta_id = minha_conta() or (sou_interno() and meu_nivel('contas', 'ler') > 0));
+-- Colega de LN aparece pelo nome para todos da LN; usuário de cliente, só para quem tem esse acesso
+create policy ln_membros on membros for select using (id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and meu_nivel('membrosclientes', 'ler') > 0));
 create policy ln_membros_editar on membros for update using (tipo = 'interno' and meu_nivel('usuarios', 'editar') = 3 and id <> eu_id());
 create policy ln_membro_equipes on membro_equipes for select using (sou_interno());
 create policy ln_membro_equipes_editar on membro_equipes for all using (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id()) with check (meu_nivel('usuarios', 'editar') = 3 and membro_id <> eu_id());
@@ -355,30 +362,6 @@ create policy cli_auditoria on auditoria for select using (conta_id = minha_cont
 
 -- Auditoria: todo mundo registra o que fez; ninguém edita nem apaga (não há policy de update/delete).
 create policy registrar_auditoria on auditoria for insert with check (auth.uid() is not null and (sou_interno() or conta_id = minha_conta()));
-
--- ---------------- Campos sensíveis ----------------
--- A tela lê por estas views, que escondem ou mascaram conforme meu_campo().
-create or replace view v_contas with (security_invoker = true) as
-  select id, nome, tipo, status, dono_id, codigo_convite, criada_em,
-         case when meu_campo('contas.desconto') >= 2 or not sou_interno() then desconto end as desconto
-    from contas;
-
-create or replace view v_oportunidades with (security_invoker = true) as
-  select id, titulo, conta_id, empresa, contato, email, etapa, plano_id, origem, dono_id, equipe_id, criada_em,
-         case when meu_campo('oportunidades.valor') >= 2 then valor_mensal end as valor_mensal
-    from oportunidades;
-
-create or replace view v_consumo with (security_invoker = true) as
-  select id, conta_id, agente_id, quando, modelo, respostas, tokens_entrada, tokens_cache, tokens_saida, mensagens_whatsapp,
-         case when meu_campo('consumo.custo') >= 2 then custo_ia end as custo_ia,
-         case when meu_campo('consumo.custo') >= 2 then custo_whatsapp end as custo_whatsapp
-    from consumo;
-
-create or replace view v_contatos with (security_invoker = true) as
-  select id, conta_id, nome, origem, etapa, criado_por_agente, atualizado_em,
-         case when not sou_interno() or meu_campo('dadosclientes.telefone') >= 2 then telefone
-              when meu_campo('dadosclientes.telefone') = 1 then '••••' || right(telefone, 4) end as telefone
-    from contatos;
 
 -- Cadastro: "Trabalho na LN" entra como pendente e sem equipe; só um administrador libera.
 -- Consumo e escritas dos agentes passam por uma função no servidor (Edge Function)
@@ -468,6 +451,7 @@ create table incidentes (
   agente_id uuid not null references agentes(id), conta_id uuid not null references contas(id),
   tipo text not null check (tipo in ('erro', 'lentidao', 'fora_do_ar', 'resposta_ruim')),
   descricao text not null, resolvido boolean not null default false,
+  responsavel_id uuid references membros(id),   -- quem assumiu no painel
   quando timestamptz not null default now()
 );
 
@@ -499,7 +483,10 @@ create policy ln_metas on metas for select using (alcanca(meu_nivel('metas', 'le
 create policy ln_metas_editar on metas for all using (meu_nivel('metas', 'editar') = 3);
 create policy ln_artigos on artigos for select using (sou_interno() and meu_nivel('artigos', 'ler') > 0);
 create policy ln_artigos_editar on artigos for all using (meu_nivel('artigos', 'editar') > 0);
-create policy ln_mensagens on mensagens for select using (sou_interno() and exists (select 1 from chamados c where c.id = chamado_id));
+-- Quem só abriu a ocorrência lê a conversa, mas não as notas internas de quem atende
+create policy ln_mensagens on mensagens for select using (sou_interno() and exists (
+  select 1 from chamados c where c.id = chamado_id
+     and (mensagens.tipo <> 'nota' or alcanca(meu_nivel('chamados', 'ler'), coalesce(c.responsavel_id, dono_da_conta(c.conta_id)), c.equipe_id))));
 create policy ln_mensagens_criar on mensagens for insert with check (sou_interno() and autor_id = eu_id() and exists (select 1 from chamados c where c.id = chamado_id));
 create policy ln_lgpd on pedidos_lgpd for select using (meu_nivel('lgpd', 'ler') > 0);
 create policy ln_lgpd_editar on pedidos_lgpd for all using (meu_nivel('lgpd', 'editar') > 0);
@@ -539,7 +526,7 @@ create table exibicoes (
 create table paineis (
   id uuid primary key default gen_random_uuid(),
   nome text not null, descricao text,
-  app text not null,                      -- 'geral' (Início) ou o aplicativo
+  app text not null check (app in ('vendas', 'marketing', 'atendimento', 'contratos', 'financeiro', 'ia', 'acessos')),
   formato text not null, colunas int not null check (colunas between 2 and 4),
   componentes jsonb not null default '[]',
   sistema boolean not null default false,
@@ -558,3 +545,297 @@ create policy ln_exibicoes_sistema on exibicoes for all using (sistema and meu_n
 create policy ln_paineis on paineis for select using (sou_interno() and (sistema or dono_id = eu_id()));
 create policy ln_paineis_meus on paineis for all using (sou_interno() and not sistema and dono_id = eu_id()) with check (not sistema and dono_id = eu_id());
 create policy ln_paineis_sistema on paineis for all using (sistema and meu_nivel('personalizacao', 'editar') > 0) with check (meu_nivel('personalizacao', 'editar') > 0);
+
+-- =====================================================================
+-- Hub de Marketing
+-- Mesma estrutura do Meta: campanha -> conjunto -> anúncio, e uma linha de
+-- resultado por anúncio por dia. Quem grava o resultado é o servidor
+-- (tarefa agendada que lê a API do Meta), nunca a tela.
+-- =====================================================================
+create table projetos_mkt (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, descricao text not null default '', link text, cor text not null default 'azul',
+  ativo boolean not null default true,
+  conta_id uuid references contas(id),            -- preenchido = os contatos vão para o CRM desta conta (ex.: uAIInvest)
+  atencao text
+);
+
+create table publicos (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, tipo text not null check (tipo in ('interesse', 'parecido', 'quente')),
+  local text not null, idade_min int not null default 18 check (idade_min >= 18), idade_max int not null default 65,
+  interesses text[] not null default '{}', tamanho bigint,
+  meta_id text unique
+);
+
+create table campanhas (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, projeto_id uuid not null references projetos_mkt(id),
+  objetivo text not null check (objetivo in ('reconhecimento', 'trafego', 'engajamento', 'leads', 'vendas')),
+  destino text not null check (destino in ('whatsapp', 'site', 'formulario')),
+  status text not null default 'rascunho' check (status in ('rascunho', 'aprovacao', 'pronta', 'ativa', 'pausada', 'encerrada')),
+  orcamento_diario numeric(10,2) not null check (orcamento_diario > 0),   -- campo sensível
+  inicio date not null, fim date check (fim is null or fim >= inicio),
+  custo_lead_max numeric(10,2),
+  responsavel_id uuid references membros(id),
+  aprovada_por uuid references membros(id), aprovada_em timestamptz,
+  observacao text,
+  meta_id text unique,                            -- número da campanha no Meta, quando existir lá
+  criada_em timestamptz not null default now()
+);
+
+create table conjuntos (
+  id uuid primary key default gen_random_uuid(),
+  campanha_id uuid not null references campanhas(id) on delete cascade,
+  nome text not null, publico_id uuid references publicos(id), meta_id text unique
+);
+
+create table criativos (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, projeto_id uuid not null references projetos_mkt(id),
+  formato text not null check (formato in ('imagem', 'video', 'carrossel', 'story')),
+  titulo text not null, texto text not null default '', botao text not null default 'Saiba mais',
+  arquivo_url text,
+  status text not null default 'ideia' check (status in ('ideia', 'producao', 'aprovacao', 'aprovado', 'reprovado')),
+  comentario text, responsavel_id uuid references membros(id),
+  criado_em timestamptz not null default now()
+);
+
+create table anuncios (
+  id uuid primary key default gen_random_uuid(),
+  conjunto_id uuid not null references conjuntos(id) on delete cascade,
+  criativo_id uuid not null references criativos(id),
+  nome text not null,
+  status text not null default 'pausado' check (status in ('ativo', 'pausado', 'em_analise', 'reprovado')),
+  meta_id text unique
+);
+
+create table desempenho_anuncios (
+  anuncio_id uuid not null references anuncios(id) on delete cascade,
+  data date not null,
+  gasto numeric(10,2) not null default 0,         -- sem imposto, igual ao Meta (campo sensível)
+  impressoes int not null default 0, cliques int not null default 0, leads int not null default 0,
+  primary key (anuncio_id, data)
+);
+
+create table leads_mkt (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null, telefone text, email text, cidade text,   -- telefone e e-mail: campo sensível
+  campanha_id uuid references campanhas(id), anuncio_id uuid references anuncios(id),
+  canal text not null check (canal in ('whatsapp', 'site', 'formulario')),
+  mensagem text,
+  status text not null default 'novo' check (status in ('novo', 'conversa', 'encaminhado', 'descartado')),
+  motivo text, responsavel_id uuid references membros(id),
+  oportunidade_id uuid references oportunidades(id), conta_destino uuid references contas(id),
+  recebido_em timestamptz not null default now()
+);
+
+alter table oportunidades add column campanha_id uuid references campanhas(id);
+
+create table marketing_config (
+  id int primary key default 1 check (id = 1),    -- uma linha só
+  teto_mensal numeric(10,2) not null, alerta_pct numeric(3,2) not null default 0.80 check (alerta_pct between 0 and 1),
+  custo_lead_max numeric(10,2) not null, imposto_meta numeric(5,4) not null default 0.1215,
+  encaminhar_sozinho boolean not null default false
+);
+
+-- A chave do Meta fica no cofre de segredos do servidor. Aqui só o estado da ligação.
+create table conexoes_externas (
+  servico text primary key,                       -- 'meta'
+  conectado boolean not null default false,
+  etapas jsonb not null default '[]',
+  ultima_leitura timestamptz, ultimo_erro text
+);
+
+-- Verba: ninguém põe campanha no ar sem aprovação, e só quem pode aprovar verba aprova ou aumenta
+create or replace function conferir_verba() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare aprova boolean := meu_nivel('verbamkt', 'editar') > 0;
+begin
+  if new.status in ('pronta', 'ativa', 'pausada') and new.aprovada_por is null then
+    raise exception 'A verba desta campanha ainda não foi aprovada';
+  end if;
+  if tg_op = 'INSERT' then
+    if new.aprovada_por is not null and not aprova then raise exception 'Você não pode aprovar verba'; end if;
+  else
+    if new.aprovada_por is distinct from old.aprovada_por and new.aprovada_por is not null and not aprova then
+      raise exception 'Você não pode aprovar verba';
+    end if;
+    if old.aprovada_por is not null and new.orcamento_diario > old.orcamento_diario and not aprova then
+      raise exception 'Aumentar a verba de uma campanha aprovada precisa de aprovação';
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger campanhas_verba before insert or update on campanhas for each row execute function conferir_verba();
+
+alter table projetos_mkt enable row level security;
+alter table publicos enable row level security;
+alter table campanhas enable row level security;
+alter table conjuntos enable row level security;
+alter table criativos enable row level security;
+alter table anuncios enable row level security;
+alter table desempenho_anuncios enable row level security;
+alter table leads_mkt enable row level security;
+alter table marketing_config enable row level security;
+alter table conexoes_externas enable row level security;
+
+create policy ln_projetos_mkt on projetos_mkt for select using (sou_interno() and meu_nivel('campanhas', 'ler') > 0);
+create policy ln_projetos_mkt_editar on projetos_mkt for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_publicos on publicos for select using (sou_interno() and meu_nivel('campanhas', 'ler') > 0);
+create policy ln_publicos_editar on publicos for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_campanhas on campanhas for select using (sou_interno() and alcanca(meu_nivel('campanhas', 'ler'), responsavel_id));
+create policy ln_campanhas_criar on campanhas for insert with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_campanhas_editar on campanhas for update using (alcanca(meu_nivel('campanhas', 'editar'), responsavel_id) or meu_nivel('verbamkt', 'editar') > 0);
+create policy ln_conjuntos on conjuntos for select using (exists (select 1 from campanhas c where c.id = campanha_id));
+create policy ln_conjuntos_editar on conjuntos for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_anuncios on anuncios for select using (exists (select 1 from conjuntos c where c.id = conjunto_id));
+create policy ln_anuncios_editar on anuncios for all using (meu_nivel('campanhas', 'editar') > 0) with check (meu_nivel('campanhas', 'criar') > 0);
+create policy ln_criativos on criativos for select using (sou_interno() and alcanca(meu_nivel('criativos', 'ler'), responsavel_id));
+create policy ln_criativos_criar on criativos for insert with check (meu_nivel('criativos', 'criar') > 0);
+create policy ln_criativos_editar on criativos for update using (alcanca(meu_nivel('criativos', 'editar'), responsavel_id));
+-- Resultado: só leitura. Não existe regra de escrita, então só a chave do servidor grava.
+create policy ln_desempenho on desempenho_anuncios for select using (exists (select 1 from anuncios a where a.id = anuncio_id));
+create policy ln_leads on leads_mkt for select using (sou_interno() and alcanca(meu_nivel('leadsmkt', 'ler'), responsavel_id));
+create policy ln_leads_editar on leads_mkt for update using (alcanca(meu_nivel('leadsmkt', 'editar'), responsavel_id));
+create policy ln_mkt_config on marketing_config for select using (sou_interno() and meu_nivel('verbamkt', 'ler') > 0);
+create policy ln_mkt_config_editar on marketing_config for update using (meu_nivel('verbamkt', 'editar') > 0);
+create policy ln_conexoes on conexoes_externas for select using (sou_interno() and meu_nivel('integracoes', 'ler') > 0);
+create policy ln_conexoes_editar on conexoes_externas for update using (meu_nivel('integracoes', 'editar') > 0);
+
+-- =====================================================================
+-- Início: geral da empresa
+-- A diretoria vê os totais da empresa inteira, mesmo sem acesso a cada
+-- registro. Por isso é uma função que só devolve números somados.
+-- =====================================================================
+create or replace function resumo_empresa() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare imposto numeric := coalesce((select imposto_meta from marketing_config where id = 1), 0.1215);
+begin
+  if not sou_interno() or meu_nivel('iniciogeral', 'ler') = 0 then
+    raise exception 'Sem acesso ao resumo geral da empresa';
+  end if;
+  return jsonb_build_object(
+    'clientes_ativos', (select count(*) from contas where status = 'ativa' and tipo <> 'principal'),
+    'receita_mes', (select coalesce(sum(valor_mensal * (1 - desconto)), 0) from contratos where status = 'assinado'),
+    'custos_fixos', (select coalesce(sum(valor_mensal), 0) from custos_fixos),
+    'custo_ia_whatsapp_30d', (select coalesce(sum(custo_ia + custo_whatsapp), 0) from consumo where quando >= now() - interval '30 days'),
+    'anuncios_30d', (select coalesce(sum(gasto), 0) from desempenho_anuncios where data > current_date - 30),
+    'anuncios_30d_com_imposto', (select coalesce(sum(gasto), 0) * (1 + imposto) from desempenho_anuncios where data > current_date - 30),
+    'contatos_30d', (select count(*) from leads_mkt where recebido_em >= now() - interval '30 days'),
+    'negocios_abertos', (select count(*) from oportunidades where etapa not in ('ganha', 'perdida')),
+    'clientes_com_contrato', (select count(distinct conta_id) from contratos where tipo = 'mestre' and status = 'assinado'),
+    'agentes_no_ar', (select count(*) from agentes where status = 'ativo'),
+    'nota_dos_clientes', (select round(avg(avaliacao), 1) from chamados where origem = 'externo' and avaliacao is not null),
+    'pedidos_abertos', (select count(*) from chamados where status not in ('entregue', 'recusado')),
+    'campanhas_para_aprovar', (select count(*) from campanhas where status = 'aprovacao')
+  );
+end $$;
+
+-- =====================================================================
+-- Campos sensíveis
+-- O navegador perde a leitura direta destas colunas: elas só saem pelas
+-- views abaixo, que escondem ou mascaram conforme meu_campo().
+-- As views rodam com a permissão do dono do banco, por isso cada uma repete
+-- a regra de quem pode ver a linha.
+-- =====================================================================
+create or replace function mascarar_fim(t text) returns text language sql immutable as $$ select '••••' || right(t, 4) $$;
+create or replace function mascarar_email(t text) returns text language sql immutable as $$ select '••••@' || split_part(t, '@', 2) $$;
+
+create view v_contas as
+  select id, nome, tipo, status, dono_id, codigo_convite, criada_em,
+         case when not sou_interno() or meu_campo('contas.desconto') >= 2 then desconto end as desconto
+    from contas where (sou_interno() and alcanca(meu_nivel('contas', 'ler'), dono_id)) or id = minha_conta();
+
+create view v_membros as
+  select id, conta_id, tipo, nome, cargo, status, admin, papel, area_pedida, criado_em, ultimo_acesso,
+         case when id = eu_id() or not sou_interno() then email
+              when meu_campo(case when tipo = 'interno' then 'usuarios.email' else 'membrosclientes.email' end) >= 2 then email
+              when meu_campo(case when tipo = 'interno' then 'usuarios.email' else 'membrosclientes.email' end) = 1 then mascarar_email(email) end as email
+    from membros
+   where id = eu_id() or conta_id = minha_conta() or (tipo = 'interno' and sou_interno()) or (tipo = 'cliente' and sou_interno() and meu_nivel('membrosclientes', 'ler') > 0);
+
+create view v_planos as
+  select id, grupo, nome, inclui, preco_mensal, respostas_incluidas, whatsapp, ativo,
+         case when sou_interno() and meu_campo('planos.custo') >= 2 then custo_estimado end as custo_estimado
+    from planos where auth.uid() is not null;
+
+create view v_oportunidades as
+  select id, titulo, conta_id, empresa, contato, email, etapa, plano_id, origem, campanha_id, dono_id, equipe_id, criada_em,
+         case when meu_campo('oportunidades.valor') >= 2 then valor_mensal end as valor_mensal
+    from oportunidades where sou_interno() and alcanca(meu_nivel('oportunidades', 'ler'), dono_id, equipe_id);
+
+create view v_contratos as
+  select id, conta_id, tipo, plano_id, titulo, status, inicio, arquivo_url,
+         case when not sou_interno() or meu_campo('contratos.valor') >= 2 then valor_mensal end as valor_mensal,
+         case when not sou_interno() or meu_campo('contas.desconto') >= 2 then desconto end as desconto
+    from contratos
+   where (sou_interno() and alcanca(meu_nivel('contratos', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
+
+create view v_consumo as
+  select id, conta_id, agente_id, quando, modelo, respostas, tokens_entrada, tokens_cache, tokens_saida, mensagens_whatsapp,
+         case when sou_interno() and meu_campo('consumo.custo') >= 2 then custo_ia end as custo_ia,
+         case when sou_interno() and meu_campo('consumo.custo') >= 2 then custo_whatsapp end as custo_whatsapp
+    from consumo
+   where (sou_interno() and alcanca(meu_nivel('consumo', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
+
+create view v_faturas as
+  select id, conta_id, competencia, status, vencimento, itens,
+         case when not sou_interno() or meu_campo('faturas.valor') >= 2 then valor end as valor
+    from faturas
+   where (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
+
+create view v_contatos as
+  select id, conta_id, nome, origem, etapa, criado_por_agente, atualizado_em,
+         case when not sou_interno() or meu_campo('dadosclientes.telefone') >= 2 then telefone
+              when meu_campo('dadosclientes.telefone') = 1 then mascarar_fim(telefone) end as telefone
+    from contatos where (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3) or conta_id = minha_conta();
+
+create view v_campanhas as
+  select id, nome, projeto_id, objetivo, destino, status, inicio, fim, responsavel_id, aprovada_por, aprovada_em, observacao, meta_id, criada_em,
+         case when meu_campo('campanhas.gasto') >= 2 then orcamento_diario end as orcamento_diario,
+         case when meu_campo('campanhas.gasto') >= 2 then custo_lead_max end as custo_lead_max
+    from campanhas where sou_interno() and alcanca(meu_nivel('campanhas', 'ler'), responsavel_id);
+
+create view v_desempenho as
+  select d.anuncio_id, d.data, d.impressoes, d.cliques, d.leads,
+         case when meu_campo('campanhas.gasto') >= 2 then d.gasto end as gasto
+    from desempenho_anuncios d
+    join anuncios a on a.id = d.anuncio_id
+    join conjuntos j on j.id = a.conjunto_id
+    join campanhas c on c.id = j.campanha_id
+   where sou_interno() and alcanca(meu_nivel('campanhas', 'ler'), c.responsavel_id);
+
+create view v_leads as
+  select id, nome, cidade, campanha_id, anuncio_id, canal, mensagem, status, motivo, responsavel_id, oportunidade_id, conta_destino, recebido_em,
+         case when meu_campo('leadsmkt.contato') >= 2 then telefone when meu_campo('leadsmkt.contato') = 1 then mascarar_fim(telefone) end as telefone,
+         case when meu_campo('leadsmkt.contato') >= 2 then email when meu_campo('leadsmkt.contato') = 1 then mascarar_email(email) end as email
+    from leads_mkt where sou_interno() and alcanca(meu_nivel('leadsmkt', 'ler'), responsavel_id);
+
+-- "authenticated" e "anon" são os papéis que o Supabase usa para quem acessa pelo navegador
+do $$
+declare
+  r record;
+  colunas text;
+begin
+  execute 'revoke all on all tables in schema public from anon';
+  execute 'grant select, insert, update, delete on all tables in schema public to authenticated';
+  for r in select * from (values
+    ('contas', array['desconto']), ('membros', array['email']), ('planos', array['custo_estimado']),
+    ('oportunidades', array['valor_mensal']), ('contratos', array['valor_mensal', 'desconto']), ('agentes', array['chave_hash']),
+    ('consumo', array['custo_ia', 'custo_whatsapp']), ('faturas', array['valor']), ('contatos', array['telefone']),
+    ('campanhas', array['orcamento_diario', 'custo_lead_max']), ('desempenho_anuncios', array['gasto']), ('leads_mkt', array['telefone', 'email'])
+  ) as t(tabela, sensiveis) loop
+    select string_agg(quote_ident(column_name), ', ' order by ordinal_position) into colunas
+      from information_schema.columns
+     where table_schema = 'public' and table_name = r.tabela and column_name <> all (r.sensiveis);
+    execute format('revoke select on %I from authenticated', r.tabela);
+    execute format('grant select (%s) on %I to authenticated', colunas, r.tabela);
+  end loop;
+  -- as views são só para leitura
+  for r in select table_name from information_schema.views where table_schema = 'public' loop
+    execute format('revoke insert, update, delete on %I from authenticated', r.table_name);
+  end loop;
+end $$;
+revoke execute on function resumo_empresa() from public;
+grant execute on function resumo_empresa() to authenticated;

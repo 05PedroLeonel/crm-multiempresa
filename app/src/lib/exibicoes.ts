@@ -7,6 +7,7 @@ import type { AcessoCampo, CampoId, Nivel, Privilegio, TabelaId } from './acesso
 import type { Agregacao, Banco, Condicao, Exibicao, GrupoFiltro, Membro, Operador } from '../types'
 import { campoMeta, opcoesCampo, tabelaMeta, type CampoMeta, type TabelaMeta, type TipoCampo } from './metadados'
 import { reais, numero, data as fData } from './formato'
+import { isoLocal } from './datas'
 
 export interface OperadorInfo { id: Operador; nome: string; valor: 'nenhum' | 'um' | 'dois' | 'lista' | 'dias' }
 
@@ -217,8 +218,8 @@ export function chaveData(v: unknown, periodo: 'dia' | 'semana' | 'mes'): { chav
   const d = paraData(v)
   if (!d) return null
   if (periodo === 'mes') return { chave: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, rotulo: `${NOMES_MES[d.getMonth()]}/${String(d.getFullYear()).slice(2)}` }
-  if (periodo === 'semana') { const ini = inicioDia(d); ini.setDate(ini.getDate() - ini.getDay()); return { chave: ini.toISOString().slice(0, 10), rotulo: `sem. ${ini.getDate()}/${ini.getMonth() + 1}` } }
-  return { chave: d.toISOString().slice(0, 10), rotulo: `${d.getDate()}/${d.getMonth() + 1}` }
+  if (periodo === 'semana') { const ini = inicioDia(d); ini.setDate(ini.getDate() - ini.getDay()); return { chave: isoLocal(ini), rotulo: `sem. ${ini.getDate()}/${ini.getMonth() + 1}` } }
+  return { chave: isoLocal(d), rotulo: `${d.getDate()}/${d.getMonth() + 1}` }
 }
 
 export interface Grupo { chave: string; rotulo: string; linhas: unknown[] }

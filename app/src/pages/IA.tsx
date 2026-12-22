@@ -140,7 +140,7 @@ function DetalheAgente({ agente: a, fechar }: { agente: Agente; fechar: () => vo
       <Segmentado rotulo="Seção" opcoes={[{ valor: 'config', nome: 'Configuração' }, { valor: 'uso', nome: 'Uso' }, { valor: 'incidentes', nome: `Incidentes (${m.incidentes.length})` }]} valor={aba} onChange={setAba} />
       {aba === 'config' && (
         <div className="form-coluna espaco-topo">
-          <label className="campo">Modelo<select value={f.modelo} disabled={!pode} onChange={(e) => setF({ ...f, modelo: e.target.value })}><option>Claude Haiku 5.5</option><option>Claude Sonnet 5.5</option></select></label>
+          <label className="campo">Modelo<select value={f.modelo} disabled={!pode} onChange={(e) => setF({ ...f, modelo: e.target.value })}><option>Claude Haiku 5.5</option><option>Claude Sonnet 5.5</option><option>Claude Haiku 5.5 + Sonnet 5.5</option></select></label>
           <label className="campo">Tom de voz e regras<textarea rows={3} value={f.tom} disabled={!pode} placeholder="Ex.: educado, direto, chama o cliente pelo primeiro nome, nunca fala de preço sem confirmar com humano" onChange={(e) => setF({ ...f, tom: e.target.value })} /></label>
           <label className="campo">Horário de atendimento<input value={f.horario} disabled={!pode} placeholder="Ex.: seg a sex, 8h às 18h; fora disso, avisa que retorna" onChange={(e) => setF({ ...f, horario: e.target.value })} /></label>
           <div className="campo">Chave do agente
@@ -179,10 +179,10 @@ function DetalheAgente({ agente: a, fechar }: { agente: Agente; fechar: () => vo
 }
 
 // ---------------------------------------------------------------------
-export function Implantacoes() {
+export function Implantacoes({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar } = useDados()
   const acesso = useAcesso()
-  const [aberta, setAberta] = useState<string | null>(null)
+  const [aberta, setAberta] = useState<string | null>(abrirId ?? null)
   const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo' && (m.equipes.includes('eq-ia') || m.admin))
   const lista = banco.implantacoes
   const imp = lista.find((i) => i.id === aberta)

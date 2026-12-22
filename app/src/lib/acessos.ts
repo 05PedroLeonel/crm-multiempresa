@@ -10,7 +10,7 @@
 // No sistema real, essas mesmas regras são aplicadas pelo banco de dados.
 // =====================================================================
 
-export type AppId = 'vendas' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
+export type AppId = 'vendas' | 'marketing' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
 
 export type TabelaId =
   | 'contas'
@@ -34,6 +34,12 @@ export type TabelaId =
   | 'incidentes'
   | 'configuracoes'
   | 'personalizacao'
+  | 'campanhas'
+  | 'criativos'
+  | 'leadsmkt'
+  | 'verbamkt'
+  | 'integracoes'
+  | 'iniciogeral'
   | 'usuarios'
   | 'equipes'
   | 'auditoria'
@@ -53,6 +59,8 @@ export type CampoId =
   | 'dadosclientes.telefone'
   | 'membrosclientes.email'
   | 'usuarios.email'
+  | 'campanhas.gasto'
+  | 'leadsmkt.contato'
 
 export interface Acessos {
   apps: AppId[]
@@ -91,6 +99,22 @@ export const APPS: InfoApp[] = [
       { id: 'contas', nome: 'Contas', tabela: 'contas' },
       { id: 'metas', nome: 'Metas', tabela: 'metas' },
       { id: 'catalogo', nome: 'Catálogo e preços', tabela: 'planos' },
+    ],
+  },
+  {
+    id: 'marketing', nome: 'Hub de Marketing', sigla: 'HM', cor: '#993556',
+    descricao: 'Campanhas, anúncios no Meta (Facebook e Instagram), criativos, leads e verba.',
+    areas: [
+      { id: 'paineis', nome: 'Painéis', tabela: 'campanhas' },
+      { id: 'resumo', nome: 'Resumo das campanhas', tabela: 'campanhas' },
+      { id: 'projetos', nome: 'O que divulgamos', tabela: 'campanhas' },
+      { id: 'campanhas', nome: 'Campanhas', tabela: 'campanhas' },
+      { id: 'meta', nome: 'Visão do Meta', tabela: 'campanhas' },
+      { id: 'criativos', nome: 'Criativos', tabela: 'criativos' },
+      { id: 'publicos', nome: 'Públicos', tabela: 'campanhas' },
+      { id: 'leads', nome: 'Leads', tabela: 'leadsmkt' },
+      { id: 'verba', nome: 'Verba', tabela: 'verbamkt' },
+      { id: 'conexao', nome: 'Conexão com o Meta', tabela: 'integracoes' },
     ],
   },
   {
@@ -169,7 +193,7 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'planos', nome: 'Planos', descricao: 'Catálogo e preços', privilegios: ['ler', 'editar'] },
   { id: 'agentes', nome: 'Agentes', descricao: 'Agentes ativos nas contas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'consumo', nome: 'Consumo', descricao: 'Tokens e mensagens por agente', privilegios: ['ler'] },
-  { id: 'chamados', nome: 'Chamados', descricao: 'Suporte e sob medida', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'chamados', nome: 'Chamados e ocorrências', descricao: 'Pedidos de clientes e pedidos entre as áreas da LN', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'faturas', nome: 'Faturas', descricao: 'Cobrança mensal', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'dadosclientes', nome: 'Dados dos clientes', descricao: 'Contatos e vendas dentro do CRM de cada cliente (LGPD)', privilegios: ['ler'] },
   { id: 'membrosclientes', nome: 'Usuários dos clientes', descricao: 'Quem entra no portal de cada cliente: aprovar, bloquear, trocar perfil', privilegios: ['ler', 'criar', 'editar'] },
@@ -186,7 +210,25 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar'] },
   { id: 'personalizacao', nome: 'Personalização do sistema', descricao: 'Criar e publicar exibições e painéis para todos (área Desenvolvimento)', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'campanhas', nome: 'Campanhas', descricao: 'Campanhas, conjuntos, anúncios, públicos e projetos divulgados', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'criativos', nome: 'Criativos', descricao: 'Imagens, vídeos e textos dos anúncios', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
+  { id: 'leadsmkt', nome: 'Leads dos anúncios', descricao: 'Contatos que chegaram pelas campanhas', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'verbamkt', nome: 'Verba de marketing', descricao: 'Ver o teto do mês. Quem edita muda o teto e aprova campanha antes de gastar', privilegios: ['ler', 'editar'] },
+  { id: 'integracoes', nome: 'Conexões externas', descricao: 'Ligação com o Meta e outros serviços', privilegios: ['ler', 'editar'] },
+  { id: 'iniciogeral', nome: 'Início: geral da empresa', descricao: 'Resumo da empresa inteira na tela inicial, só com números somados', privilegios: ['ler'] },
   { id: 'configuracoes', nome: 'Regras de segurança', descricao: 'Políticas de acesso, prazos e sessões', privilegios: ['ler', 'editar'] },
+]
+
+// Mesmas tabelas, agrupadas por assunto para a matriz não virar uma lista sem fim
+export const GRUPOS_TABELAS: { nome: string; tabelas: TabelaId[] }[] = [
+  { nome: 'Tela inicial', tabelas: ['iniciogeral'] },
+  { nome: 'Clientes e vendas', tabelas: ['contas', 'oportunidades', 'propostas', 'atividades', 'metas', 'planos'] },
+  { nome: 'Marketing', tabelas: ['campanhas', 'criativos', 'leadsmkt', 'verbamkt', 'integracoes'] },
+  { nome: 'Atendimento', tabelas: ['chamados', 'membrosclientes', 'dadosclientes', 'vercomo', 'artigos'] },
+  { nome: 'Contratos e jurídico', tabelas: ['contratos', 'lgpd'] },
+  { nome: 'Financeiro', tabelas: ['faturas', 'custos'] },
+  { nome: 'Operação de IA', tabelas: ['agentes', 'consumo', 'implantacoes', 'incidentes', 'personalizacao'] },
+  { nome: 'Pessoas e segurança', tabelas: ['usuarios', 'equipes', 'auditoria', 'configuracoes'] },
 ]
 
 export const NOME_PRIVILEGIO: Record<Privilegio, string> = {
@@ -212,6 +254,8 @@ export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: stri
   { id: 'dadosclientes.telefone', tabela: 'dadosclientes', nome: 'Telefone dos contatos dos clientes', porque: 'Dado pessoal (LGPD)' },
   { id: 'membrosclientes.email', tabela: 'membrosclientes', nome: 'E-mail dos usuários dos clientes', porque: 'Dado pessoal' },
   { id: 'usuarios.email', tabela: 'usuarios', nome: 'E-mail dos usuários', porque: 'Dado pessoal' },
+  { id: 'campanhas.gasto', tabela: 'campanhas', nome: 'Valor investido em anúncios', porque: 'Custo interno' },
+  { id: 'leadsmkt.contato', tabela: 'leadsmkt', nome: 'Telefone e e-mail dos leads', porque: 'Dado pessoal (LGPD)' },
 ]
 
 export const NIVEIS_CAMPO: { valor: AcessoCampo; nome: string }[] = [

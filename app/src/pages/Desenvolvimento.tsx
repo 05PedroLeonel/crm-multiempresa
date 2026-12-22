@@ -11,7 +11,7 @@ import { NovoPainel } from './Paineis'
 import { irPara } from './Clientes'
 import type { Exibicao, Painel as TPainel } from '../types'
 
-const NOME_APP = (a: string) => (a === 'geral' ? 'Início' : APPS.find((x) => x.id === a)?.nome ?? a)
+const NOME_APP = (a: string) => APPS.find((x) => x.id === a)?.nome ?? a
 
 export function Desenvolvimento() {
   const [aba, setAba] = useState<'exibicoes' | 'paineis' | 'tabelas'>('exibicoes')
@@ -117,13 +117,13 @@ function ListaPaineis() {
   const { visivel, podeEditar } = usePersonalizacao()
   const [novo, setNovo] = useState(false)
   const lista = banco.paineis.filter(visivel)
-  const abrir = (p: TPainel) => irPara(p.app === 'geral' ? '' : `${p.app}/paineis/${p.id}`)
+  const abrir = (p: TPainel) => irPara(`${p.app}/paineis/${p.id}`)
   return (
     <>
-      <div className="barra-filtros"><span className="mini">Painéis ficam no Início ou na área “Painéis” de cada aplicativo.</span><button onClick={() => setNovo(true)}>+ Novo painel</button></div>
+      <div className="barra-filtros"><span className="mini">Cada painel fica na área “Painéis” de um aplicativo. O Início é só resumo.</span><button onClick={() => setNovo(true)}>+ Novo painel</button></div>
       <Painel className="sem-padding">
         <table>
-          <thead><tr><th>Painel</th><th>Onde fica</th><th className="num">Blocos</th><th>Exibições usadas</th><th>Atualizado</th><th>Tipo</th><th /></tr></thead>
+          <thead><tr><th>Painel</th><th>Aplicativo</th><th className="num">Blocos</th><th>Exibições usadas</th><th>Atualizado</th><th>Tipo</th><th /></tr></thead>
           <tbody>
             {lista.map((p) => (
               <tr key={p.id} className="clicavel" onClick={() => abrir(p)}>
@@ -142,7 +142,7 @@ function ListaPaineis() {
       <NovoPainel aberto={novo} appInicial="ia" onFechar={() => setNovo(false)} onCriar={(p) => {
         setNovo(false)
         alterar((b) => ({ ...b, paineis: [...b.paineis, { ...p, atualizadoEm: new Date().toISOString() }] }), 'Painel criado', `${p.nome} · ${NOME_APP(p.app)}`, EMPRESA_PRINCIPAL)
-        irPara(p.app === 'geral' ? '' : `${p.app}/paineis/${p.id}`)
+        irPara(`${p.app}/paineis/${p.id}`)
       }} />
     </>
   )

@@ -56,7 +56,8 @@ export interface Oportunidade {
   etapa: EtapaOportunidade
   valorMensal: number
   planoId?: string
-  origem: 'cadastro' | 'indicacao' | 'site' | 'manual'
+  origem: 'cadastro' | 'indicacao' | 'site' | 'manual' | 'anuncio'
+  campanhaId?: string // veio de qual campanha
   donoId?: string
   equipeId?: string // fila da equipe enquanto não tem dono
   criadaEm: string
@@ -300,6 +301,127 @@ export interface Configuracoes {
     bloquearAposInatividadeDias: number
     revisaoAcessosMeses: number
   }
+  marketing: ConfigMarketing
+}
+
+// ---------------- Marketing e tráfego pago ----------------
+export interface ProjetoMkt {
+  id: string
+  nome: string
+  descricao: string
+  link?: string // página para onde o anúncio leva
+  cor: CorEquipe
+  ativo: boolean
+  contaId?: string // preenchido = os leads vão para o CRM desta conta, e não para o Hub de Vendas da LN
+  atencao?: string // cuidado ao anunciar
+}
+
+export type ObjetivoCampanha = 'reconhecimento' | 'trafego' | 'engajamento' | 'leads' | 'vendas'
+export type DestinoCampanha = 'whatsapp' | 'site' | 'formulario'
+export type StatusCampanha = 'rascunho' | 'aprovacao' | 'pronta' | 'ativa' | 'pausada' | 'encerrada'
+
+export interface Campanha {
+  id: string
+  nome: string
+  projetoId: string
+  objetivo: ObjetivoCampanha
+  destino: DestinoCampanha
+  status: StatusCampanha
+  orcamentoDiario: number
+  inicio: string
+  fim?: string
+  custoLeadMax?: number // quanto aceitamos pagar por contato
+  responsavelId?: string
+  criadaEm: string
+  aprovadaPor?: string
+  observacao?: string
+}
+
+// Mesma estrutura do Meta: Campanha → Conjunto de anúncios → Anúncio
+export interface ConjuntoAnuncios {
+  id: string
+  campanhaId: string
+  nome: string
+  publicoId: string
+}
+
+export interface Anuncio {
+  id: string
+  campanhaId: string
+  conjuntoId: string
+  criativoId: string
+  nome: string
+  status: 'ativo' | 'pausado' | 'em_analise' | 'reprovado'
+}
+
+// Uma linha por anúncio por dia: é o formato em que o Meta devolve os números
+export interface DesempenhoAnuncio {
+  id: string
+  data: string
+  campanhaId: string
+  conjuntoId: string
+  anuncioId: string
+  gasto: number // sem imposto, igual ao que aparece no Meta
+  impressoes: number
+  cliques: number
+  leads: number
+}
+
+export interface PublicoMkt {
+  id: string
+  nome: string
+  tipo: 'interesse' | 'parecido' | 'quente'
+  local: string
+  idadeMin: number
+  idadeMax: number
+  interesses: string[]
+  tamanho: number // estimativa de pessoas
+}
+
+export type ArteCriativo = 'chat' | 'agenda' | 'grafico' | 'planilha' | 'loja' | 'marca'
+export type StatusCriativo = 'ideia' | 'producao' | 'aprovacao' | 'aprovado' | 'reprovado'
+
+export interface Criativo {
+  id: string
+  nome: string
+  projetoId: string
+  formato: 'imagem' | 'video' | 'carrossel' | 'story'
+  titulo: string
+  texto: string
+  botao: string
+  arte: ArteCriativo
+  status: StatusCriativo
+  responsavelId?: string
+  criadoEm: string
+  comentario?: string
+}
+
+export interface LeadMkt {
+  id: string
+  nome: string
+  telefone: string
+  email: string
+  cidade: string
+  campanhaId: string
+  anuncioId: string
+  canal: DestinoCampanha
+  recebidoEm: string
+  status: 'novo' | 'conversa' | 'encaminhado' | 'descartado'
+  motivo?: string // por que foi descartado
+  mensagem?: string
+  responsavelId?: string
+  oportunidadeId?: string // virou oportunidade no Hub de Vendas
+  contaDestino?: string // foi para o CRM de uma conta (ex.: uAIInvest)
+}
+
+export interface ConfigMarketing {
+  tetoMensal: number // verba máxima por mês, sem imposto
+  alertaPct: number // avisar quando passar desta parte do teto
+  custoLeadMax: number // alvo padrão
+  impostoMeta: number // o Meta soma os impostos brasileiros na fatura
+  encaminharSozinho: boolean // lead novo já vira oportunidade sem ninguém clicar
+  conectado: boolean // na maquete é sempre falso
+  etapas: { id: string; feita: boolean }[]
 }
 
 // ---------------- Exibições e painéis (personalização) ----------------
@@ -362,7 +484,7 @@ export interface Painel {
   id: string
   nome: string
   descricao?: string
-  app: AppId | 'geral'
+  app: AppId
   formato: FormatoPainel
   colunas: 2 | 3 | 4
   componentes: ComponentePainel[]
@@ -394,6 +516,14 @@ export interface Banco {
   custos: Custo[]
   implantacoes: Implantacao[]
   incidentes: Incidente[]
+  projetos: ProjetoMkt[]
+  campanhas: Campanha[]
+  conjuntos: ConjuntoAnuncios[]
+  anuncios: Anuncio[]
+  desempenho: DesempenhoAnuncio[]
+  publicos: PublicoMkt[]
+  criativos: Criativo[]
+  leadsmkt: LeadMkt[]
   exibicoes: Exibicao[]
   paineis: Painel[]
   config: Configuracoes

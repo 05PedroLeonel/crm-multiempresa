@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useAcesso, useDados, novoId, fontesDe, efetivoDe } from '../lib/store'
 import {
-  APPS, CAMPOS, NIVEIS, NIVEIS_CAMPO, NOME_PRIVILEGIO, PRIVILEGIOS, TABELAS, ACESSO_VAZIO, ACESSO_TOTAL,
+  APPS, CAMPOS, NIVEIS, NIVEIS_CAMPO, NOME_PRIVILEGIO, PRIVILEGIOS, TABELAS, GRUPOS_TABELAS, ACESSO_VAZIO, ACESSO_TOTAL,
   campoDe, contarAcessos, nivelDe, origensTabela, mascarar,
   type AcessoCampo, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId,
 } from '../lib/acessos'
@@ -86,7 +86,10 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
                 </tr>
               </thead>
               <tbody>
-                {TABELAS.map((t) => (
+                {GRUPOS_TABELAS.map((g) => (
+                  <Fragment key={g.nome}>
+                  <tr className="grupo-tabela"><td colSpan={PRIVILEGIOS.length + (editavel ? 2 : 1)}>{g.nome}</td></tr>
+                  {g.tabelas.map((id) => TABELAS.find((x) => x.id === id)!).map((t) => (
                   <tr key={t.id}>
                     <td>
                       <strong>{t.nome}</strong>
@@ -124,6 +127,8 @@ export function EditorAcessos({ acessos, onChange, teto = ACESSO_TOTAL, herdado 
                       </td>
                     )}
                   </tr>
+                  ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -178,7 +183,10 @@ function AcessoEfetivo({ membro }: { membro: Membro }) {
         <table className="matriz-acessos">
           <thead><tr><th>Tabela</th>{PRIVILEGIOS.map((p) => <th key={p} className="centro">{NOME_PRIVILEGIO[p]}</th>)}<th>Vem de</th></tr></thead>
           <tbody>
-            {TABELAS.map((t) => {
+            {GRUPOS_TABELAS.map((g) => (
+              <Fragment key={g.nome}>
+              <tr className="grupo-tabela"><td colSpan={PRIVILEGIOS.length + 2}>{g.nome}</td></tr>
+              {g.tabelas.map((id) => TABELAS.find((x) => x.id === id)!).map((t) => {
               const de = new Set(PRIVILEGIOS.flatMap((p) => origensTabela(fontes, t.id, p).map((o) => o.nome)))
               return (
                 <tr key={t.id} className={de.size ? '' : 'apagada'}>
@@ -191,7 +199,9 @@ function AcessoEfetivo({ membro }: { membro: Membro }) {
                   <td className="mini">{[...de].join(', ') || '—'}</td>
                 </tr>
               )
-            })}
+              })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>

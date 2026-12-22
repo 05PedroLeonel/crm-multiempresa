@@ -1,7 +1,7 @@
 // Exibições e painéis que já vêm prontos (do sistema), um conjunto por aplicativo.
 import type { ComponentePainel, Condicao, Exibicao, GrupoFiltro, Painel } from '../types'
 
-const DATA = '2026-12-21'
+const DATA = '2026-12-22'
 let n = 0
 const c = (campo: string, operador: Condicao['operador'], valor?: Condicao['valor'], valor2?: Condicao['valor2']): Condicao => ({ tipo: 'condicao', id: `c${++n}`, campo, operador, valor, valor2 })
 const e = (...itens: GrupoFiltro['itens']): GrupoFiltro => ({ tipo: 'grupo', id: `g${++n}`, juncao: 'e', itens })
@@ -12,8 +12,27 @@ function ex(id: string, nome: string, tabela: string, colunas: string[], filtro:
   return { id, nome, descricao, tabela, colunas, filtro: raiz(filtro), ordem, sistema: true, atualizadaEm: DATA }
 }
 
+// Fila de cada área. Usa as equipes da área, e não "minhas equipes": assim a diretoria também enxerga.
+const FILAS_AREA: { id: string; nome: string; equipes: string[]; externa?: boolean }[] = [
+  { id: 'vendas', nome: 'Vendas', equipes: ['eq-comercial'] },
+  { id: 'mkt', nome: 'Marketing', equipes: ['eq-marketing'] },
+  { id: 'jur', nome: 'Jurídico', equipes: ['eq-juridico'] },
+  { id: 'fin', nome: 'Financeiro', equipes: ['eq-financeiro'] },
+  { id: 'ia', nome: 'Operação de IA', equipes: ['eq-ia', 'eq-n2'], externa: true },
+  { id: 'at', nome: 'Atendimento', equipes: ['eq-atendimento', 'eq-central'], externa: true },
+]
+const filasPorArea = () => FILAS_AREA.flatMap((a) => {
+  const oque = a.externa ? 'Chamados e ocorrências' : 'Ocorrências'
+  const colunas = ['titulo', a.externa ? 'contaId' : 'solicitanteId', 'categoria', 'prioridade', 'slaSolucao']
+  return [
+    ex(`ex-oc-${a.id}-livres`, `${oque} para assumir: ${a.nome}`, 'chamados', colunas, e(c('equipeId', 'um_de', a.equipes), c('responsavelId', 'vazio'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }, 'Ninguém pegou ainda'),
+    ex(`ex-oc-${a.id}-andando`, `${oque} em andamento: ${a.nome}`, 'chamados', colunas, e(c('equipeId', 'um_de', a.equipes), c('responsavelId', 'preenchido'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }, 'Já tem alguém cuidando'),
+  ]
+})
+
 export function exibicoesIniciais(): Exibicao[] {
   return [
+    ...filasPorArea(),
     // Vendas
     ex('ex-op-abertas', 'Oportunidades em aberto', 'oportunidades', ['titulo', 'empresa', 'etapa', 'valorMensal', 'donoId'], e(c('aberta', 'sim')), { campo: 'valorMensal', direcao: 'desc' }),
     ex('ex-op-minhas', 'Minhas oportunidades em aberto', 'oportunidades', ['titulo', 'empresa', 'etapa', 'valorMensal'], e(c('donoId', 'sou_eu'), c('aberta', 'sim')), { campo: 'valorMensal', direcao: 'desc' }),
@@ -25,13 +44,25 @@ export function exibicoesIniciais(): Exibicao[] {
     // Atendimento
     ex('ex-ch-abertos', 'Chamados em aberto', 'chamados', ['titulo', 'contaId', 'status', 'prioridade', 'equipeId', 'responsavelId', 'slaSolucao'], e(c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
     ex('ex-ch-estourados', 'Chamados com prazo estourado', 'chamados', ['titulo', 'contaId', 'prioridade', 'equipeId', 'responsavelId', 'idadeDias'], e(c('aberto', 'sim'), ou(c('slaResposta', 'um_de', ['estourado']), c('slaSolucao', 'um_de', ['estourado']))), { campo: 'idadeDias', direcao: 'desc' }, 'Abertos e com o prazo de resposta OU de solução estourado'),
-    ex('ex-ch-meus', 'Meus chamados em aberto', 'chamados', ['titulo', 'contaId', 'status', 'prioridade', 'slaSolucao'], e(c('responsavelId', 'sou_eu'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
-    ex('ex-ch-semdono', 'Sem responsável nas minhas filas', 'chamados', ['titulo', 'contaId', 'prioridade', 'equipeId', 'criadoEm'], e(c('responsavelId', 'vazio'), c('equipeId', 'minhas_equipes'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
+    ex('ex-ch-meus', 'Meus chamados e ocorrências em aberto', 'chamados', ['titulo', 'origem', 'categoria', 'status', 'prioridade', 'slaSolucao'], e(c('responsavelId', 'sou_eu'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
+    ex('ex-ch-semdono', 'Sem responsável nas minhas filas', 'chamados', ['titulo', 'origem', 'categoria', 'prioridade', 'equipeId', 'criadoEm'], e(c('responsavelId', 'vazio'), c('equipeId', 'minhas_equipes'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
     ex('ex-ch-alta-clientes', 'Alta prioridade de clientes', 'chamados', ['titulo', 'contaId', 'status', 'responsavelId', 'slaSolucao'], e(c('prioridade', 'um_de', ['alta']), c('origem', 'um_de', ['externo']), c('aberto', 'sim'))),
     ex('ex-ch-30d', 'Chamados abertos nos últimos 30 dias', 'chamados', ['titulo', 'contaId', 'canal', 'categoria', 'status', 'criadoEm'], e(c('criadoEm', 'ultimos_dias', 30)), { campo: 'criadoEm', direcao: 'desc' }),
     ex('ex-ch-avaliados', 'Chamados avaliados', 'chamados', ['titulo', 'contaId', 'responsavelId', 'avaliacao', 'resolvidoEm'], e(c('avaliacao', 'preenchido')), { campo: 'avaliacao', direcao: 'asc' }),
-    ex('ex-ch-internos', 'Pedidos internos abertos', 'chamados', ['titulo', 'solicitanteId', 'categoria', 'responsavelId', 'slaSolucao'], e(c('origem', 'um_de', ['interno']), c('aberto', 'sim'))),
+    ex('ex-ch-acesso', 'Pedidos de acesso na Central', 'chamados', ['titulo', 'solicitanteId', 'prioridade', 'responsavelId'], e(c('categoria', 'igual', 'Acesso a sistema'), c('aberto', 'sim')), { campo: 'criadoEm', direcao: 'asc' }),
+    ex('ex-ch-internos', 'Ocorrências internas abertas', 'chamados', ['titulo', 'solicitanteId', 'categoria', 'responsavelId', 'slaSolucao'], e(c('origem', 'um_de', ['interno']), c('aberto', 'sim'))),
     ex('ex-mc-pendentes', 'Usuários de clientes esperando liberação', 'membrosclientes', ['nome', 'contaId', 'papel', 'criadoEm'], e(c('status', 'um_de', ['pendente']))),
+    // Marketing
+    ex('ex-ld-novos', 'Leads novos', 'leadsmkt', ['nome', 'campanhaId', 'mensagem', 'cidade', 'recebidoEm'], e(c('status', 'um_de', ['novo'])), { campo: 'recebidoEm', direcao: 'asc' }, 'Chegaram pelo anúncio e ainda ninguém respondeu'),
+    ex('ex-ld-conversa', 'Leads em conversa', 'leadsmkt', ['nome', 'campanhaId', 'cidade', 'responsavelId', 'recebidoEm'], e(c('status', 'um_de', ['conversa'])), { campo: 'recebidoEm', direcao: 'asc' }),
+    ex('ex-ld-30', 'Leads dos últimos 30 dias', 'leadsmkt', ['nome', 'campanhaId', 'canal', 'status', 'recebidoEm'], e(c('recebidoEm', 'ultimos_dias', 30)), { campo: 'recebidoEm', direcao: 'desc' }),
+    ex('ex-cr-aprovar', 'Criativos para aprovar', 'criativos', ['nome', 'projetoId', 'formato', 'titulo', 'responsavelId'], e(c('status', 'um_de', ['aprovacao'])), { campo: 'criadoEm', direcao: 'asc' }),
+    ex('ex-cr-fazer', 'Criativos para fazer', 'criativos', ['nome', 'projetoId', 'formato', 'status', 'responsavelId'], e(c('status', 'um_de', ['ideia', 'producao', 'reprovado'])), { campo: 'criadoEm', direcao: 'asc' }),
+    ex('ex-cp-aprovar', 'Campanhas esperando a verba', 'campanhas', ['nome', 'projetoId', 'orcamentoDiario', 'inicio', 'responsavelId'], e(c('status', 'um_de', ['aprovacao'])), { campo: 'inicio', direcao: 'asc' }),
+    ex('ex-cp-noar', 'Campanhas no ar', 'campanhas', ['nome', 'projetoId', 'gasto', 'contatos', 'custoLead'], e(c('status', 'um_de', ['ativa']))),
+    ex('ex-cp-caras', 'Campanhas com contato caro demais', 'campanhas', ['nome', 'custoLead', 'gasto', 'contatos', 'status'], e(c('acimaDoLimite', 'sim'), c('status', 'um_de', ['ativa', 'pausada'])), { campo: 'custoLead', direcao: 'desc' }, 'Custo por contato acima do limite da campanha'),
+    ex('ex-cp-todas', 'Todas as campanhas', 'campanhas', ['nome', 'projetoId', 'status', 'orcamentoDiario', 'gasto', 'contatos', 'custoLead', 'vendas'], e(), { campo: 'gasto', direcao: 'desc' }),
+    ex('ex-ds-30', 'Resultado dos anúncios (30 dias)', 'desempenho', ['data', 'anuncioId', 'gasto', 'impressoes', 'cliques', 'leads'], e(c('data', 'ultimos_dias', 29)), { campo: 'data', direcao: 'desc' }),
     // Contratos
     ex('ex-ct-assinados', 'Contratos assinados', 'contratos', ['titulo', 'contaId', 'tipo', 'valorFinal', 'fim'], e(c('status', 'um_de', ['assinado']))),
     ex('ex-ct-vencer', 'Vencem nos próximos 90 dias', 'contratos', ['titulo', 'contaId', 'fim', 'diasParaVencer', 'renovacaoAutomatica'], e(c('status', 'um_de', ['assinado']), c('fim', 'proximos_dias', 90)), { campo: 'fim', direcao: 'asc' }),
@@ -55,8 +86,8 @@ export function exibicoesIniciais(): Exibicao[] {
     // Filas de trabalho (o que dá para assumir e o que está comigo)
     ex('ex-op-semdono', 'Leads sem responsável', 'oportunidades', ['titulo', 'empresa', 'etapa', 'origem', 'criadaEm'], e(c('donoId', 'vazio'), c('aberta', 'sim')), { campo: 'criadaEm', direcao: 'asc' }),
     ex('ex-ativ-minhas', 'Minhas atividades pendentes', 'atividades', ['titulo', 'tipo', 'quando', 'oportunidadeId'], e(c('donoId', 'sou_eu'), c('concluida', 'nao')), { campo: 'quando', direcao: 'asc' }),
-    ex('ex-inc-semdono', 'Incidentes sem responsável', 'incidentes', ['descricao', 'tipo', 'agenteId', 'contaId', 'quando'], e(c('resolvido', 'nao'), c('responsavelId', 'vazio')), { campo: 'quando', direcao: 'asc' }),
-    ex('ex-inc-meus', 'Meus incidentes abertos', 'incidentes', ['descricao', 'tipo', 'agenteId', 'contaId', 'quando'], e(c('resolvido', 'nao'), c('responsavelId', 'sou_eu')), { campo: 'quando', direcao: 'asc' }),
+    ex('ex-inc-semdono', 'Incidentes sem responsável', 'incidentes', ['descricao', 'tipo', 'agenteId', 'quando'], e(c('resolvido', 'nao'), c('responsavelId', 'vazio')), { campo: 'quando', direcao: 'asc' }),
+    ex('ex-inc-meus', 'Meus incidentes abertos', 'incidentes', ['descricao', 'tipo', 'agenteId', 'quando'], e(c('resolvido', 'nao'), c('responsavelId', 'sou_eu')), { campo: 'quando', direcao: 'asc' }),
     ex('ex-impl-semdono', 'Implantações sem responsável', 'implantacoes', ['titulo', 'contaId', 'etapa', 'progresso'], e(c('etapa', 'nenhum_de', ['publicado']), c('responsavelId', 'vazio'))),
     ex('ex-impl-minhas', 'Minhas implantações', 'implantacoes', ['titulo', 'contaId', 'etapa', 'progresso'], e(c('etapa', 'nenhum_de', ['publicado']), c('responsavelId', 'sou_eu'))),
     ex('ex-lgpd-semdono', 'Pedidos LGPD sem responsável', 'lgpd', ['titular', 'tipo', 'contaId', 'prazo', 'diasPrazo'], e(c('status', 'um_de', ['aberta', 'em_analise']), c('responsavelId', 'vazio')), { campo: 'prazo', direcao: 'asc' }),
@@ -80,33 +111,18 @@ function painel(id: string, nome: string, app: Painel['app'], colunas: Painel['c
 
 export function paineisIniciais(): Painel[] {
   return [
-    painel('pn-geral', 'Painel principal', 'geral', 4, [
-      comp('Chamados para assumir', 'ex-ch-semdono', 'numero', 1),
-      comp('Chamados comigo', 'ex-ch-meus', 'numero', 1),
-      comp('Incidentes abertos', 'ex-inc-abertos', 'numero', 1),
-      comp('Oportunidades em aberto', 'ex-op-abertas', 'numero', 1),
-      comp('Chamados para assumir', 'ex-ch-semdono', 'fila', 1, { limite: 4 }),
-      comp('Meus chamados', 'ex-ch-meus', 'fila', 1, { limite: 4 }),
-      comp('Incidentes sem responsável', 'ex-inc-semdono', 'fila', 1, { limite: 4 }),
-      comp('Leads sem responsável', 'ex-op-semdono', 'fila', 1, { limite: 4 }),
-      comp('Chamados por situação', 'ex-ch-abertos', 'barras', 2, { agruparPor: 'status' }),
-      comp('Funil: valor mensal por etapa', 'ex-op-abertas', 'colunas', 2, { agruparPor: 'etapa', ...soma('valorMensal') }),
-      comp('Respostas dos agentes por dia', 'ex-consumo-30', 'linha', 3, { agruparPor: 'data', periodo: 'dia', ...soma('respostas') }),
-      comp('Agentes por canal', 'ex-ag-todos', 'rosca', 1, { agruparPor: 'canal' }),
-      comp('Implantações em andamento', 'ex-impl-andamento', 'fila', 2, { limite: 4 }),
-      comp('Contratos que vencem em 90 dias', 'ex-ct-vencer', 'lista', 2, { limite: 5 }),
-    ], 'O que está esperando alguém assumir e o resumo da LN. Cada pessoa vê só o que os acessos dela permitem.'),
-
-    painel('pn-vendas-fila', 'Meu dia de vendas', 'vendas', 4, [
-      comp('Leads sem responsável', 'ex-op-semdono', 'numero', 1),
-      comp('Minhas atividades pendentes', 'ex-ativ-minhas', 'numero', 1),
-      comp('Minhas oportunidades', 'ex-op-minhas', 'numero', 1),
+    painel('pn-vendas-fila', 'Fila de Vendas', 'vendas', 4, [
+      comp('Leads para assumir', 'ex-op-semdono', 'numero', 1),
+      comp('Ocorrências para assumir', 'ex-oc-vendas-livres', 'numero', 1),
+      comp('Ocorrências comigo', 'ex-ch-meus', 'numero', 1),
       comp('Propostas na rua', 'ex-prop-enviadas', 'numero', 1),
       comp('Leads para assumir', 'ex-op-semdono', 'fila', 1),
-      comp('Minhas atividades', 'ex-ativ-minhas', 'fila', 1),
-      comp('Minhas oportunidades', 'ex-op-minhas', 'fila', 1),
-      comp('Propostas esperando resposta', 'ex-prop-enviadas', 'fila', 1),
-    ], 'Fila de trabalho: assuma leads e conclua atividades daqui'),
+      comp('Ocorrências para assumir', 'ex-oc-vendas-livres', 'fila', 1),
+      comp('Ocorrências em andamento', 'ex-oc-vendas-andando', 'fila', 1),
+      comp('Minhas oportunidades', 'ex-op-minhas', 'fila', 1, { limite: 4 }),
+      comp('Propostas esperando resposta', 'ex-prop-enviadas', 'fila', 2, { limite: 4 }),
+      comp('Em proposta ou negociação', 'ex-op-fechando', 'fila', 2, { limite: 4 }),
+    ], 'Leads e pedidos das outras áreas para assumir'),
     painel('pn-vendas', 'Visão de vendas', 'vendas', 3, [
       comp('Previsão ponderada', 'ex-op-abertas', 'numero', 1, soma('valorPonderado')),
       comp('Propostas na rua', 'ex-prop-enviadas', 'numero', 1),
@@ -124,18 +140,45 @@ export function paineisIniciais(): Painel[] {
       comp('Minhas oportunidades', 'ex-op-minhas', 'lista', 1, { limite: 6 }),
     ], 'Só o que é seu'),
 
-    painel('pn-at-fila', 'Minha fila de atendimento', 'atendimento', 4, [
-      comp('Para assumir', 'ex-ch-semdono', 'numero', 1),
+    painel('pn-mkt-fila', 'Fila do Marketing', 'marketing', 4, [
+      comp('Leads novos', 'ex-ld-novos', 'numero', 1),
+      comp('Ocorrências para assumir', 'ex-oc-mkt-livres', 'numero', 1),
+      comp('Criativos para aprovar', 'ex-cr-aprovar', 'numero', 1),
+      comp('Campanhas esperando a verba', 'ex-cp-aprovar', 'numero', 1),
+      comp('Leads novos', 'ex-ld-novos', 'fila', 1),
+      comp('Ocorrências para assumir', 'ex-oc-mkt-livres', 'fila', 1),
+      comp('Ocorrências em andamento', 'ex-oc-mkt-andando', 'fila', 1),
+      comp('Criativos para fazer', 'ex-cr-fazer', 'fila', 1),
+      comp('Criativos para aprovar', 'ex-cr-aprovar', 'fila', 1),
+      comp('Campanhas esperando a verba', 'ex-cp-aprovar', 'fila', 1),
+      comp('Contato caro demais', 'ex-cp-caras', 'fila', 1),
+      comp('Leads em conversa', 'ex-ld-conversa', 'fila', 1, { limite: 2 }),
+    ], 'Leads, pedidos das outras áreas, criativos e campanhas que esperam alguém'),
+    painel('pn-marketing', 'Visão das campanhas', 'marketing', 4, [
+      comp('Gasto em anúncios (30 dias)', 'ex-ds-30', 'numero', 1, soma('gasto')),
+      comp('Contatos (30 dias)', 'ex-ds-30', 'numero', 1, soma('leads')),
+      comp('Cliques (30 dias)', 'ex-ds-30', 'numero', 1, soma('cliques')),
+      comp('Campanhas no ar', 'ex-cp-noar', 'numero', 1),
+      comp('Gasto por dia', 'ex-ds-30', 'colunas', 2, { agruparPor: 'data', periodo: 'dia', ...soma('gasto') }),
+      comp('Contatos por dia', 'ex-ds-30', 'colunas', 2, { agruparPor: 'data', periodo: 'dia', ...soma('leads') }),
+      comp('Contatos por anúncio', 'ex-ds-30', 'barras', 2, { agruparPor: 'anuncioId', ...soma('leads') }),
+      comp('Gasto por projeto', 'ex-ds-30', 'rosca', 1, { agruparPor: 'projetoId', ...soma('gasto') }),
+      comp('Situação dos leads', 'ex-ld-30', 'rosca', 1, { agruparPor: 'status' }),
+      comp('Todas as campanhas', 'ex-cp-todas', 'lista', 4, { limite: 8 }),
+    ], 'Números das campanhas em gráficos'),
+
+    painel('pn-at-fila', 'Fila do Atendimento', 'atendimento', 4, [
+      comp('Para assumir', 'ex-oc-at-livres', 'numero', 1),
       comp('Comigo', 'ex-ch-meus', 'numero', 1),
       comp('Prazo estourado', 'ex-ch-estourados', 'numero', 1),
       comp('Alta prioridade de clientes', 'ex-ch-alta-clientes', 'numero', 1),
-      comp('Para assumir (minhas filas)', 'ex-ch-semdono', 'fila', 1),
-      comp('Comigo', 'ex-ch-meus', 'fila', 1),
+      comp('Para assumir', 'ex-oc-at-livres', 'fila', 1),
+      comp('Em andamento', 'ex-oc-at-andando', 'fila', 1),
       comp('Prazo estourado', 'ex-ch-estourados', 'fila', 1),
       comp('Usuários de clientes para aprovar', 'ex-mc-pendentes', 'fila', 1),
-      comp('Pedidos internos (Central)', 'ex-ch-internos', 'fila', 2, { limite: 4 }),
       comp('Alta prioridade de clientes', 'ex-ch-alta-clientes', 'fila', 2, { limite: 4 }),
-    ], 'Assuma, resolva e escale chamados sem sair do painel'),
+      comp('Ocorrências internas de todas as áreas', 'ex-ch-internos', 'fila', 2, { limite: 4 }),
+    ], 'Chamados de clientes e ocorrências internas para assumir, resolver ou escalar'),
     painel('pn-atendimento', 'Visão do atendimento', 'atendimento', 4, [
       comp('Em aberto', 'ex-ch-abertos', 'numero', 1),
       comp('Prazo estourado', 'ex-ch-estourados', 'numero', 1),
@@ -157,16 +200,18 @@ export function paineisIniciais(): Painel[] {
       comp('Avaliações (das piores para as melhores)', 'ex-ch-avaliados', 'lista', 3, { limite: 8 }),
     ], 'Avaliações dadas pelos clientes e pela equipe'),
 
-    painel('pn-ct-fila', 'Minha fila jurídica', 'contratos', 4, [
-      comp('LGPD em aberto', 'ex-lgpd-abertos', 'numero', 1),
-      comp('LGPD sem responsável', 'ex-lgpd-semdono', 'numero', 1),
+    painel('pn-ct-fila', 'Fila do Jurídico', 'contratos', 4, [
+      comp('Ocorrências para assumir', 'ex-oc-jur-livres', 'numero', 1),
+      comp('Pedidos LGPD sem responsável', 'ex-lgpd-semdono', 'numero', 1),
       comp('Esperando assinatura', 'ex-ct-assinatura', 'numero', 1),
       comp('Vencem em 90 dias', 'ex-ct-vencer', 'numero', 1),
-      comp('LGPD para assumir', 'ex-lgpd-semdono', 'fila', 1),
-      comp('Meus pedidos LGPD', 'ex-lgpd-meus', 'fila', 1),
-      comp('Esperando assinatura', 'ex-ct-assinatura', 'fila', 1),
-      comp('Vencem em 90 dias', 'ex-ct-vencer', 'fila', 1),
-    ], 'Pedidos de titulares, assinaturas e renovações para tocar'),
+      comp('Ocorrências para assumir', 'ex-oc-jur-livres', 'fila', 1),
+      comp('Ocorrências em andamento', 'ex-oc-jur-andando', 'fila', 1),
+      comp('Pedidos LGPD para assumir', 'ex-lgpd-semdono', 'fila', 1),
+      comp('Pedidos LGPD em aberto', 'ex-lgpd-abertos', 'fila', 1),
+      comp('Esperando assinatura', 'ex-ct-assinatura', 'fila', 2, { limite: 4 }),
+      comp('Vencem em 90 dias', 'ex-ct-vencer', 'fila', 2, { limite: 4 }),
+    ], 'Pedidos das outras áreas, LGPD, assinaturas e renovações'),
     painel('pn-contratos', 'Visão jurídica', 'contratos', 3, [
       comp('Contratos assinados', 'ex-ct-assinados', 'numero', 1),
       comp('Esperando assinatura', 'ex-ct-assinatura', 'numero', 1),
@@ -177,14 +222,16 @@ export function paineisIniciais(): Painel[] {
       comp('LGPD por prazo', 'ex-lgpd-abertos', 'lista', 1, { limite: 6 }),
     ]),
 
-    painel('pn-fin-fila', 'Cobrança', 'financeiro', 4, [
-      comp('Vencido', 'ex-fat-vencidas', 'numero', 1, soma('valor')),
-      comp('A receber', 'ex-fat-receber', 'numero', 1, soma('valor')),
-      comp('Faturas com mais de 15 dias de atraso', 'ex-fat-atraso15', 'numero', 1),
+    painel('pn-fin-fila', 'Fila do Financeiro', 'financeiro', 4, [
+      comp('Ocorrências para assumir', 'ex-oc-fin-livres', 'numero', 1),
+      comp('Ocorrências comigo', 'ex-ch-meus', 'numero', 1),
       comp('Faturas vencidas', 'ex-fat-vencidas', 'numero', 1),
-      comp('Faturas vencidas', 'ex-fat-vencidas', 'fila', 2),
-      comp('A receber', 'ex-fat-receber', 'fila', 2),
-    ], 'Baixe pagamentos direto da fila'),
+      comp('A receber', 'ex-fat-receber', 'numero', 1, soma('valor')),
+      comp('Ocorrências para assumir', 'ex-oc-fin-livres', 'fila', 1),
+      comp('Ocorrências em andamento', 'ex-oc-fin-andando', 'fila', 1),
+      comp('Faturas vencidas', 'ex-fat-vencidas', 'fila', 1),
+      comp('A receber', 'ex-fat-receber', 'fila', 1, { limite: 4 }),
+    ], 'Pedidos das outras áreas e faturas para dar baixa'),
     painel('pn-financeiro', 'Visão financeira', 'financeiro', 4, [
       comp('A receber', 'ex-fat-receber', 'numero', 1, soma('valor')),
       comp('Vencido', 'ex-fat-vencidas', 'numero', 1, soma('valor')),
@@ -198,18 +245,18 @@ export function paineisIniciais(): Painel[] {
       comp('Faturas vencidas', 'ex-fat-vencidas', 'lista', 4, { limite: 6 }),
     ]),
 
-    painel('pn-ia-fila', 'Minha fila técnica', 'ia', 4, [
-      comp('Incidentes abertos', 'ex-inc-abertos', 'numero', 1),
+    painel('pn-ia-fila', 'Fila técnica', 'ia', 4, [
       comp('Incidentes sem responsável', 'ex-inc-semdono', 'numero', 1),
-      comp('Minhas implantações', 'ex-impl-minhas', 'numero', 1),
+      comp('Chamados e ocorrências para assumir', 'ex-oc-ia-livres', 'numero', 1),
+      comp('Implantações sem responsável', 'ex-impl-semdono', 'numero', 1),
       comp('Perto do limite da franquia', 'ex-ag-franquia', 'numero', 1),
       comp('Incidentes para assumir', 'ex-inc-semdono', 'fila', 1),
-      comp('Meus incidentes', 'ex-inc-meus', 'fila', 1),
+      comp('Chamados e ocorrências para assumir', 'ex-oc-ia-livres', 'fila', 1),
+      comp('Chamados e ocorrências em andamento', 'ex-oc-ia-andando', 'fila', 1),
       comp('Implantações para assumir', 'ex-impl-semdono', 'fila', 1),
-      comp('Minhas implantações', 'ex-impl-minhas', 'fila', 1),
-      comp('Chamados técnicos para assumir', 'ex-ch-semdono', 'fila', 2, { limite: 4 }),
-      comp('Meus chamados técnicos', 'ex-ch-meus', 'fila', 2, { limite: 4 }),
-    ], 'Incidentes, implantações e chamados técnicos para assumir e resolver'),
+      comp('Incidentes comigo', 'ex-inc-meus', 'fila', 2, { limite: 4 }),
+      comp('Implantações comigo', 'ex-impl-minhas', 'fila', 2, { limite: 4 }),
+    ], 'Incidentes dos agentes, chamados técnicos, ocorrências internas e implantações'),
     painel('pn-ia', 'Visão da operação de IA', 'ia', 4, [
       comp('Agentes no ar', 'ex-ag-ativos', 'numero', 1),
       comp('Respostas (30 dias)', 'ex-consumo-30', 'numero', 1, soma('respostas')),
@@ -224,12 +271,13 @@ export function paineisIniciais(): Painel[] {
     ]),
 
     painel('pn-ac-fila', 'Pedidos para liberar', 'acessos', 3, [
-      comp('Pedidos de acesso da LN', 'ex-us-pendentes', 'numero', 1),
+      comp('Cadastros novos da LN', 'ex-us-pendentes', 'numero', 1),
+      comp('Pedidos de acesso na Central', 'ex-ch-acesso', 'numero', 1),
       comp('Usuários de clientes esperando', 'ex-mc-pendentes', 'numero', 1),
-      comp('Com acesso individual', 'ex-us-individual', 'numero', 1),
-      comp('Pedidos de acesso da LN', 'ex-us-pendentes', 'fila', 1),
+      comp('Cadastros novos da LN', 'ex-us-pendentes', 'fila', 1),
+      comp('Pedidos de acesso na Central', 'ex-ch-acesso', 'fila', 1),
       comp('Usuários de clientes para aprovar', 'ex-mc-pendentes', 'fila', 1),
-      comp('Acessos individuais para revisar', 'ex-us-individual', 'fila', 1),
+      comp('Acessos individuais para revisar', 'ex-us-individual', 'fila', 3, { limite: 4 }),
     ], 'Quem está esperando liberação'),
     painel('pn-acessos', 'Visão de acessos', 'acessos', 3, [
       comp('Usuários ativos', 'ex-us-ativos', 'numero', 1),

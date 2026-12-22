@@ -3,6 +3,7 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, NOME_EMPRESA, dia } from '../data/seed'
+import { isoLocal } from '../lib/datas'
 import { irPara } from './Clientes'
 import type { Contrato, SolicitacaoLgpd } from '../types'
 
@@ -63,7 +64,7 @@ export function PainelJuridico() {
 }
 
 // ---------------------------------------------------------------------
-export function ContratosJuridico() {
+export function ContratosJuridico({ abrirId }: { abrirId?: string } = {}) {
   const { banco } = useDados()
   const acesso = useAcesso()
   const contratos = useContratos()
@@ -71,7 +72,7 @@ export function ContratosJuridico() {
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState<'todos' | Contrato['status']>('todos')
   const [tipo, setTipo] = useState<'todos' | 'mestre' | 'anexo'>('todos')
-  const [aberto, setAberto] = useState<string | null>(null)
+  const [aberto, setAberto] = useState<string | null>(abrirId ?? null)
   const nomeConta = (id: string) => banco.contas.find((c) => c.id === id)?.nome ?? id
   const lista = contratos.filter((c) => (status === 'todos' || c.status === status) && (tipo === 'todos' || c.tipo === tipo) && (c.titulo + nomeConta(c.contaId)).toLowerCase().includes(busca.toLowerCase()))
   const contrato = banco.contratos.find((c) => c.id === aberto)
@@ -177,7 +178,7 @@ export function Renovacoes() {
   function renovar(c: Contrato) {
     const fim = new Date(c.fim! + 'T12:00:00')
     fim.setFullYear(fim.getFullYear() + 1)
-    alterar((b) => ({ ...b, contratos: b.contratos.map((x) => (x.id === c.id ? { ...x, fim: fim.toISOString().slice(0, 10) } : x)) }), 'Contrato renovado por 12 meses', `${c.titulo} — ${nomeConta(c.contaId)}`, c.contaId)
+    alterar((b) => ({ ...b, contratos: b.contratos.map((x) => (x.id === c.id ? { ...x, fim: isoLocal(fim) } : x)) }), 'Contrato renovado por 12 meses', `${c.titulo} — ${nomeConta(c.contaId)}`, c.contaId)
   }
   return (
     <>

@@ -3,6 +3,7 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, ETAPAS_OPORTUNIDADE, mesAno } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio, Avatar } from '../components/ui'
 import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { mes } from '../lib/datas'
 import type { Atividade, Banco, Proposta } from '../types'
 
 const NOME_ATIVIDADE: Record<Atividade['tipo'], string> = { tarefa: 'Tarefa', ligacao: 'Ligação', reuniao: 'Reunião', email: 'E-mail' }
@@ -11,7 +12,7 @@ const ICONE_ATIVIDADE: Record<Atividade['tipo'], string> = { tarefa: '✓', liga
 export const totalProposta = (p: Proposta) => p.itens.reduce((s, i) => s + (planoPorId(i.planoId)?.preco_mensal ?? 0) * i.qtd, 0) * (1 - p.desconto)
 
 function mesDe(d: string) { return d.slice(0, 7) }
-const MES = new Date().toISOString().slice(0, 7)
+const MES = mes(0)
 
 export function realizadoNoMes(b: Banco, donoId: string, mes = MES) {
   return b.oportunidades.filter((o) => o.donoId === donoId && o.etapa === 'ganha' && mesDe(o.criadaEm) <= mes).filter((o) => b.propostas.some((p) => p.oportunidadeId === o.id && p.status === 'aceita') || mesDe(o.criadaEm) === mes).reduce((s, o) => s + o.valorMensal, 0)
@@ -166,7 +167,7 @@ export function Atividades() {
 const NOME_STATUS_PROPOSTA: Record<Proposta['status'], string> = { rascunho: 'Rascunho', enviada: 'Enviada', aceita: 'Aceita', recusada: 'Recusada' }
 const COR_STATUS_PROPOSTA = { rascunho: 'cinza', enviada: 'ambar', aceita: 'verde', recusada: 'vermelho' } as const
 
-export function Propostas() {
+export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar, usuario } = useDados()
   const acesso = useAcesso()
   const propostas = acesso.filtrar('propostas', banco.propostas)
@@ -175,7 +176,7 @@ export function Propostas() {
   const maxDesconto = acesso.campo('contas.desconto') >= 3 ? 1 : 0.1
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState<'todas' | Proposta['status']>('todas')
-  const [aberta, setAberta] = useState<string | null>(null)
+  const [aberta, setAberta] = useState<string | null>(abrirId ?? null)
   const [nova, setNova] = useState(false)
   const [f, setF] = useState({ oportunidadeId: '', itens: [{ planoId: 'crm-start', qtd: 1 }] as Proposta['itens'], desconto: 0, validade: dia(-15) })
   const lista = propostas.filter((p) => (status === 'todas' || p.status === status) && (p.numero + p.empresa).toLowerCase().includes(busca.toLowerCase())).sort((a, b) => b.numero.localeCompare(a.numero))
