@@ -28,7 +28,7 @@ export function visivelPara(b: Banco, u: Membro | null): Banco {
     consumo: da(b.consumo).map((x) => ({ ...x, custoIA: 0, custoWhats: 0 })),
     conversas: da(b.conversas),
     falas: da(b.falas).filter((f) => f.de !== 'nota' || membros.some((m) => m.nome === f.autor)), // nota escrita por alguém da LN é da LN
-    prontas: da(b.prontas), modelosmsg: da(b.modelosmsg), agendas: da(b.agendas), agendamentos: da(b.agendamentos), esperas: da(b.esperas),
+    prontas: da(b.prontas), modelosmsg: da(b.modelosmsg), agendas: da(b.agendas), agendamentos: da(b.agendamentos), esperas: da(b.esperas), caixa: da(b.caixa), achados: da(b.achados),
     // Do próprio interesse ele vê só o que pediu, não o que o vendedor anotou
     oportunidades: da(b.oportunidades).map((o) => ({ id: o.id, titulo: o.titulo, contaId: o.contaId, modeloId: o.modeloId, empresa: o.empresa, contato: '', email: '', etapa: o.etapa, valorMensal: 0, origem: o.origem, criadaEm: o.criadaEm })),
     modelosagente: b.modelosagente.filter((x) => !x.interno).map((x) => ({ ...x, instrucoes: '', testes: [] })),

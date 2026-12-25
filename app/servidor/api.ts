@@ -14,7 +14,7 @@ export type ComSessao = (f: (eu: Membro, p: Pedido) => unknown) => (p: Pedido) =
 /** O que esta pessoa vê deste estado do banco. null = ela não existe mais ou foi bloqueada. */
 export const cortarPara = (id: string) => (b: Banco): Banco | null => { const eu = b.membros.find((m) => m.id === id); return eu?.status === 'ativo' ? recortar(b, eu) : null }
 
-export function rotas(s: Servidor, estado: Estado, contas: Contas): ComSessao {
+export function rotas(s: Servidor, estado: Estado, contas: Contas, nasceu: () => Promise<void>): ComSessao {
   const comSessao: ComSessao = (f) => async (p) => {
     const eu = await contas.quem(p)
     if (await contas.falta2f(eu)) throw new Recusa(403, 'A empresa pede a verificação em duas etapas. Ligue a sua para continuar.', { falta2f: true })
@@ -24,7 +24,7 @@ export function rotas(s: Servidor, estado: Estado, contas: Contas): ComSessao {
 
   s.rota('GET', '/api/saude', () => ({ ok: true, pronto: estado.pronto }), { livre: true })
   s.rota('GET', '/api/ola', () => contas.ola())
-  s.rota('POST', '/api/primeiro', (p) => contas.primeiro(p))
+  s.rota('POST', '/api/primeiro', async (p) => { const r = await contas.primeiro(p); await nasceu(); return r })
   s.rota('POST', '/api/entrar', (p) => contas.entrar(p))
   s.rota('POST', '/api/entrar-exemplo', (p) => contas.entrarExemplo(p))
   s.rota('POST', '/api/sair', (p) => contas.sair(p))

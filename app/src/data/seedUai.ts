@@ -125,7 +125,7 @@ export function bancoUai(h: Ajuda): Omit<Banco, 'versao' | 'equipes' | 'consumo'
   const interno = { contaId: EU, tipo: 'interno', origem: 'interno', canal: 'interno', nivel: 1 } as const
   const N1 = ['eq-atendimento']
   return {
-    contas, contratos,
+    contas, contratos, caixa: [], achados: [],
     membros: [
       h.interno('u-pedro', 'Pedro', 'pedro@uai.exemplo', 'CEO', ['eq-diretoria'], { admin: true }),
       h.interno('u-diego', 'Diego Prates', 'diego@uai.exemplo', 'Produto e assinaturas', ['eq-comercial']),

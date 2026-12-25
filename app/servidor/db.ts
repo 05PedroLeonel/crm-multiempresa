@@ -56,6 +56,8 @@ const ESQUEMA = [
   `create table if not exists segredos (nome text primary key, valor text not null)`,
   `create table if not exists pedidos (id text primary key, quando timestamptz not null default now())`,
   `create table if not exists visitas (resumo text primary key, conversa text not null, agente text not null, criada_em timestamptz not null default now())`,
+  `create table if not exists noticias (id text primary key, fase text not null, achada timestamptz not null, dados jsonb not null)`,
+  `create index if not exists noticias_fase on noticias (fase, achada)`,
   `create table if not exists guardados (chave text primary key, dados jsonb not null, quando timestamptz not null default now())`,
 ]
 // Segunda tranca: o que vem do portal de um cliente é gravado com um papel que só alcança a empresa dele.

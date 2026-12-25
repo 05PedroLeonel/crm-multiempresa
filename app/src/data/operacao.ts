@@ -1,12 +1,13 @@
 // Dados de exemplo da operação dos agentes: versões, testes, conversas, agenda, execuções e erros.
 // Empresas, pessoas e telefones são inventados.
-import type { Agenda, Agendamento, Agente, Banco, CasoTeste, ConfigAgente, Conversa, EsperaAgenda, EventoFila, Execucao, Fala, Fornecedor, Implantacao, ItemBase, ModeloMensagem, RespostaPronta, VersaoAgente } from '../types'
+import type { Agenda, Agendamento, Agente, Banco, CasoTeste, ConfigAgente, Conversa, EsperaAgenda, EventoFila, Execucao, Fala, Fornecedor, Implantacao, ItemBase, ModeloMensagem, RespostaPronta, VersaoAgente, Achado, LancamentoCaixa } from '../types'
 import { agoraEm, horariosLivres, somarDias } from '../lib/agenda'
+import { NOTICIAS } from '../lib/pesquisa'
 import { aleatorio, dia, hora } from '../lib/datas'
 import { custoTokens, PRECO_WHATS } from '../lib/modelosIA'
 import { modelosIniciais } from './modelosAgente'
 
-export type DadosOperacao = Pick<Banco, 'modelosagente' | 'versoes' | 'testes' | 'execucoes' | 'eventos' | 'conversas' | 'falas' | 'modelosmsg' | 'prontas' | 'avaliacoes' | 'agendas' | 'agendamentos' | 'esperas' | 'fornecedores'>
+export type DadosOperacao = Pick<Banco, 'modelosagente' | 'versoes' | 'testes' | 'execucoes' | 'eventos' | 'conversas' | 'falas' | 'modelosmsg' | 'prontas' | 'avaliacoes' | 'agendas' | 'agendamentos' | 'esperas' | 'caixa' | 'achados' | 'fornecedores'>
 const FUSO = 'America/Sao_Paulo'
 const haMin = (n: number) => new Date(Date.now() - n * 60000).toISOString()
 
@@ -327,11 +328,18 @@ export const implantacoesIniciais = (): Implantacao[] => {
   ]
 }
 
+// O que o Financeiro da LN já anotou e o que a Pesquisa da LN separou
+const caixaInicial = (): LancamentoCaixa[] => ([
+  [9, 'entrada', 349000, 'Vendas', 'Mensalidades recebidas', 'pix'], [8, 'gasto', 18900, 'Ferramentas', 'Assinatura do editor de vídeo', 'credito'], [7, 'gasto', 45000, 'Contabilidade', '', 'boleto'],
+  [5, 'gasto', 8740, 'Transporte', 'Visita à Escola Novo Rumo', 'debito'], [4, 'entrada', 39000, 'Vendas', 'Implantação da Pousada Serena', 'pix'], [2, 'gasto', 23500, 'Anúncios', 'Campanha das clínicas', 'credito'], [1, 'gasto', 6200, 'Alimentação', 'Almoço com cliente', 'pix'],
+] as [number, 'entrada' | 'gasto', number, string, string, LancamentoCaixa['forma']][]).map(([d, tipo, centavos, categoria, descricao, forma], i) => ({ id: `cx-${i + 1}`, numero: i + 1, contaId: 'ln', agenteId: 'ag-ln-financeiro', tipo, centavos, categoria, descricao, forma, dia: dia(d), quem: 'Carla Dias', criadoEm: hora(d, 17) }))
+const achadosIniciais = (): Achado[] => NOTICIAS.filter((n) => ['n1', 'n3', 'n5'].includes(n.id)).map((n, i) => ({ id: `ac-${i + 1}`, contaId: 'ln', agenteId: 'ag-ln-pesquisa', titulo: n.titulo, leitura: n.porque, temas: n.temas, fontes: [{ nome: n.fonte, endereco: 'https://exemplo.com' }], confianca: i === 1 ? 'media' : 'alta', quando: haMin(n.horas * 60) }))
+
 export function dadosOperacao(agentes: Agente[]): DadosOperacao {
   const agendas = agendasIniciais()
   const { conversas, falas } = conversasIniciais()
   return {
-    modelosagente: modelosIniciais(), versoes: versoesIniciais(), testes: testesIniciais(), conversas, falas, ...mensagensProntas(), agendas, agendamentos: agendamentosIniciais(agendas), esperas: esperasIniciais(),
+    modelosagente: modelosIniciais(), versoes: versoesIniciais(), testes: testesIniciais(), conversas, falas, ...mensagensProntas(), agendas, agendamentos: agendamentosIniciais(agendas), esperas: esperasIniciais(), caixa: caixaInicial(), achados: achadosIniciais(),
     execucoes: execucoesIniciais(agentes, conversas, falas), eventos: eventosIniciais(), avaliacoes: [], fornecedores: fornecedoresIniciais(),
   }
 }

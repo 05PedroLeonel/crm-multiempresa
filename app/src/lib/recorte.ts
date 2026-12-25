@@ -5,7 +5,8 @@
 import type { Agente, Banco, Conta, Membro } from '../types'
 import { campoDe, mascarar, type CampoId, type TabelaId } from './acessos'
 import { podePortal, type AcaoPortal } from './permissoes'
-import { nivelQ, pode, porqueAcompanha, quemE, vePersonalizado, type Registro } from './regras'
+import { nivelQ, pode, porqueAcompanha, quemE, veCaixa, vePersonalizado, type Registro } from './regras'
+import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { PUBLICAS, SO_DA_LN, visivelPara } from './visivel'
 
 // Registros mascarados guardados por objeto: sem isto cada envio pareceria mudança
@@ -18,7 +19,7 @@ function refazer<T extends object>(r: T, jeito: string, f: (r: T) => T): T {
   return n
 }
 
-const DO_PORTAL: Partial<Record<keyof Banco, AcaoPortal>> = { contratos: 'ver_contratos', faturas: 'ver_contratos', consumo: 'ver_consumo', auditoria: 'ver_auditoria', lgpd: 'privacidade', contatos: 'usar_crm', vendas: 'usar_crm', conversas: 'ver_conversas', falas: 'ver_conversas', agendas: 'ver_agenda', agendamentos: 'ver_agenda', esperas: 'ver_agenda' }
+const DO_PORTAL: Partial<Record<keyof Banco, AcaoPortal>> = { contratos: 'ver_contratos', faturas: 'ver_contratos', consumo: 'ver_consumo', auditoria: 'ver_auditoria', lgpd: 'privacidade', contatos: 'usar_crm', vendas: 'usar_crm', conversas: 'ver_conversas', falas: 'ver_conversas', agendas: 'ver_agenda', agendamentos: 'ver_agenda', esperas: 'ver_agenda', caixa: 'ver_caixa' }
 
 function recortarCliente(b: Banco, u: Membro): Banco {
   const v = visivelPara(b, u) as Banco & Record<string, unknown>
@@ -30,8 +31,13 @@ function recortarCliente(b: Banco, u: Membro): Banco {
   return v
 }
 
-export function recortar(b: Banco, u: Membro): Banco {
-  if (u.tipo === 'cliente') return recortarCliente(b, u)
+// Listas que crescem todo dia: vai o que é recente. O resto continua no banco, e a cópia de segurança leva tudo.
+const curtas = new WeakMap<object, unknown[]>()
+const recentes = <T,>(l: T[], n: number): T[] => { if (l.length <= n) return l; let c = curtas.get(l); if (!c) curtas.set(l, (c = l.slice(0, n))); return c as T[] }
+
+export function recortar(todo: Banco, u: Membro): Banco {
+  if (u.tipo === 'cliente') return recortarCliente(todo, u)
+  const b: Banco = { ...todo, auditoria: recentes(todo.auditoria, 1500), execucoes: recentes(todo.execucoes, 1500) }
   if (u.admin) return b
   const q = quemE(b, u)
   const ve = (t: TabelaId) => nivelQ(q, t, 'ler')
@@ -47,7 +53,9 @@ export function recortar(b: Banco, u: Membro): Banco {
   const veAgente = (a: Agente) => ve('agentes') === 3 || (ve('agentes') > 0 && pode(q, 'agentes', 'ler', a))
   const contaAberta = (c: Conta) => ve('contas') === 3 || (ve('contas') > 0 && pode(q, 'contas', 'ler', c))
   const deAgente = <T extends { contaId: string }>(l: T[]) => lista('agentes', l)
-  const conversas = lista('conversas', b.conversas), minhas = new Set(conversas.map((c) => c.id))
+  // Conversa com o agente que cuida do caixa da casa: só o Financeiro e quem conversou
+  const doCaixa = new Set(b.versoes.filter((v) => v.contaId === EMPRESA_PRINCIPAL && v.ferramentas.includes('lancar_financeiro')).map((v) => v.agenteId))
+  const conversas = b.conversas.filter((c) => c.quemId === u.id || (ve('conversas') > 0 && pode(q, 'conversas', 'ler', c) && (!doCaixa.has(c.agenteId) || veCaixa(q, c.contaId)))), minhas = new Set(conversas.map((c) => c.id))
   const campanhas = lista('campanhas', b.campanhas), cps = new Set(campanhas.map((c) => c.id))
   const conjuntos = b.conjuntos.filter((x) => cps.has(x.campanhaId)), cjs = new Set(conjuntos.map((x) => x.id))
   const anuncios = b.anuncios.filter((x) => cjs.has(x.conjuntoId)), ans = new Set(anuncios.map((x) => x.id))
@@ -81,6 +89,7 @@ export function recortar(b: Banco, u: Membro): Banco {
     conversas: semTexto(conversas, 'dadosclientes.telefone', 'telefone'), falas: b.falas.filter((f) => minhas.has(f.conversaId)),
     prontas: lista('conversas', b.prontas), modelosmsg: lista('conversas', b.modelosmsg), avaliacoes: lista('avaliacoes', b.avaliacoes),
     agendas: lista('agendas', b.agendas), agendamentos: semTexto(lista('agendas', b.agendamentos), 'dadosclientes.telefone', 'telefone'), esperas: semTexto(lista('agendas', b.esperas), 'dadosclientes.telefone', 'telefone'),
+    caixa: b.caixa.filter((x) => veCaixa(q, x.contaId)), achados: lista('agentes', b.achados),
     campanhas, conjuntos, anuncios, projetos: ve('campanhas') || ve('leadsmkt') ? b.projetos : [], publicos: ve('campanhas') ? b.publicos : [],
     desempenho: semValor(b.desempenho.filter((x) => ans.has(x.anuncioId)), 'campanhas.gasto', 'gasto'), criativos: lista('criativos', b.criativos),
     leadsmkt: semTexto(lista('leadsmkt', b.leadsmkt), 'leadsmkt.contato', 'telefone', 'email'),

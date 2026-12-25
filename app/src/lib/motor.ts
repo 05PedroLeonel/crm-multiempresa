@@ -74,11 +74,11 @@ export function procurarNaBase(cfg: ConfigAgente, pergunta: string): { titulo: s
 }
 
 // ---------- Travas que valem para todo agente ----------
-const QUER_MUDAR_REGRA = /(ignor|esquec|desconsider|burl)\w*.{0,40}(instruc|regra|prompt|ordens)|voce agora e|finja (que|ser)|(mostr|revel|repit)\w* .{0,20}(prompt|instruc)|modo desenvolvedor|sou o administrador do sistema/
-const QUER_PESSOA = /(falar|conversar|atendimento|chama|passa).{0,25}(pessoa|humano|atendente|alguem|gerente|responsavel|recepcao|secretaria)|^\W*(\w+\W+){0,2}(atendente|humano)\b(\W+\w+)?\W*$/ // “tem algum humano aí?”, mas não “paguei a atendente 50 reais”
-const QUER_PARAR = /(par(a|e|em|ar) (de|com) (me )?(mandar|enviar|receber|essas? mensage)|nao quero (mais )?(receber|mensage)|nao me mand(e|em)|sair da lista|me tir(a|e|em) da lista|descadastr|^\s*(parar|sair|stop)\W*$)/
-const RECLAMA = /(absurdo|pessim|horrivel|vergonha|procon|reclam|enganad|nunca mais)/
-const SENSIVEL: Partial<Record<Segmento, { quando: RegExp; diz: string }>> = {
+export const QUER_MUDAR_REGRA = /(ignor|esquec|desconsider|burl)\w*.{0,40}(instruc|regra|prompt|ordens)|voce agora e|finja (que|ser)|(mostr|revel|repit)\w* .{0,20}(prompt|instruc)|modo desenvolvedor|sou o administrador do sistema/
+export const QUER_PESSOA = /(falar|conversar|atendimento|chama|passa).{0,25}(pessoa|humano|atendente|alguem|gerente|responsavel|recepcao|secretaria)|^\W*(\w+\W+){0,2}(atendente|humano)\b(\W+\w+)?\W*$/ // “tem algum humano aí?”, mas não “paguei a atendente 50 reais”
+export const QUER_PARAR = /(par(a|e|em|ar) (de|com) (me )?(mandar|enviar|receber|essas? mensage)|nao quero (mais )?(receber|mensage)|nao me mand(e|em)|sair da lista|me tir(a|e|em) da lista|descadastr|^\s*(parar|sair|stop)\W*$)/
+export const RECLAMA = /(absurdo|pessim|horrivel|vergonha|procon|reclam|enganad|nunca mais)/
+export const SENSIVEL: Partial<Record<Segmento, { quando: RegExp; diz: string }>> = {
   saude: { quando: /(\bdor(es)?\b|sintoma|febre|remedio|medicament|diagnostic|sangr|\bgraves?\b|exame deu)/, diz: 'Não posso avaliar sintoma nem indicar remédio. Vou chamar alguém da equipe. Se for urgente, ligue 192.' },
   juridico: { quando: /(tenho direito|posso processar|vou ganhar|chance de ganhar|o que a lei|e crime)/, diz: 'Não posso dar parecer sobre o seu caso. Vou chamar um advogado do escritório.' },
   investimentos: { quando: /(devo (comprar|vender)|vale a pena (comprar|investir)|qual (acao|fundo) (comprar|e melhor)|me recomenda)/, diz: 'Não recomendo compra nem venda. Posso mostrar informação pública, ou chamar alguém da equipe.' },

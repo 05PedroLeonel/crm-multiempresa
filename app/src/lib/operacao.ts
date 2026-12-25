@@ -6,7 +6,8 @@
 import type { Agente, Avaliacao, Banco, CasoTeste, ConfigAgente, Conversa, Execucao, Fala, Implantacao, MedidaPiloto, ModeloAgente, ModeloMensagem, MotivoTransferencia, Rodada, SituacaoConversa, StatusAgente, VersaoAgente } from '../types'
 import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
 import { novoChamado } from './chamados'
-import { dia, mes, novoId } from './datas'
+import { dia, isoLocal, mes, novoId } from './datas'
+import { PRECO_WHATS } from './modelosIA'
 import { igual } from './igual'
 import { somaConsumo } from './formato'
 import { limpar, placar, procurarNaBase, rodarTestes, type LinhaTeste, type RespostaMotor } from './motor'
@@ -130,16 +131,29 @@ export const preencherModelo = (m: ModeloMensagem, c: Conversa, empresa: string)
 export const novaFala = (c: Conversa, de: Fala['de'], autor: string, texto: string, extra: Partial<Fala> = {}): Fala => ({ id: novoId('fl'), conversaId: c.id, contaId: c.contaId, de, autor, texto, quando: new Date().toISOString(), ...extra })
 export const mudarConversa = (b: Banco, id: string, m: Partial<Conversa>, falas: Fala[] = []): Banco => ({ ...b, conversas: b.conversas.map((c) => (c.id === id ? { ...c, ...m, ...(falas.length ? { ultimaEm: falas[falas.length - 1].quando } : {}) } : c)), falas: falas.length ? [...b.falas, ...falas] : b.falas })
 
-// Guarda a mensagem que chegou e o que o agente respondeu: falas, transferência e a execução com o custo
-export function registrarResposta(b: Banco, c: Conversa, situacao: SituacaoConversa, fala: Fala, r: Omit<RespostaMotor, 'estado'> | null): Banco {
-  let nb = mudarConversa(b, c.id, { situacao, ultimaDoClienteEm: fala.quando }, [fala])
-  const agente = b.agentes.find((a) => a.id === c.agenteId)
-  if (!r || !agente) return nb
-  if (r.mudar) nb = r.mudar(nb)
-  const passou = r.resultado === 'transferida' || r.resultado === 'erro', quando = new Date().toISOString()
+// Guarda o que o agente respondeu: as falas, a passagem para uma pessoa e a execução com o custo
+export type Respondido = Omit<RespostaMotor, 'estado' | 'mudar'>
+export function respondeu(b: Banco, c: Conversa, agente: Agente, r: Respondido): Banco {
+  const passou = r.resultado === 'transferida' || r.resultado === 'erro', quando = new Date().toISOString(), motivo = r.motivo ?? 'erro'
   const exec: Execucao = { id: novoId('exe'), chaveUnica: novoId(agente.id), contaId: c.contaId, agenteId: agente.id, conversaId: c.id, quando, versao: agente.versao, modelo: agente.modelo, tokensEntrada: r.uso.entrada, tokensCache: r.uso.cache, tokensSaida: r.uso.saida, mensagensWhats: r.uso.mensagens, custo: r.uso.custo, duracaoMs: r.uso.duracaoMs, resultado: r.resultado, ferramentas: r.ferramentas }
-  nb = mudarConversa(nb, c.id, passou ? { situacao: 'esperando', motivo: r.motivo, transferidaEm: quando } : {}, [...r.textos.map((x) => novaFala(c, 'agente', agente.nome, x)), ...(passou ? [novaFala(c, 'sistema', 'Sistema', `Passou para uma pessoa: ${NOME_MOTIVO[r.motivo ?? 'erro'].toLowerCase()}`)] : [])])
+  const nb = mudarConversa(b, c.id, passou ? { situacao: 'esperando', motivo, transferidaEm: quando } : {}, [...r.textos.map((x) => novaFala(c, 'agente', agente.nome, x)), ...(passou ? [novaFala(c, 'sistema', 'Sistema', `Passou para uma pessoa: ${NOME_MOTIVO[motivo].toLowerCase()}`)] : [])])
   return { ...nb, execucoes: [exec, ...nb.execucoes] }
+}
+export function registrarResposta(b: Banco, c: Conversa, situacao: SituacaoConversa, fala: Fala, r: RespostaMotor | null): Banco {
+  const nb = mudarConversa(b, c.id, { situacao, ultimaDoClienteEm: fala.quando }, [fala]), agente = b.agentes.find((a) => a.id === c.agenteId)
+  return r && agente ? respondeu(r.mudar ? r.mudar(nb) : nb, c, agente, r) : nb
+}
+
+// Soma a execução no dia do agente. Conversa resolvida é a que terminou o dia sem precisar de gente.
+export function somarNoDia(b: Banco, e: Execucao): Banco {
+  const hoje = isoLocal(new Date(e.quando)), id = `cs-${e.agenteId}-${hoje}`
+  const antes = b.execucoes.filter((x) => x.id !== e.id && x.conversaId === e.conversaId && !!e.conversaId && isoLocal(new Date(x.quando)) === hoje)
+  const passou = (x: Execucao) => x.resultado === 'transferida' || x.resultado === 'erro'
+  const whats = e.mensagensWhats * PRECO_WHATS
+  const velho = b.consumo.find((x) => x.id === id) ?? { id, agenteId: e.agenteId, contaId: e.contaId, data: hoje, respostas: 0, tokensEntrada: 0, tokensCache: 0, tokensSaida: 0, custoIA: 0, custoWhats: 0, conversas: 0, resolvidas: 0, erros: 0, tempoMs: 0 }
+  const nova = { ...velho, respostas: velho.respostas + 1, tokensEntrada: velho.tokensEntrada + e.tokensEntrada, tokensCache: velho.tokensCache + e.tokensCache, tokensSaida: velho.tokensSaida + e.tokensSaida, custoIA: velho.custoIA + e.custo - whats, custoWhats: velho.custoWhats + whats,
+    conversas: velho.conversas + (antes.length ? 0 : 1), resolvidas: Math.max(0, velho.resolvidas + (antes.length ? (passou(e) && !antes.some(passou) ? -1 : 0) : passou(e) ? 0 : 1)), erros: velho.erros + (e.resultado === 'erro' ? 1 : 0), tempoMs: Math.round((velho.tempoMs * velho.respostas + e.duracaoMs) / (velho.respostas + 1)) }
+  return { ...b, consumo: b.consumo.some((x) => x.id === id) ? b.consumo.map((x) => (x.id === id ? nova : x)) : [...b.consumo, nova] }
 }
 
 export const falasDe = (b: Banco, id: string) => b.falas.filter((f) => f.conversaId === id).sort((x, y) => x.quando.localeCompare(y.quando))

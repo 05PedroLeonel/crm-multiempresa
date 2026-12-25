@@ -9,13 +9,14 @@
 //
 // Funções puras: recebem o banco e a pessoa, não dependem do React.
 // =====================================================================
-import type { Agendamento, Agente, Banco, Campanha, Chamado, Configuracoes, Conversa, Equipe, EventoFila, Fala, Implantacao, Incidente, Membro, Mensagem, ModeloAgente, VersaoAgente } from '../types'
+import type { Agendamento, Agente, Banco, Campanha, Chamado, Configuracoes, Conversa, Equipe, EventoFila, Fala, Implantacao, Incidente, LancamentoCaixa, Membro, Mensagem, ModeloAgente, VersaoAgente } from '../types'
 import {
   ACESSO_TOTAL, ACESSO_VAZIO, TABELAS, campoDe, nivelDe, passaDoTeto, somar,
   type Acessos, type AppId, type CampoId, type Nivel, type Origem, type Privilegio, type TabelaId,
 } from './acessos'
 import { podePortal, type AcaoPortal } from './permissoes'
 import { EQUIPE_N1 } from './areas'
+import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { agoraEm, ocupa, porqueNaoMarca } from './agenda'
 import { configDe, ehVolta, interessados, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr } from './operacao'
 import { META_INTERESSADOS } from '../data/modelosAgente'
@@ -177,6 +178,10 @@ export function porqueAcompanha(q: Quem, c: Chamado): 'fila' | 'passou' | 'pediu
   if (dono && n > 0 && (dono === q.eu.id || (n === 2 && q.colegas.has(dono)))) return 'conta'
   return null
 }
+
+// O caixa da própria empresa é do Financeiro. O de um cliente, só de quem atende as conversas dele.
+export const veCaixa = (q: Quem, contaId?: string) => nivelQ(q, contaId === EMPRESA_PRINCIPAL ? 'custos' : 'conversas', 'ler') > 0
+export const mexeNoCaixa = (q: Quem, contaId?: string) => (contaId === EMPRESA_PRINCIPAL ? nivelQ(q, 'custos', 'criar') : nivelQ(q, 'conversas', 'editar')) > 0
 
 // ---------------------------------------------------------------------
 // Entregar acesso
@@ -401,6 +406,7 @@ function conferirInterno(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyo
         // Mudar quem vê também precisa caber no nível de quem muda
         nao = podePersonalizar(q, acao, x) && (!a || podePersonalizar(q, acao, a as unknown as Personalizavel)) ? null : `Você não pode ${acao} ${oque}${x.sistema ? ' para todos da LN' : x.equipeId ? ' para essa equipe' : ''}.`
       } else if (chave === 'falas') nao = nivelQ(q, 'conversas', 'editar') > 0 ? null : 'Você não atende conversas, então não pode escrever nelas.'
+      else if (chave === 'caixa') nao = mexeNoCaixa(q, (a ?? d)!.contaId) ? null : 'Você não mexe no caixa desta empresa.'
       else if (t && PARTES.has(chave)) nao = pode(q, t, 'editar', (a ?? d)!) ? null : `Você não pode mudar ${nomeTabela(t)}.`
       else if (t) nao = conferirLinha(q, t, a, d)
       else nao = `Ninguém mexe em ${chave} por aqui.` // consumo, desempenho, contatos e vendas dos clientes: só o sistema
@@ -474,6 +480,11 @@ function conferirConsequencias(antes: Banco, depois: Banco, eu: Membro, efeitos:
     if (depois.conversas.find((x) => x.id === c.id)?.assumidaPor !== eu.id) return 'Assuma a conversa antes de responder.'
     return porqueNaoEnvia(c, d.modeloMsgId ? antes.modelosmsg.find((m) => m.id === d.modeloMsgId) : undefined)
   })
+  ?? cada<LancamentoCaixa>('caixa', (a, d) => {
+    if (!d) return 'Lançamento não some: ele é marcado como apagado.'
+    if (!a) return efeitos.includes('caixa') ? null : 'Quem anota é o agente.'
+    return d.centavos > 0 && Number.isInteger(d.centavos) && a.contaId === d.contaId && a.numero === d.numero ? null : 'Confira o valor.'
+  })
   ?? cada<EventoFila>('eventos', (a, d) => (a && d ? (mudados(a, d).every((c) => ['situacao', 'tentativas', 'proximaEm', 'resolvidoPor', 'erro'].includes(c)) ? null : 'O que falhou não é reescrito, só tentado de novo ou descartado.') : efeitos.includes('eventos') ? null : 'A lista de erros é escrita pelo sistema.'))
   ?? cada<ModeloAgente>('modelosagente', (a, d) => (!d ? 'Modelo não é apagado: já pode ter sido vendido.' : a?.situacao === 'planejado' && d.situacao === 'construindo' && !d.interno && interessados(antes, d.id).length < META_INTERESSADOS ? `Antes de construir, confirme com ${META_INTERESSADOS} empresas que pagariam. Hoje são ${interessados(antes, d.id).length}.` : null))
 }
@@ -512,7 +523,7 @@ function linhaDoPortal(chave: keyof Banco, eu: Membro, a: Linha | undefined, d: 
 // Portal do cliente: só a própria conta, e só o que o perfil da pessoa deixa
 const ACAO_DO_PORTAL: Partial<Record<keyof Banco, AcaoPortal>> = {
   contatos: 'editar_crm', vendas: 'editar_crm', chamados: 'abrir_chamado', mensagens: 'abrir_chamado', contratos: 'contratar', agentes: 'contratar', membros: 'gerir_membros',
-  conversas: 'atender_conversas', falas: 'atender_conversas', prontas: 'atender_conversas', agendamentos: 'usar_agenda', esperas: 'usar_agenda', agendas: 'configurar_agenda', implantacoes: 'homologar', lgpd: 'privacidade',
+  conversas: 'atender_conversas', falas: 'atender_conversas', prontas: 'atender_conversas', agendamentos: 'usar_agenda', esperas: 'usar_agenda', agendas: 'configurar_agenda', implantacoes: 'homologar', lgpd: 'privacidade', caixa: 'ver_caixa',
 }
 
 function conferirCliente(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyof Banco)[]): string | null {

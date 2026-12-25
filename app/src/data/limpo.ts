@@ -12,7 +12,7 @@ import { agentesUai } from './seedUai'
 export const bancoVazio = (): Banco => ({
   versao: VERSAO_BANCO, contas: [], equipes: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], problemas: [], faturas: [], contatos: [], vendas: [], auditoria: [],
   atividades: [], propostas: [], metas: [], artigos: [], mensagens: [], lgpd: [], custos: [], implantacoes: [], incidentes: [], modelosagente: [], versoes: [], testes: [], execucoes: [], eventos: [],
-  conversas: [], falas: [], modelosmsg: [], prontas: [], avaliacoes: [], agendas: [], agendamentos: [], esperas: [], fornecedores: [],
+  conversas: [], falas: [], modelosmsg: [], prontas: [], avaliacoes: [], agendas: [], agendamentos: [], esperas: [], caixa: [], achados: [], fornecedores: [],
   projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [],
   config: configInicial(),
 })

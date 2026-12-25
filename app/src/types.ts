@@ -120,6 +120,7 @@ export interface Agente {
   limiteGasto: number // R$ por mês em IA e WhatsApp. Chegou nele, o agente para e chama uma pessoa
   pausadoPor?: 'ln' | 'cliente' | 'limite'
   ultimoSinal?: string // último aviso que ele mandou para o CRM
+  codigoPublico?: string // endereço da página de conversa. Quem cria é o servidor
 }
 
 // ---------------- Motor de agentes ----------------
@@ -245,6 +246,7 @@ export interface Conversa {
   pediuParar?: string
   nota?: number
   agendamentoId?: string
+  quemId?: string // quando a pessoa está logada no CRM ou no portal
 }
 
 export interface Fala {
@@ -347,6 +349,39 @@ export interface EsperaAgenda {
   periodo: 'manha' | 'tarde' | 'qualquer'
   situacao: 'esperando' | 'encaixado' | 'desistiu'
   criadoEm: string
+}
+
+// ---------------- O que os agentes guardam ----------------
+export type FormaPagamento = 'pix' | 'debito' | 'credito' | 'dinheiro' | 'boleto' | 'outra'
+// O que o Agente Financeiro anotou. Em centavos, para a soma nunca errar
+export interface LancamentoCaixa {
+  id: string
+  numero: number // o que aparece na conversa: "apague o 12"
+  contaId: string
+  agenteId: string
+  conversaId?: string
+  tipo: 'entrada' | 'gasto'
+  centavos: number
+  categoria: string
+  descricao: string
+  forma: FormaPagamento
+  dia: string // AAAA-MM-DD
+  quem: string
+  criadoEm: string
+  apagadoEm?: string // some da soma, mas não da história
+}
+
+// Uma novidade que o Agente de Pesquisa separou, sempre com a origem
+export interface Achado {
+  id: string
+  contaId: string
+  agenteId: string
+  titulo: string
+  leitura: string // por que importa
+  temas: string[]
+  fontes: { nome: string; endereco: string }[]
+  confianca: 'alta' | 'media' | 'baixa'
+  quando: string
 }
 
 // ---------------- Dados pessoais ----------------
@@ -858,6 +893,8 @@ export interface Banco {
   agendas: Agenda[]
   agendamentos: Agendamento[]
   esperas: EsperaAgenda[]
+  caixa: LancamentoCaixa[]
+  achados: Achado[]
   fornecedores: Fornecedor[]
   projetos: ProjetoMkt[]
   campanhas: Campanha[]

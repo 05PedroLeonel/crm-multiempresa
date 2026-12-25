@@ -3,24 +3,30 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EDICAO, UAI } from '../src/data/edicao'
 import { bancoVazio } from '../src/data/limpo'
+import { Agentes } from './agentes/agentes'
+import type { IA } from './agentes/ia'
+import { Pesquisa } from './agentes/pesquisa'
+import { Visitas } from './agentes/visitas'
 import { rotas } from './api'
 import { Contas } from './contas'
 import { abrirBanco } from './db'
 import { Estado } from './estado'
+import { rotasDosExternos } from './externos'
 import { Servidor } from './http'
+import { rotasDosAgentes } from './rotasAgentes'
 import { abrirCofre } from './seguranca'
 
 export const aqui = dirname(fileURLToPath(import.meta.url))
 process.env.TZ ||= 'America/Sao_Paulo' // "hoje" é o dia de quem usa, não o do computador do Google
 
-export interface Opcoes { porta: number; endereco: string; pasta: string; banco?: string; telas: string; local: boolean; codigo?: string; mestra?: string; intervalo: number }
+export interface Opcoes { porta: number; endereco: string; pasta: string; banco?: string; telas: string; local: boolean; codigo?: string; mestra?: string; intervalo: number; chaveIA?: string; enderecoIA?: string; ia?: IA }
 
 export function lerOpcoes(env = process.env): Opcoes {
   const nuvem = !!env.K_SERVICE || env.ABERTO_NA_INTERNET === '1'
   return {
     porta: Number(env.PORT || env[`PORTA_${EDICAO.toUpperCase()}`] || (UAI ? 3002 : 3001)), endereco: nuvem ? '0.0.0.0' : '127.0.0.1', local: !nuvem,
     pasta: resolve(env.PASTA_DADOS || 'dados', EDICAO), banco: env.BANCO || undefined, telas: resolve(env.TELAS || join(aqui, 'telas')),
-    codigo: env.CODIGO_INICIAL || undefined, mestra: env.CHAVE_MESTRA || undefined, intervalo: Number(env.INTERVALO_MS || (nuvem ? 4000 : 1500)),
+    codigo: env.CODIGO_INICIAL || undefined, mestra: env.CHAVE_MESTRA || undefined, intervalo: Number(env.INTERVALO_MS || (nuvem ? 4000 : 1500)), chaveIA: env.ANTHROPIC_API_KEY || undefined, enderecoIA: env.ANTHROPIC_BASE_URL || undefined,
   }
 }
 
@@ -33,13 +39,18 @@ export async function ligar(o: Opcoes) {
   const contas = new Contas(db, estado, cofre, { local: o.local, codigo: o.codigo })
   const marca = `<meta name="crm-servidor" content='${JSON.stringify({ intervalo: o.intervalo })}'>`
   const s = new Servidor({ local: o.local, pasta: o.telas, pagina: (h) => h.replace('</head>', `  ${marca}\n  </head>`).replace(' · maquete', '') })
-  rotas(s, estado, contas)
+  const agentes = new Agentes(estado, db, cofre, { chave: o.chaveIA, endereco: o.enderecoIA, ia: o.ia }), pesquisa = new Pesquisa(estado, db, agentes)
+  await agentes.iniciar()
+  const comSessao = rotas(s, estado, contas, () => agentes.marcar())
+  rotasDosAgentes(s, comSessao, estado, db, agentes, new Visitas(estado, db, agentes), pesquisa)
+  rotasDosExternos(s, estado, db)
 
   const cuidar = setInterval(() => { estado.conferir().catch((e: Error) => console.error('Banco:', e.message)) }, 10_000)
   const diario = setInterval(() => { contas.limpar().catch((e: Error) => console.error('Limpeza:', e.message)) }, 6 * 3_600_000)
+  const rotina = setInterval(() => { agentes.cuidar().then(() => pesquisa.naHora()).catch((e: Error) => console.error('Rotina:', e.message)) }, 10 * 60_000)
   const aberto = await s.abrir(o.porta, o.endereco)
   return {
-    db, estado, contas, cofre,
-    fechar: async () => { clearInterval(cuidar); clearInterval(diario); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar() },
+    db, estado, contas, cofre, agentes, pesquisa,
+    fechar: async () => { clearInterval(cuidar); clearInterval(diario); clearInterval(rotina); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar() },
   }
 }
