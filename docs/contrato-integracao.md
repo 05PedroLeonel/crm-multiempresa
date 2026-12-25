@@ -1,8 +1,8 @@
 # Contrato de integração: como um agente conversa com o CRM
 
-Vale para qualquer agente, em qualquer linguagem: os da LN e os da uAIInvest. O agente só precisa de quatro passos, e o exemplo pronto em Python está em `supabase/exemplos/agente_exemplo.py`.
+Vale para qualquer agente, em qualquer linguagem: os da LN e os da uAIInvest. O agente só precisa de quatro passos. O lado do agente, pronto em Python, está em `agentes/ln_agentes/crm.py`: é um arquivo só e não depende de nada.
 
-> **Situação:** o banco e o exemplo estão prontos e testados aqui, sem nenhum serviço pago. O endereço da internet passa a existir quando o projeto do Supabase for criado.
+> **Situação:** o banco e os agentes da LN estão prontos e testados aqui, sem nenhum serviço pago. O endereço da internet passa a existir quando o projeto do Supabase for criado.
 
 ## A ideia
 
@@ -31,14 +31,20 @@ Content-Type: application/json
 
 | Função | Quando | Devolve |
 |---|---|---|
-| `agente_situacao(_chave)` | Antes de responder, no máximo a cada minuto | `pode_responder`, `motivo`, `versao` e a configuração que está no ar |
-| `registrar_mensagem(_chave, _aviso)` | A cada mensagem do cliente e a cada resposta | `quem_responde`: `agente` ou `pessoa` |
+| `agente_situacao(_chave)` | Antes de responder, no máximo a cada minuto | `pode_responder`, `motivo`, `versao`, `empresa`, `segmento`, `canal`, o `aviso` de assistente virtual e a configuração que está no ar |
+| `registrar_mensagem(_chave, _aviso)` | A cada mensagem do cliente e a cada resposta | `quem_responde`: `agente` ou `pessoa`, e `repetida` se ela já tinha chegado |
+| `agente_historico(_chave, _conversa, _quantas)` | Antes de chamar a IA | As últimas mensagens, sem as notas internas |
 | `registrar_execucao(_chave, _aviso)` | Depois de cada resposta da IA | `repetida`, `pode_responder` |
 | `chamar_pessoa(_chave, _aviso)` | Não soube, pediram uma pessoa, assunto sensível | `quem_responde` |
 | `avisar_erro(_chave, _aviso)` | Algo quebrou no agente | `incidente` |
 | `registrar_contato(_chave, _aviso)` | Falou com alguém novo | `contato`, `repetido` |
 | `registrar_venda(_chave, _aviso)` | Fechou uma venda | `repetida` |
-| `agente_horarios`, `agente_segurar`, `agente_confirmar`, `agente_cancelar` | Agente com agenda | Horários calculados pelo banco, reserva e confirmação |
+| `agente_agenda`, `agente_horarios`, `agente_segurar`, `agente_confirmar`, `agente_cancelar` | Agente com agenda | Serviços, profissionais, horários calculados pelo banco, reserva e confirmação |
+| `caixa_lancar`, `caixa_extrato`, `caixa_corrigir`, `caixa_apagar` | Agente Financeiro | O lançamento e o total do mês, somado pelo banco |
+| `publicar_achado`, `agente_achados` | Agente de Pesquisa | As novidades da empresa, com a fonte |
+| `agente_para_testar`, `registrar_rodada` | Antes de publicar uma versão | As perguntas de teste e, depois, se já pode publicar |
+
+As funções de agenda, caixa e pesquisa só funcionam se a versão no ar tiver a ferramenta ligada.
 
 ### `registrar_execucao`
 
@@ -62,6 +68,7 @@ Content-Type: application/json
 - `tokens_entrada`: **tudo** que entrou, incluindo o cache. `tokens_cache` é a parte que veio do cache.
 - `mensagens_whatsapp`: quantos balões foram enviados. Três balões são três mensagens cobradas.
 - `resultado`: `respondida`, `transferida`, `recusada` ou `erro`.
+- `partes` (opcional): quando a resposta usou mais de um modelo, uma linha por chamada, com `modelo`, `entrada`, `cache`, `gravado` e `saida`. A soma precisa bater com os totais. Assim cada parte é cobrada pelo preço certo.
 
 Resposta: `{"pode_responder": true, "motivo": null, "versao": 3, "repetida": false}`. Se vier `pode_responder: false`, o agente para. `motivo` diz por quê: `pausado_cliente`, `pausado_ln` ou `pausado_limite`.
 
@@ -95,12 +102,32 @@ Resposta: `{"pode_responder": true, "motivo": null, "versao": 3, "repetida": fal
 
 Se vier `fora_do_ar: true`, o agente não promete horário: anota o pedido e chama uma pessoa.
 
+`agente_agenda(_chave, _telefone)` traz os serviços, os profissionais e os horários que aquela pessoa já tem.
+
+### Caixa
+
+```json
+{ "chave_unica": "cx-wamid.HBgM...", "telefone": "5531988887777", "confirmado": false,
+  "itens": [{ "tipo": "gasto", "valor": 45.90, "categoria": "Mercado", "descricao": "", "forma": "pix", "dia": "2026-12-25" }] }
+```
+
+- Só funciona para o telefone que a empresa liberou. Os outros recebem 403.
+- `forma`: `pix`, `debito`, `credito`, `dinheiro`, `boleto` ou `outra`. Forma e dia são obrigatórios: se a pessoa não disse, o agente pergunta.
+- Vários itens entram juntos ou não entra nenhum.
+- Se já existe um igual, volta `gravado: false` com o parecido. O agente pergunta e, se for outro mesmo, manda de novo com `confirmado: true`.
+- Quem soma é o banco. O agente só repete os números que vieram.
+
+### Testes da versão
+
+`agente_para_testar(_chave)` devolve o rascunho e as perguntas. O serviço responde todas e manda a nota com `registrar_rodada`: `{ "versao_id": "...", "certos": 4, "total": 4, "detalhes": [...] }`. Se acertar menos que a versão no ar, o CRM não deixa publicar.
+
 ## Quando dá errado
 
 | Resposta | O que é | O que fazer |
 |---|---|---|
 | 400 | O aviso está errado. `message` diz o quê, em português | Corrigir. Não repetir |
 | 401 | Chave errada ou trocada | Parar e avisar quem cuida |
+| 403 | Esta pessoa não está liberada para o caixa | Não insistir. Chamar uma pessoa |
 | 409 | Uma pessoa assumiu a conversa | Calar |
 | 5xx, 429 ou sem resposta | O CRM está fora do ar | Tentar de novo com a **mesma** `chave_unica`, guardar e mandar depois |
 
@@ -108,4 +135,9 @@ Sem o CRM, o agente segue com a última autorização por até 10 minutos. Depoi
 
 ## Como foi testado
 
-`python3 supabase/testes/testar_operacao.py <servidor> <porta>` monta tudo num banco vazio e confere, entre outras coisas: chave errada, aviso repetido, queda depois de gravar, CRM fora do ar, pausa, limite de gasto, uma pessoa assumindo no meio e oito pedidos juntos para o mesmo horário. A internet é imitada por um servidor local. **Contra o Supabase de verdade ainda não foi testado.**
+Dois testes montam tudo num banco vazio, com dados inventados:
+
+- `supabase/testes/testar_operacao.py`: chave errada, aviso repetido, pausa, limite de gasto, isolamento entre empresas, cobrança e oito pedidos juntos para o mesmo horário.
+- `supabase/testes/testar_agentes.py`: os agentes da pasta `agentes/` conversando com o banco pela rede, com a IA simulada. Inclui o CRM cair depois de gravar, ficar fora do ar, uma pessoa assumir no meio e a mesma mensagem chegar duas vezes.
+
+O Supabase é imitado por um servidor local, com as [respostas de erro da documentação](https://docs.postgrest.org/en/v14/references/errors.html). **Contra o Supabase de verdade ainda não foi testado.**

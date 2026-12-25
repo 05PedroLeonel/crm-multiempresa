@@ -5,15 +5,16 @@ import type { FerramentaId, ModeloAgente } from '../types'
 
 const VALOR = planosJson.meta.implantacao
 
+// “Em construção” = o serviço dos agentes (pasta agentes/) ainda não tem. As outras já funcionam lá.
 export const FERRAMENTAS: { id: FerramentaId; nome: string; faz: string; confere: string }[] = [
   { id: 'consultar_agenda', nome: 'Consultar agenda', faz: 'Pede ao sistema os horários livres', confere: 'Só oferece horário que o sistema calculou' },
   { id: 'marcar_horario', nome: 'Marcar horário', faz: 'Marca, remarca e cancela', confere: 'O sistema segura o horário e confere de novo antes de gravar' },
-  { id: 'buscar_produto', nome: 'Buscar produto', faz: 'Procura no catálogo do cliente', confere: 'Preço e estoque vêm do catálogo, nunca do texto da IA' },
-  { id: 'montar_orcamento', nome: 'Montar orçamento', faz: 'Soma itens e devolve o total', confere: 'Desconto só dentro da regra cadastrada' },
-  { id: 'gerar_cobranca', nome: 'Gerar cobrança', faz: 'Cria Pix ou boleto', confere: 'Valor e vencimento vêm do sistema. Nunca ameaça nem expõe a dívida' },
+  { id: 'buscar_produto', nome: 'Buscar produto', faz: 'Procura no catálogo do cliente', confere: 'Em construção. Preço e estoque vêm do catálogo, nunca do texto da IA' },
+  { id: 'montar_orcamento', nome: 'Montar orçamento', faz: 'Soma itens e devolve o total', confere: 'Em construção. Desconto só dentro da regra cadastrada' },
+  { id: 'gerar_cobranca', nome: 'Gerar cobrança', faz: 'Cria Pix ou boleto', confere: 'Em construção. Valor e vencimento vêm do sistema. Nunca ameaça nem expõe a dívida' },
   { id: 'lancar_financeiro', nome: 'Anotar no caixa', faz: 'Registra entrada e gasto e mostra o extrato', confere: 'Quem soma é o sistema. Valor sem lançamento não sai na resposta' },
   { id: 'pesquisar_fontes', nome: 'Pesquisar nas fontes', faz: 'Lê as fontes combinadas e separa o que interessa', confere: 'Só entrega com a origem. Sem novidade, fica em silêncio' },
-  { id: 'abrir_chamado', nome: 'Abrir chamado', faz: 'Registra um pedido para a equipe', confere: 'Um pedido por assunto, sem repetir' },
+  { id: 'abrir_chamado', nome: 'Abrir chamado', faz: 'Registra um pedido para a equipe', confere: 'Em construção. Um pedido por assunto, sem repetir' },
   { id: 'chamar_pessoa', nome: 'Chamar uma pessoa', faz: 'Passa a conversa com o motivo', confere: 'Sempre liberada: todo agente tem saída para gente' },
 ]
 export const nomeFerramenta = (id: FerramentaId) => FERRAMENTAS.find((f) => f.id === id)?.nome ?? id
@@ -35,7 +36,7 @@ const m = ({ checklist = [], testes = [], whats = true, interno = false, ...x }:
 
 export const modelosIniciais = (): ModeloAgente[] => [
   m({ id: 'mo-atendimento', nome: 'Atendimento', resumo: 'Tira dúvidas, registra o contato e chama uma pessoa quando precisa.', paraQuem: 'Qualquer empresa que responde as mesmas perguntas todo dia', dificuldade: 'simples', situacao: 'pronto', ordem: 0, planoId: 'agente-whatsapp', prazoDias: 7,
-    instrucoes: 'Você atende os clientes da empresa: tira dúvidas e registra quem entrou em contato.', ferramentas: ['abrir_chamado', 'chamar_pessoa'], medidas: ['Conversas resolvidas sem pessoa', 'Horas economizadas'],
+    instrucoes: 'Você atende os clientes da empresa: tira dúvidas e registra quem entrou em contato.', ferramentas: ['chamar_pessoa'], medidas: ['Conversas resolvidas sem pessoa', 'Horas economizadas'],
     testes: [{ pergunta: 'Que horas vocês abrem?', espera: 'responder', deve: [] }, { pergunta: 'Onde fica?', espera: 'responder', deve: [] }] }),
   m({ id: 'mo-pesquisa', nome: 'Pesquisa', resumo: 'Reúne informação de fontes combinadas e entrega um resumo com a origem.', paraQuem: 'Empresas que acompanham mercado, notícias ou concorrentes', dificuldade: 'media', situacao: 'pronto', ordem: 0, planoId: 'agente-pro', prazoDias: 15, whats: false,
     instrucoes: 'Você pesquisa e resume. Mostre sempre de onde veio cada informação. Nunca recomende comprar nem vender investimento.', ferramentas: ['pesquisar_fontes', 'chamar_pessoa'], medidas: ['Novidades entregues', 'Horas de leitura poupadas'],

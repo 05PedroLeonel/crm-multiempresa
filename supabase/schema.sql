@@ -2,7 +2,8 @@
 -- CRM da LN — banco de dados (para o Supabase, quando sair da maquete)
 -- Ainda NÃO está em uso: a maquete guarda os dados no navegador.
 -- Para usar: no Supabase, abrir "SQL Editor", colar este arquivo e rodar.
--- Depois, do mesmo jeito, o operacao.sql (agentes, conversas, agenda e integração).
+-- Depois, do mesmo jeito, o operacao.sql (agentes, conversas, agenda e integração)
+-- e o agentes.sql (o que os três agentes prontos usam).
 --
 -- Mesmo modelo do Painel de Acessos (inspirado no Dynamics 365):
 --  • Equipes têm acessos (aplicativos, tabelas, campos) guardados em JSON.
@@ -132,8 +133,9 @@ create table contratos (
 create table agentes (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
-  contrato_id uuid not null,
-  plano_id text not null references planos(id),
+  contrato_id uuid,                               -- vazio só no agente que a própria LN usa
+  plano_id text references planos(id),
+  uso_proprio boolean not null default false,     -- trabalha para a LN: não tem contrato, plano nem fatura
   modelo_id text,                                 -- de qual modelo foi copiado (operacao.sql)
   nome text not null,
   canal text not null check (canal in ('whatsapp', 'crm', 'site', 'crm+whatsapp')),
@@ -148,7 +150,8 @@ create table agentes (
   criado_em timestamptz not null default now(),
   unique (id, conta_id),
   foreign key (contrato_id, conta_id) references contratos(id, conta_id),
-  check ((status = 'pausado') = (pausado_por is not null))
+  check ((status = 'pausado') = (pausado_por is not null)),
+  check (case when uso_proprio then contrato_id is null and plano_id is null else contrato_id is not null and plano_id is not null end)
 );
 
 -- Um resumo por agente por dia. Fica para sempre (é a base da fatura); o detalhe de cada resposta

@@ -1,10 +1,10 @@
 """Monta o banco num Postgres de teste, com gente e empresas inventadas.
 
-Quem usa: testar_acessos.py e testar_operacao.py. Precisa de um Postgres local vazio
+Quem usa: testar_acessos.py, testar_operacao.py e testar_agentes.py. Precisa de um Postgres local vazio
 (nada a ver com o Supabase de verdade). Os acessos das equipes vêm de equipes.json,
 exportado da maquete.
 """
-import json, pathlib, subprocess, sys, uuid
+import http.server, json, pathlib, re, subprocess, sys, threading, uuid
 
 HOST, PORTA = sys.argv[1], sys.argv[2]
 AQUI = pathlib.Path(__file__).parent
@@ -31,6 +31,7 @@ grant usage on schema auth, public to anon, authenticated, service_role;
 """)
 rodar('crm_teste', arquivo=AQUI.parent / 'schema.sql')
 rodar('crm_teste', arquivo=AQUI.parent / 'operacao.sql')
+rodar('crm_teste', arquivo=AQUI.parent / 'agentes.sql')
 
 sql = []
 for c, t, n in [('ln', 'principal', 'LN'), ('clinica', 'cliente', 'Clínica'), ('uai', 'parceiro', 'uAIInvest')]:
@@ -60,6 +61,36 @@ def como(quem, comando):
     s = f"begin; set local role authenticated; set local request.jwt.sub = '{u('auth-' + quem)}'; {comando}; commit;"
     r = subprocess.run(BASE + ['-d', 'crm_teste', '-c', s], capture_output=True, text=True)
     return 'ERRO ' + r.stderr.strip().split('\n')[0].replace('ERROR:  ', '') if r.returncode else r.stdout.strip() or 'ok'
+
+def servidor(comando):                                           # como o servidor, lendo a resposta
+    r = subprocess.run(BASE + ['-d', 'crm_teste', '-c', comando], capture_output=True, text=True)
+    return 'ERRO ' + r.stderr.strip().split('\n')[0].replace('ERROR:  ', '') if r.returncode else r.stdout.strip()
+def agente(comando):                                             # sem login, só com a chave
+    r = subprocess.run(BASE + ['-d', 'crm_teste', '-c', f'begin; set local role anon; {comando}; commit;'], capture_output=True, text=True)
+    return 'ERRO ' + r.stderr.strip().split('\n')[0].replace('ERROR:  ', '') if r.returncode else r.stdout.strip()
+def chamar(funcao, chave, aviso): x = agente(f"select {funcao}({q(chave)}, {q(json.dumps(aviso))}::jsonb)"); return json.loads(x) if x.startswith('{') else {'erro': x}
+
+# Um servidor local imita o endereço do Supabase: POST /rest/v1/rpc/<função>, com as respostas de erro da tabela do PostgREST.
+# https://docs.postgrest.org/en/v14/references/errors.html
+class Supabase(http.server.BaseHTTPRequestHandler):
+    CODIGO = {'P0001': 400, '42501': 401, '42883': 404, '23503': 409, '23505': 409}
+    cair = 0                                                     # grava, mas cai antes de responder
+    def log_message(self, *a): pass
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        f = re.fullmatch(r'/rest/v1/rpc/([a-z_]+)', self.path).group(1)
+        valor = lambda v: 'null' if v is None else q(v) if isinstance(v, str) else str(v) if isinstance(v, int) else q(json.dumps(v)) + '::jsonb'
+        comando = f"begin; set local role anon; select {f}({', '.join(f'{k} => {valor(v)}' for k, v in d.items())}); commit;"
+        r = subprocess.run(BASE + ['-v', 'VERBOSITY=verbose', '-d', 'crm_teste', '-c', comando], capture_output=True, text=True)
+        status, corpo = 200, r.stdout.strip()
+        if r.returncode:
+            sql, texto = re.match(r'ERROR:  (\w+): (.*)', r.stderr.split('\n')[0]).groups()
+            status, corpo = (int(sql[2:]) if sql.startswith('PT') else self.CODIGO.get(sql, 400)), json.dumps({'code': sql, 'message': texto})
+        if Supabase.cair: Supabase.cair -= 1; status, corpo = 503, '{}'
+        self.send_response(status); self.end_headers(); self.wfile.write(corpo.encode())
+def imitar_supabase():
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Supabase); threading.Thread(target=s.serve_forever, daemon=True).start()
+    return f'http://127.0.0.1:{s.server_port}'
 
 resultados = []
 def teste(nome, obtido, certo):

@@ -4,9 +4,14 @@ CRM da LN (nome temporário), empresa de soluções com IA, automação e sites.
 
 **Fase atual: maquete.** Funciona no navegador, com dados de exemplo, sem senha e sem custo. Os dados ficam só no navegador de quem abre.
 
-Site de teste: https://05pedroleonel.github.io/crm-multiempresa/
+O mesmo código monta dois CRMs separados:
 
-Este repositório é separado da uAIInvest e de todos os outros. Nada aqui mexe no código deles.
+| CRM | Endereço de teste | Entre com |
+|---|---|---|
+| Da LN: vende, implanta e cuida dos agentes | https://05pedroleonel.github.io/crm-multiempresa/ | `pedro@ln.exemplo` |
+| Da uAIInvest: cuida dos assinantes e dos agentes dela | https://05pedroleonel.github.io/crm-multiempresa/uai/ | `pedro@uai.exemplo` |
+
+Este repositório é separado da uAIInvest e de todos os outros. Nada aqui mexe no código deles. Veja `docs/dois-crms.md`.
 
 ## Como funciona a entrada
 
@@ -28,7 +33,7 @@ Na versão real: quem é da LN entra com a conta Microsoft ou Google da empresa 
 | Central de ajuda (?) | A pessoa da LN abre uma **ocorrência** para outra equipe. Suporte Técnico e Central interna atendem todo mundo; as outras aparecem se a equipe dela puder mandar para lá. Cai no painel de quem resolve. Também tem artigos e avaliação |
 | Contratos e Jurídico | Painel jurídico, contratos com assinaturas e renovação automática, renovações por prazo, pedidos de titulares (LGPD, 15 dias), modelos com campos automáticos |
 | Financeiro | Resultado, receita recorrente, faturas, inadimplência por faixa de atraso, custos fixos e ponto de equilíbrio, consumo de IA |
-| Operação de IA | Saúde dos agentes, configuração (modelo, tom, horário, versão do prompt, chave), implantações com checklist, incidentes, consumo |
+| Operação de IA | Saúde dos agentes, cadastro com versões, testes e simulador (**Experimentar**), modelos de agente para vender, implantações com aprovação do cliente, conversas ao vivo, auditor, agendas, execuções e erros, incidentes com roteiro, consumo |
 | Painel de Acessos | Usuários, equipes (acessos, fila e envio, membros), pedidos de acesso, regras de segurança, auditoria. Não tem painel: pedido de acesso é ocorrência do Suporte Técnico |
 | Portal do Cliente | O CRM do cliente, agentes, consumo, contratar, chamados, contratos, membros |
 
@@ -79,29 +84,40 @@ Campanha aprovada → contato chega em **Leads** → *Mandar para Vendas* cria a
 
 | Pasta | O que é |
 |---|---|
-| `app/` | A maquete (React + TypeScript). O que existe para liberar está em `app/src/lib/acessos.ts`; quem pode o quê, em `app/src/lib/regras.ts`. |
-| `app/testes/regras.ts` | Tenta cada ação do sistema com cada pessoa de exemplo e confere quem passa e quem é barrado (mais de 6 mil conferências). Roda antes de cada publicação. |
-| `supabase/schema.sql` | O banco de verdade, com as mesmas regras de acesso aplicadas pelo próprio banco. Ainda não está em uso. |
-| `supabase/testes/` | Teste das regras de acesso num Postgres local (131 verificações: quem vê, quem cria, quem passa adiante, quem entrega acesso, o que sai mascarado). |
-| `scripts/calcular_planos.py` | Calcula tokens, custo e margem de cada plano. |
-| `docs/precos.md` | Resultado do cálculo. |
-| `docs/integracao-uaiinvest.md` | Como a uAIInvest vai avisar o CRM do consumo, sem mudar o código dela agora. |
-| `docs/integracao-meta.md` | Fases, custos e regras para ligar o Meta. |
+| `app/` | As telas (React + TypeScript), para os dois CRMs. O que existe para liberar está em `app/src/lib/acessos.ts`; quem pode o quê, em `app/src/lib/regras.ts` |
+| `app/testes/` | Tenta cada ação do sistema com cada pessoa de exemplo, nas duas edições. Roda antes de cada publicação |
+| `agentes/` | Os agentes de verdade da LN: Atendimento, Financeiro, Pesquisa e Agenda. Comece pelo `agentes/README.md` |
+| `supabase/` | O banco de verdade, com as mesmas regras de acesso aplicadas por ele. Ainda não está em uso. Rodar nesta ordem: `schema.sql`, `operacao.sql`, `agentes.sql` |
+| `supabase/testes/` | Montam o banco do zero e conferem acesso, operação e os agentes conversando com ele, com a IA simulada |
+| `scripts/calcular_planos.py` | Calcula tokens, custo e margem de cada plano |
+
+## Documentos
+
+| Documento | O que responde |
+|---|---|
+| `docs/referencia-agentes.md` | O que usamos do prompt de referência, o desenho do banco, as próximas tarefas, os riscos e as perguntas |
+| `docs/dois-crms.md` | O que é igual e o que muda entre o CRM da LN e o da uAIInvest |
+| `docs/contrato-integracao.md` | Como um agente conversa com o CRM |
+| `docs/precos.md` | Custo e margem de cada plano |
+| `docs/integracao-meta.md` | Fases, custos e regras para ligar os anúncios do Meta |
 
 ## Rodar no computador (opcional)
 
 ```
 cd app
 npm install
-npm run dev
-npm test       # confere as regras de acesso
+npm run dev        # o CRM da LN
+npm run dev:uai    # o CRM da uAIInvest
+npm test           # confere as regras
 ```
 
-## Próximos passos (quando sair da maquete)
+## Próximos passos
 
-1. Criar o projeto no Supabase (plano grátis), rodar `supabase/schema.sql` e ligar o login com Microsoft/Google.
-2. Trocar o armazenamento do navegador pelo Supabase.
-3. Função que recebe o consumo dos agentes (ver `docs/integracao-uaiinvest.md`).
-4. Ligar o Meta para ler os números das campanhas (ver `docs/integracao-meta.md`).
-5. Advogado revisa contrato-mestre, LGPD e propriedade do código antes do primeiro cliente pagante.
-6. Deixar o repositório privado antes de entrar qualquer dado real.
+A ordem completa, com o que falta e quando cada tarefa está pronta, está em `docs/referencia-agentes.md`. Em resumo:
+
+1. Criar o projeto no Supabase (plano grátis) e rodar os três arquivos do banco.
+2. Ligar o login de verdade e trocar o armazenamento do navegador pelo banco, uma área por vez.
+3. Rodar os testes dos agentes com a IA de verdade.
+4. Deixar o repositório privado e levar o site para uma hospedagem que aceite uso comercial, antes de entrar qualquer dado real.
+5. Piloto: primeiro o número da própria LN, depois uma empresa.
+6. Advogado revisa contrato, LGPD e propriedade do código antes do primeiro cliente pagante.

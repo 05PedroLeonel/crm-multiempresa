@@ -4,17 +4,10 @@ de integração (o que os agentes chamam com a chave deles).
 
 Uso: python3 supabase/testes/testar_operacao.py <pasta-do-socket ou servidor> <porta>
 """
-import datetime, subprocess
+import datetime
 from comum import *
 
 dono = lambda sql: rodar('crm_teste', sql)                       # como o servidor, só para montar o cenário
-def servidor(comando):                                           # como o servidor, lendo a resposta
-    r = subprocess.run(BASE + ['-d', 'crm_teste', '-c', comando], capture_output=True, text=True)
-    return 'ERRO ' + r.stderr.strip().split('\n')[0].replace('ERROR:  ', '') if r.returncode else r.stdout.strip()
-def agente(comando):                                             # sem login, só com a chave
-    r = subprocess.run(BASE + ['-d', 'crm_teste', '-c', f'begin; set local role anon; {comando}; commit;'], capture_output=True, text=True)
-    return 'ERRO ' + r.stderr.strip().split('\n')[0].replace('ERROR:  ', '') if r.returncode else r.stdout.strip()
-def chamar(funcao, chave, aviso): x = agente(f"select {funcao}({q(chave)}, {q(json.dumps(aviso))}::jsonb)"); return json.loads(x) if x.startswith('{') else {'erro': x}
 
 # ---------- Cenário: a clínica e a uAIInvest, cada uma com agente, agenda, conversa... ----------
 for n, conta, papel in [('ge', 'clinica', 'gestor'), ('lei', 'clinica', 'leitura'), ('uaiadm', 'uai', 'admin_cliente')]:
@@ -48,6 +41,9 @@ for c in ('clinica', 'uai'):
     insert into implantacoes(id, conta_id, agente_id, titulo) values ('{u('im0-' + c)}', '{u(c)}', '{u('ag-' + c)}', 'Antiga');
     insert into incidentes(conta_id, agente_id, tipo, descricao) values ('{u(c)}', '{u('ag-' + c)}', 'erro', 'x');
     insert into esperas_agenda(conta_id, servico_id, pessoa) values ('{u(c)}', '{u('sv-' + c)}', 'x');
+    insert into caixa_pessoas(conta_id, nome, telefone) values ('{u(c)}', 'Dona de {c}', '55 31 9{'1111' if c == 'clinica' else '2222'}-0000');
+    insert into lancamentos_caixa(conta_id, tipo, valor, categoria, forma, dia, por, chave_unica) values ('{u(c)}', 'gasto', 10, 'Segredo de {c}', 'pix', current_date, 'x', 'c0:1');
+    insert into achados(conta_id, agente_id, chave_unica, titulo, leitura, fontes) values ('{u(c)}', '{u('ag-' + c)}', 'n0', 'x', 'x', '[{{"nome":"x","endereco":"https://x.exemplo"}}]');
     insert into faturas(conta_id, competencia, valor, vencimento) values ('{u(c)}', '2020-01', 1, current_date);
     insert into chamados(id, conta_id, titulo, tipo, equipe_id) values ('{u('chx-' + c)}', '{u(c)}', 'x', 'suporte', '{u('eq-atendimento')}');
     insert into mensagens(chamado_id, tipo, texto) values ('{u('chx-' + c)}', 'cliente', 'x');""")
@@ -286,43 +282,5 @@ dono(f"alter table conversas disable trigger regra; update conversas set ultima_
 x = servidor(f"with x as (delete from conversas where id = '{u('cv-uai')}' returning 1) select count(*) from x"); teste('Nem o servidor apaga conversa na mão', x, 'prazo de guarda' in x)
 servidor('select apagar_vencidos()'); x = servidor(f"select (select count(*) from conversas where id = '{u('cv-clinica')}') || '|' || (select count(*) from falas where conversa_id = '{u('cv-clinica')}') || '|' || (select count(*) from conversas where id = '{u('cv-uai')}')"); teste('A tarefa apaga o que venceu na clínica (30 dias) e deixa o da uAIInvest (180)', x, x == '0|0|1')
 x = servidor("select count(*) from auditoria where acao like 'Prazo de guarda%'"); teste('E registra que apagou', x, x == '1')
-
-
-# ---------- 12. O exemplo de agente, chamando pela internet ----------
-# Um servidor local imita o endereço do Supabase: POST /rest/v1/rpc/<função>, com as respostas de erro da tabela do PostgREST.
-import http.server, os, re, threading
-sys.path.insert(0, str(AQUI.parent / 'exemplos'))
-import agente_exemplo as ex
-CODIGO = {'P0001': 400, '42501': 401, '42883': 404, '23503': 409, '23505': 409}
-class Falso(http.server.BaseHTTPRequestHandler):
-    cair = 0                                                     # grava, mas cai antes de responder
-    def log_message(self, *a): pass
-    def do_POST(self):
-        d = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        f = re.fullmatch(r'/rest/v1/rpc/([a-z_]+)', self.path).group(1)
-        arg = ', '.join(f"{k} => {q(v) if isinstance(v, str) else q(json.dumps(v)) + '::jsonb'}" for k, v in d.items())
-        r = subprocess.run(BASE + ['-v', 'VERBOSITY=verbose', '-d', 'crm_teste', '-c', f'begin; set local role anon; select {f}({arg}); commit;'], capture_output=True, text=True)
-        status, corpo = 200, r.stdout.strip()
-        if r.returncode:
-            sql, texto = re.match(r'ERROR:  (\w+): (.*)', r.stderr.split('\n')[0]).groups()
-            status, corpo = (int(sql[2:]) if sql.startswith('PT') else CODIGO.get(sql, 400)), json.dumps({'code': sql, 'message': texto})
-        if Falso.cair: Falso.cair -= 1; status, corpo = 503, '{}'
-        self.send_response(status); self.end_headers(); self.wfile.write(corpo.encode())
-http_ = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Falso); threading.Thread(target=http_.serve_forever, daemon=True).start()
-crm = ex.CRM(f'http://127.0.0.1:{http_.server_port}', 'publica', K, esperas=(0, 0, 0)); enviados = []
-msg = lambda i, texto, conversa='ex-1': {'id': i, 'conversa': conversa, 'texto': texto, 'pessoa': 'Zé', 'telefone': '31966665555'}
-vai = lambda m: ex.atender(crm, m, ex.ia_de_mentira, lambda telefone, t: enviados.append(t))
-conta = lambda c: servidor(f"select count(*) || '|' || count(distinct chave_unica) from execucoes where conversa = '{c}'")
-x = vai(msg('m1', 'Qual o horário?')); teste('Exemplo: responde e registra', x, x == 'respondido' and len(enviados) == 1 and conta('ex-1') == '1|1')
-Falso.cair = 1; x = vai(msg('m2', 'E o horário de sábado?')); teste('Exemplo: o CRM caiu depois de gravar, tentou de novo e contou uma vez só', x, x == 'respondido' and conta('ex-1') == '2|2' and servidor("select count(*) from falas where chave_unica = 'm2'") == '1')
-x = vai(msg('m3', 'Vocês fazem entrega?')); teste('Exemplo: não sabe, chama uma pessoa', x, x == 'transferido' and servidor("select situacao || motivo from conversas where conversa_externa = 'ex-1'") == 'esperandonao_soube')
-n = len(enviados); x = vai(msg('m4', 'Alguém aí?')); teste('Exemplo: esperando uma pessoa, o agente cala', x, x == 'uma pessoa responde' and len(enviados) == n)
-Falso.cair = 99; x = vai(msg('m5', 'Qual o horário?', 'ex-2')); n2 = len(crm.pendentes); Falso.cair = 0; crm.mandar_pendentes()
-teste('Exemplo: CRM fora do ar, responde com a última autorização e manda tudo depois', f'{x} {n2}', x == 'respondido' and n2 == 3 and not crm.pendentes and conta('ex-2') == '1|1')
-como('bruno', mudar('agentes', 'ag-clinica', "status = 'pausado', pausado_por = 'ln'")); n = len(enviados); x = vai(msg('m6', 'Qual o horário?', 'ex-3')); teste('Exemplo: a LN pausou, ele para na hora', x, x == 'uma pessoa responde' and len(enviados) == n)
-como('bruno', mudar('agentes', 'ag-clinica', "status = 'ativo', pausado_por = null"))
-try: ex.CRM(crm.url, 'publica', 'agt_live_' + '0' * 40).chamar('agente_situacao'); x = 'entrou'
-except ex.Recusado as e: x = f'{e.status} {e}'
-teste('Exemplo: chave errada responde 401, sem insistir', x, x == '401 Chave inválida')
 
 fim()

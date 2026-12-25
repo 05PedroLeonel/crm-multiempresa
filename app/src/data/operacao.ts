@@ -57,21 +57,21 @@ const ANA_ERRADA = base(
 type Versao = [numero: number, situacao: VersaoAgente['situacao'], autor: string, motivo: string, diasAtras: number, cfg: ConfigAgente]
 function versoesIniciais(): VersaoAgente[] {
   const cfg = (instrucoes: string, tom: string, modelo: string, horario: string, ferramentas: ConfigAgente['ferramentas'], b: ItemBase[]): ConfigAgente => ({ instrucoes: `${instrucoes} ${COMUM}`, tom, modelo, horario, ferramentas, transferir: TRANSFERIR, base: b })
-  const clinica = cfg('Você é a recepção da clínica no WhatsApp: tira dúvidas e registra quem entrou em contato.', 'Acolhedor', 'misto', 'Seg a sex, 8h às 18h', ['consultar_agenda', 'abrir_chamado', 'chamar_pessoa'], CLINICA)
-  const ana = cfg('Você tira dúvidas de quem visita o site da consultoria.', 'Profissional', 'haiku', 'Seg a sex, 9h às 18h', ['abrir_chamado', 'chamar_pessoa'], ANA_ERRADA)
-  const pousada = cfg('Você responde sobre a pousada e registra pedidos de reserva.', 'Hospitaleiro', 'misto', '24h', ['abrir_chamado', 'chamar_pessoa'], base(
+  const clinica = cfg('Você é a recepção da clínica no WhatsApp: tira dúvidas e registra quem entrou em contato.', 'Acolhedor', 'misto', 'Seg a sex, 8h às 18h', ['consultar_agenda', 'chamar_pessoa'], CLINICA)
+  const ana = cfg('Você tira dúvidas de quem visita o site da consultoria.', 'Profissional', 'haiku', 'Seg a sex, 9h às 18h', ['chamar_pessoa'], ANA_ERRADA)
+  const pousada = cfg('Você responde sobre a pousada e registra pedidos de reserva.', 'Hospitaleiro', 'misto', '24h', ['chamar_pessoa'], base(
     ['Entrada e saída', 'O check-in é a partir das 14h e o check-out até as 12h.'], ['Café da manhã', 'O café está incluído e vai das 7h às 10h.'],
     ['Preço da diária', 'A diária do quarto duplo custa R$ 340. No feriado, o valor muda e a equipe confirma.'], ['Endereço', 'Estamos na Estrada do Mirante, km 4, a 10 minutos do centro.']))
-  const escola = cfg('Você é a secretaria virtual da escola: responde famílias sobre matrícula, calendário e documentos.', 'Claro e paciente', 'sonnet', 'Seg a sex, 7h às 19h', ['abrir_chamado', 'chamar_pessoa'], base(
+  const escola = cfg('Você é a secretaria virtual da escola: responde famílias sobre matrícula, calendário e documentos.', 'Claro e paciente', 'sonnet', 'Seg a sex, 7h às 19h', ['chamar_pessoa'], base(
     ['Matrícula', 'A matrícula para o próximo ano vai até 30 de janeiro. Pode ser feita na secretaria ou por aqui.'], ['Documentos', 'Precisamos da certidão de nascimento, do comprovante de endereço e do histórico escolar.'],
     ['Horário das aulas', 'O turno da manhã vai das 7h às 12h. O da tarde, das 13h às 18h.'], ['Mensalidade', 'O valor da mensalidade depende da série. A secretaria envia a tabela.']))
   const pet = cfg('Você marca banho e tosa. Só ofereça horário que o sistema devolver, nunca invente. Antes de marcar, confirme o serviço e a data completa.', 'Divertido', 'misto', 'Seg a sáb, 8h às 18h', ['consultar_agenda', 'marcar_horario', 'chamar_pessoa'], base(
     ['Horário de funcionamento', 'Funcionamos de segunda a sábado, das 8h às 18h.'], ['Preço do banho', 'O banho custa a partir de R$ 60 e muda conforme o porte.'], ['Preço da tosa', 'A tosa custa a partir de R$ 80.'], ['Vacina', 'Pedimos a carteira de vacinação em dia no primeiro banho.']))
-  const lima = cfg('Você recebe quem procura o escritório, entende a área do assunto e marca o retorno de um advogado. Nunca dê parecer.', 'Formal', 'haiku', '24h', ['abrir_chamado', 'chamar_pessoa'], base(
+  const lima = cfg('Você recebe quem procura o escritório, entende a área do assunto e marca o retorno de um advogado. Nunca dê parecer.', 'Formal', 'haiku', '24h', ['chamar_pessoa'], base(
     ['Áreas de atuação', 'Atuamos em direito de família, trabalhista e do consumidor.'], ['Horário do escritório', 'O escritório funciona de segunda a sexta, das 9h às 18h.'], ['Primeira conversa', 'A primeira conversa é feita por vídeo e dura 30 minutos.']))
-  const site = cfg('Você tira dúvidas de quem visita o site da pousada.', 'Hospitaleiro', 'haiku', '24h', ['abrir_chamado', 'chamar_pessoa'], pousada.base)
+  const site = cfg('Você tira dúvidas de quem visita o site da pousada.', 'Hospitaleiro', 'haiku', '24h', ['chamar_pessoa'], pousada.base)
 
-  const nossoAtendimento = cfg('Você atende quem procura a LN: explica o que fazemos e registra quem quer contratar.', 'Próximo e direto', 'misto', '24h', ['abrir_chamado', 'chamar_pessoa'], base(
+  const nossoAtendimento = cfg('Você atende quem procura a LN: explica o que fazemos e registra quem quer contratar.', 'Próximo e direto', 'misto', '24h', ['chamar_pessoa'], base(
     ['O que a LN faz', 'Criamos agentes de IA, automações e sites para empresas. O agente atende no WhatsApp, no site ou dentro do CRM.'], ['Preço', 'O Agente WhatsApp custa R$ 397 por mês, com 1.000 respostas, mais a implantação. O CRM Start custa R$ 97 por mês.'],
     ['Prazo para começar', 'Um agente de atendimento fica pronto em cerca de 7 dias depois do contrato assinado.'], ['Teste antes de contratar', 'Fazemos um piloto curto, com uma meta combinada, antes do contrato mais longo.']))
   const nossaPesquisa = cfg('Você acompanha as fontes combinadas e avisa a equipe da LN do que importa. Mostre sempre de onde veio.', 'Objetivo', 'sonnet', '24h', ['pesquisar_fontes', 'chamar_pessoa'], base(
@@ -86,7 +86,7 @@ function versoesIniciais(): VersaoAgente[] {
     ['ag-clinica-whats', 'clinica', [
       [1, 'anterior', 'Leo Martins', 'Primeira versão', 14, { ...clinica, base: CLINICA.slice(0, 3) }],
       [2, 'publicada', 'Leo Martins', 'Entraram pagamento e exames', 9, clinica],
-      [3, 'rascunho', 'Leo Martins', 'Passa a marcar a consulta na agenda', 0, { ...clinica, instrucoes: `Você é a recepção da clínica no WhatsApp: tira dúvidas e marca consultas. Só ofereça horário que o sistema devolver, nunca invente. ${COMUM}`, ferramentas: ['consultar_agenda', 'marcar_horario', 'abrir_chamado', 'chamar_pessoa'] }],
+      [3, 'rascunho', 'Leo Martins', 'Passa a marcar a consulta na agenda', 0, { ...clinica, instrucoes: `Você é a recepção da clínica no WhatsApp: tira dúvidas e marca consultas. Só ofereça horário que o sistema devolver, nunca invente. ${COMUM}`, ferramentas: ['consultar_agenda', 'marcar_horario', 'chamar_pessoa'] }],
     ]],
     ['ag-ana-site', 'ana', [
       [1, 'anterior', 'Leo Martins', 'Primeira versão', 13, { ...ana, base: ANA_ERRADA.slice(0, 2) }],

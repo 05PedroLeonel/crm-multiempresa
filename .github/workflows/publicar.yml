@@ -30,10 +30,21 @@ jobs:
       PGPASSWORD: teste
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - name: Regras de acesso
         run: python3 supabase/testes/testar_acessos.py localhost 5432
       - name: Operação dos agentes
         run: python3 supabase/testes/testar_operacao.py localhost 5432
+      # A IA é simulada: nada disto gasta dinheiro nem precisa de chave
+      - name: Agentes ligados ao banco
+        run: python3 supabase/testes/testar_agentes.py localhost 5432
+      - name: Agentes sozinhos
+        working-directory: agentes
+        run: |
+          pip install -q -r requirements.txt
+          python3 -m unittest discover -s testes
 
   publicar:
     needs: banco

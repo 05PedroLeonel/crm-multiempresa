@@ -154,11 +154,12 @@ begin
   select * into _v from versoes_agente where id = _versao;
   if not ln_pode('agentes', 'editar', _v.conta_id) then raise exception 'Você não publica este agente'; end if;
   if coalesce(trim(_motivo), '') = '' then raise exception 'Escreva o motivo da mudança'; end if;
-  if (select status from agentes where id = _v.agente_id) in ('rascunho', 'teste') then raise exception 'A primeira versão entra no ar com a implantação, depois que o cliente aprovar'; end if;
+  if (select status in ('rascunho', 'teste') and not uso_proprio from agentes where id = _v.agente_id) then raise exception 'A primeira versão entra no ar com a implantação, depois que o cliente aprovar'; end if;
   if _v.situacao = 'anterior' then raise exception 'Para voltar uma versão, use voltar'; end if;
   _nao := porque_nao_publica(_versao);
   if _nao is not null then raise exception '%', _nao; end if;
   perform trocar_versao(_versao, _motivo);
+  update agentes set status = 'ativo' where id = _v.agente_id and uso_proprio and status in ('rascunho', 'teste');
 end $$;
 
 -- Voltar cria uma versão nova igual à antiga, na hora. A história nunca some.
@@ -185,9 +186,11 @@ begin
   if tg_op = 'DELETE' then raise exception 'Agente não é apagado, só pausado'; end if;
   if tg_op = 'INSERT' then
     if new.status <> 'rascunho' then raise exception 'Agente novo começa como rascunho'; end if;
+    if new.uso_proprio and (select tipo from contas where id = new.conta_id) <> 'principal' then raise exception 'Agente de cliente precisa de contrato'; end if;
     return new;
   end if;
-  if new.status = 'ativo' and old.status in ('rascunho', 'teste') and not exists (select 1 from implantacoes i where i.agente_id = new.id and i.etapa = 'publicado') then
+  if new.uso_proprio <> old.uso_proprio then raise exception 'Agente da LN não vira agente de cliente. Venda uma cópia do modelo'; end if;
+  if new.status = 'ativo' and old.status in ('rascunho', 'teste') and not new.uso_proprio and not exists (select 1 from implantacoes i where i.agente_id = new.id and i.etapa = 'publicado') then
     raise exception 'O agente só entra no ar quando a implantação termina';
   end if;
   if new.versao <> old.versao and not new.externo and not exists (select 1 from versoes_agente v where v.agente_id = new.id and v.numero = new.versao and v.situacao = 'publicada') then
@@ -678,7 +681,9 @@ begin
     'contatos', (select coalesce(jsonb_agg(to_jsonb(x) - 'chave_unica'), '[]') from contatos x where conta_id = _c),
     'vendas', (select coalesce(jsonb_agg(to_jsonb(x) - 'chave_unica'), '[]') from vendas x where conta_id = _c),
     'conversas', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('mensagens', (select coalesce(jsonb_agg(jsonb_build_object('de', f.de, 'autor', f.autor, 'texto', f.texto, 'quando', f.quando) order by f.quando), '[]') from falas f where f.conversa_id = x.id and (f.de <> 'nota' or e_cliente(f.autor_id))))), '[]') from conversas x where conta_id = _c),
-    'horarios', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from agendamentos x where conta_id = _c));
+    'horarios', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from agendamentos x where conta_id = _c),
+    'caixa', (select coalesce(jsonb_agg(to_jsonb(x) - 'chave_unica' order by x.id), '[]') from lancamentos_caixa x where conta_id = _c),
+    'achados', (select coalesce(jsonb_agg(to_jsonb(x) - 'chave_unica'), '[]') from achados x where conta_id = _c));
 end $$;
 
 -- =====================================================================
@@ -837,11 +842,13 @@ $$;
 -- Antes de responder: posso trabalhar? Com qual versão?
 create or replace function agente_situacao(_chave text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare _a agentes := agente_da_chave(_chave); _v versoes_agente;
+declare _a agentes := agente_da_chave(_chave); _v versoes_agente; _c contas;
 begin
   update agentes set ultimo_sinal = now() where id = _a.id;
   select * into _v from versoes_agente where agente_id = _a.id and situacao = 'publicada';
-  return resposta_ao_agente(_a) || case when _v.id is null then '{}' else jsonb_build_object('config', jsonb_build_object('instrucoes', _v.instrucoes, 'tom', _v.tom, 'modelo', _v.modelo, 'horario', _v.horario, 'transferir', _v.transferir, 'ferramentas', _v.ferramentas, 'base', _v.base)) end;
+  select * into _c from contas where id = _a.conta_id;
+  return resposta_ao_agente(_a) || jsonb_build_object('empresa', _c.nome, 'segmento', _c.segmento, 'canal', _a.canal,
+    'aviso', replace(coalesce((select agentes ->> 'aviso_ia' from configuracoes where id = 1), 'Oi! Sou o assistente virtual da {empresa}. Se preferir falar com uma pessoa, é só pedir.'), '{empresa}', _c.nome)) || case when _v.id is null then '{}' else jsonb_build_object('config', jsonb_build_object('instrucoes', _v.instrucoes, 'tom', _v.tom, 'modelo', _v.modelo, 'horario', _v.horario, 'transferir', _v.transferir, 'ferramentas', _v.ferramentas, 'base', _v.base)) end;
 end $$;
 
 -- Depois de cada resposta: o que ele fez. O custo é calculado aqui, com os preços da LN.
@@ -851,14 +858,25 @@ declare
   _a agentes := agente_da_chave(_chave); _cfg jsonb; _p jsonb; _unica text := texto_curto(_aviso, 'chave_unica'); _modelo text := texto_curto(_aviso, 'modelo', 60); _res text := coalesce(texto_curto(_aviso, 'resultado'), 'respondida');
   _ent bigint := numero_ate(_aviso, 'tokens_entrada', 5000000); _cache bigint := numero_ate(_aviso, 'tokens_cache', 5000000); _sai bigint := numero_ate(_aviso, 'tokens_saida', 1000000);
   _msg bigint := numero_ate(_aviso, 'mensagens_whatsapp', 50); _ms bigint := numero_ate(_aviso, 'duracao_ms', 3600000); _ia numeric; _wa numeric; _fuso text; _dia date;
-  _conversa text := texto_curto(_aviso, 'conversa'); _nova int; _passou int;
+  _conversa text := texto_curto(_aviso, 'conversa'); _nova int; _passou int; _partes jsonb; _x jsonb; _grav bigint;
 begin
   if _unica is null then raise exception 'Falta a chave_unica'; end if;
   if _cache > _ent then raise exception 'tokens_cache faz parte de tokens_entrada, não pode ser maior'; end if;
   if _res not in ('respondida', 'transferida', 'recusada', 'erro') then raise exception 'Resultado desconhecido'; end if;
   select agentes into _cfg from configuracoes where id = 1;
-  _p := _cfg -> 'precos' -> (case when _modelo ilike '%haiku%' then 'haiku' else 'sonnet' end);   -- modelo que não conheço conta pelo mais caro
-  _ia := ((_ent - _cache) * (_p ->> 'entrada')::numeric + _cache * (_p ->> 'cache')::numeric + _sai * (_p ->> 'saida')::numeric) / 1000000 * (_cfg ->> 'dolar')::numeric;
+  -- Uma resposta pode usar mais de um modelo (o barato entende, o melhor escreve). Cada parte tem o seu preço.
+  _partes := case when jsonb_typeof(_aviso -> 'partes') = 'array' and jsonb_array_length(_aviso -> 'partes') between 1 and 20 then _aviso -> 'partes'
+                  else jsonb_build_array(jsonb_build_object('modelo', _modelo, 'entrada', _ent, 'cache', _cache, 'saida', _sai)) end;
+  if (select (sum(numero_ate(x, 'entrada', 5000000)), sum(numero_ate(x, 'cache', 5000000)), sum(numero_ate(x, 'saida', 1000000))) from jsonb_array_elements(_partes) x) is distinct from (select (_ent::numeric, _cache::numeric, _sai::numeric)) then
+    raise exception 'A soma das partes não bate com o total de tokens'; end if;
+  _ia := 0;
+  for _x in select * from jsonb_array_elements(_partes) loop
+    _p := _cfg -> 'precos' -> (case when _x ->> 'modelo' ilike '%haiku%' then 'haiku' else 'sonnet' end);   -- modelo que não conheço conta pelo mais caro
+    _grav := numero_ate(_x, 'gravado', 5000000);     -- o que entrou no cache pela primeira vez custa 25% a mais
+    if _grav + (_x ->> 'cache')::bigint > (_x ->> 'entrada')::bigint then raise exception 'Cache maior que a entrada'; end if;
+    _ia := _ia + (((_x ->> 'entrada')::bigint - (_x ->> 'cache')::bigint) + _grav * 0.25) * (_p ->> 'entrada')::numeric + (_x ->> 'cache')::bigint * (_p ->> 'cache')::numeric + (_x ->> 'saida')::bigint * (_p ->> 'saida')::numeric;
+  end loop;
+  _ia := _ia / 1000000 * (_cfg ->> 'dolar')::numeric;
   _wa := _msg * (_cfg ->> 'whatsapp')::numeric;
   -- Conversa conta uma vez, na primeira resposta. Se depois passar para uma pessoa, deixa de ser "resolvida sozinha".
   _nova := (_conversa is not null and not exists (select 1 from execucoes where agente_id = _a.id and conversa = _conversa))::int;
@@ -888,7 +906,7 @@ end $$;
 -- Mensagem de uma conversa. A resposta diz quem deve falar: se uma pessoa assumiu, o agente cala.
 create or replace function registrar_mensagem(_chave text, _aviso jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare _a agentes := agente_da_chave(_chave); _c conversas; _ext text := texto_curto(_aviso, 'conversa'); _de text := texto_curto(_aviso, 'de'); _unica text := texto_curto(_aviso, 'chave_unica');
+declare _a agentes := agente_da_chave(_chave); _c conversas; _repetida boolean; _ext text := texto_curto(_aviso, 'conversa'); _de text := texto_curto(_aviso, 'de'); _unica text := texto_curto(_aviso, 'chave_unica');
 begin
   if _ext is null or _unica is null then raise exception 'Faltam conversa e chave_unica'; end if;
   if _de not in ('cliente', 'agente') then raise exception 'O agente só registra o que o cliente ou ele mesmo escreveu'; end if;
@@ -898,12 +916,13 @@ begin
   if _de = 'agente' and _c.situacao = 'pessoa' then raise exception 'Uma pessoa assumiu esta conversa. O agente não responde' using errcode = 'PT409'; end if;
   insert into falas (conta_id, conversa_id, de, autor, texto, tipo, chave_unica) values (_a.conta_id, _c.id, _de, case _de when 'agente' then _a.nome else _c.pessoa end, coalesce(texto_curto(_aviso, 'texto', 8000), ''), coalesce(texto_curto(_aviso, 'tipo'), 'texto'), _unica)
   on conflict (conversa_id, chave_unica) do nothing;
+  _repetida := not found;
   if _de = 'cliente' and _c.situacao = 'encerrada' then update conversas set situacao = 'agente', motivo = null where id = _c.id; _c.situacao := 'agente'; end if;
   if _de = 'cliente' and _c.situacao = 'agente' and _a.status = 'pausado' then           -- ninguém fica sem resposta
     update conversas set situacao = 'esperando', motivo = 'limite', transferida_em = now() where id = _c.id; _c.situacao := 'esperando';
   end if;
   if coalesce((_aviso ->> 'pediu_parar')::boolean, false) then update conversas set pediu_parar = coalesce(pediu_parar, now()) where id = _c.id; end if;
-  return resposta_ao_agente(_a) || jsonb_build_object('quem_responde', case when _c.situacao in ('pessoa', 'esperando') or _a.status = 'pausado' then 'pessoa' else 'agente' end);
+  return resposta_ao_agente(_a) || jsonb_build_object('repetida', _repetida, 'quem_responde', case when _c.situacao in ('pessoa', 'esperando') or _a.status = 'pausado' then 'pessoa' else 'agente' end);
 end $$;
 
 create or replace function chamar_pessoa(_chave text, _aviso jsonb) returns jsonb
@@ -949,17 +968,18 @@ begin
 end $$;
 
 -- Agenda para o agente: ver, segurar, confirmar e cancelar. Só funciona se a versão no ar tiver a ferramenta.
-create or replace function agente_com_ferramenta(_chave text, _ferramenta text) returns agentes
+-- O rascunho consulta, para os testes rodarem, mas não grava nada.
+create or replace function agente_com_ferramenta(_chave text, _ferramenta text, _grava boolean default true) returns agentes
 language plpgsql stable security definer set search_path = public as $$
 declare _a agentes := agente_da_chave(_chave);
 begin
-  if _a.status not in ('ativo', 'teste') then raise exception 'O agente está pausado'; end if;
-  if not _a.externo and not exists (select 1 from versoes_agente v where v.agente_id = _a.id and v.situacao in ('publicada', case when _a.status = 'teste' then 'rascunho' else 'publicada' end) and _ferramenta = any (v.ferramentas)) then raise exception 'Este agente não tem a ferramenta %', _ferramenta; end if;
+  if _a.status not in ('ativo', 'teste') and (_grava or _a.status <> 'rascunho') then raise exception 'O agente não está trabalhando'; end if;
+  if not _a.externo and not exists (select 1 from versoes_agente v where v.agente_id = _a.id and v.situacao in ('publicada', case when _a.status in ('teste', 'rascunho') then 'rascunho' else 'publicada' end) and _ferramenta = any (v.ferramentas)) then raise exception 'Este agente não tem a ferramenta %', _ferramenta; end if;
   return _a;
 end $$;
 create or replace function agente_horarios(_chave text, _servico uuid, _de date default null, _ate date default null, _profissional uuid default null, _periodo text default 'qualquer') returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare _a agentes := agente_com_ferramenta(_chave, 'consultar_agenda'); _g agendas;
+declare _a agentes := agente_com_ferramenta(_chave, 'consultar_agenda', false); _g agendas;
 begin
   select * into _g from agendas where conta_id = _a.conta_id;
   if _g.conta_id is null or _g.fora_do_ar then return '{"fora_do_ar":true,"horarios":[]}'; end if;
@@ -1157,7 +1177,7 @@ end $$;
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated;
 revoke execute on function abrir_incidente(uuid, uuid, text, text, text), trocar_versao(uuid, text), criar_do_modelo(uuid, uuid, text, text, text, jsonb), calcular_horarios(uuid, uuid, date, date, uuid, text, int), itens_da_fatura(uuid, char),
-  receber_evento(text, text, uuid, uuid, jsonb, text), pegar_eventos(int), evento_feito(uuid), evento_falhou(uuid, text), apagar_vencidos(), agente_da_chave(text), agente_com_ferramenta(text, text), gasto_30_dias(uuid) from authenticated;
+  receber_evento(text, text, uuid, uuid, jsonb, text), pegar_eventos(int), evento_feito(uuid), evento_falhou(uuid, text), apagar_vencidos(), agente_da_chave(text), agente_com_ferramenta(text, text, boolean), gasto_30_dias(uuid) from authenticated;
 grant execute on function agente_situacao(text), registrar_execucao(text, jsonb), registrar_mensagem(text, jsonb), chamar_pessoa(text, jsonb), avisar_erro(text, jsonb), registrar_contato(text, jsonb), registrar_venda(text, jsonb),
   agente_horarios(text, uuid, date, date, uuid, text), agente_segurar(text, uuid, uuid, timestamptz, text, text), agente_confirmar(text, uuid), agente_cancelar(text, uuid) to anon;
 alter default privileges in schema public revoke execute on functions from public, anon;

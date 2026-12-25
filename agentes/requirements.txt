@@ -1,0 +1,3 @@
+# Só o serviço dos agentes usa. O resto é do próprio Python.
+anthropic>=2.25,<3
+tzdata; sys_platform == "win32"

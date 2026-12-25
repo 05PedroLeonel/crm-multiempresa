@@ -5,3 +5,4 @@ app/dist/
 .env
 .env.*
 __pycache__/
+*.db
