@@ -149,7 +149,11 @@ export interface VersaoAgente extends ConfigAgente {
   criadaEm: string
   publicadaEm?: string
   resultado?: { certos: number; total: number }
+  rodada?: Rodada
 }
+
+// Os testes respondidos pela IA de verdade. Quem escreve é o servidor. "marca" diz para qual texto e quais perguntas ela vale
+export interface Rodada { quando: string; marca: string; custo: number; linhas: { caso: string; certo: boolean; resposta: string; porque: string }[] }
 
 export interface CasoTeste {
   id: string
@@ -610,6 +614,7 @@ export interface Configuracoes {
     sessaoDias: number
     bloquearAposInatividadeDias: number
     revisaoAcessosMeses: number
+    cadastroAberto?: boolean // false = cliente só entra por convite, não pela página de entrada
     ajudaPara: string[] // equipes para quem qualquer colaborador pode abrir ocorrência, mesmo sem outro acesso
   }
   marketing: ConfigMarketing
@@ -620,6 +625,8 @@ export interface Configuracoes {
     horaSuporte: number // R$ por hora de gente, para a margem
     horasPorChamado: number
     avisoIA: string // primeira frase de toda conversa
+    iaLigada?: boolean // o servidor tem a chave da IA. Quem diz é ele, nunca a tela
+    tetoDiaIA?: number // R$ por dia somando todos os agentes. Passou, ninguém gasta mais até o dia virar
   }
 }
 

@@ -6,13 +6,13 @@ import { ConversaSolicitante, statusParaQuemPediu } from './Chamado'
 import { podePortal, NOME_PAPEL, DESCRICAO_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
 import { reais, numero, somaConsumo, data, mesAno, NOME_TIPO, tokensCurto } from '../lib/formato'
 import { COR_STATUS_AGENTE, franquiaDe, NOME_STATUS_AGENTE, resultadosDe } from '../lib/operacao'
-import { contratarPlano, EFEITOS_CONTRATAR } from '../lib/vendas'
 import { SITUACAO_MODELO } from '../data/modelosAgente'
 import { BarraUso, nomeCanal } from './Agentes'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, TagFatura, Vazio, Avatar } from '../components/ui'
 import { planoPorId, PLANOS, dia } from '../data/seed'
 import { UAI } from '../data/edicao'
 import { CartaoPlano } from './Comum'
+import { LinkDeAcesso } from './MinhaConta'
 import type { EtapaContato, PapelCliente, Plano } from '../types'
 
 
@@ -214,7 +214,7 @@ export function ConsumoPortal() {
 }
 
 export function ContratarPortal({ irPara }: { irPara: (r: string) => void }) {
-  const { visivel: b, usuario, alterar } = useDados()
+  const { visivel: b, usuario, operar } = useDados()
   const [feito, setFeito] = useState<string | null>(null)
   const [pedido, setPedido] = useState<string[]>([])
   const { espiando } = useDados()
@@ -224,14 +224,13 @@ export function ContratarPortal({ irPara }: { irPara: (r: string) => void }) {
     if (!usuario) return
     if (p.id === 'sob-medida') { irPara('chamados'); return }
     const m = b.modelosagente.find((x) => x.id === modeloId)
-    const foi = alterar((x) => contratarPlano(x, usuario, p, modeloId), 'Plano contratado', `${m?.nome ?? p.nome}, esperando a assinatura do anexo`, undefined, 'dados', EFEITOS_CONTRATAR)
+    const foi = operar('contratarPlano', { planoId: p.id, modeloId }, 'Plano contratado', `${m?.nome ?? p.nome}, esperando a assinatura do anexo`)
     if (foi) setFeito(m?.nome ?? p.nome)
   }
   // Interesse vira oportunidade no Hub de Vendas: é assim que a LN decide o que construir primeiro
   function quero(id: string, nome: string) {
     if (!usuario) return
-    const conta = b.contas[0]
-    const foi = alterar((x) => ({ ...x, oportunidades: [{ id: novoId('op'), titulo: nome, modeloId: id, contaId: conta.id, empresa: conta.nome.replace(/ \(exemplo\)$/, ''), contato: usuario.nome, email: usuario.email, etapa: 'lead', valorMensal: 0, origem: 'cadastro', equipeId: 'eq-comercial', criadaEm: dia(0) }, ...x.oportunidades] }), 'Quer um agente novo', nome, undefined, 'dados', ['oportunidades'])
+    const foi = operar('quererAgente', { modeloId: id }, 'Quer um agente novo', nome)
     if (foi) setPedido([...pedido, id])
   }
 
@@ -388,6 +387,7 @@ export function MembrosPortal() {
                   <button className="secundario" onClick={() => mudar(m.id, { status: m.status === 'ativo' ? 'bloqueado' : 'ativo' }, m.status === 'ativo' ? 'Acesso bloqueado' : 'Acesso desbloqueado', m.nome)}>{m.status === 'ativo' ? 'Bloquear' : 'Desbloquear'}</button>
                 </>
               ) : <Tag>{m.papel ? NOME_PAPEL[m.papel] : ''}</Tag>}
+              {podeGerir && m.id !== usuario?.id && <LinkDeAcesso m={m} />}
             </li>
           ))}
         </ul>

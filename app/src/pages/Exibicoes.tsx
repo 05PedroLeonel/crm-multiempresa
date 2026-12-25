@@ -62,7 +62,7 @@ export function QuemVe({ x, p, onChange }: { x: Personalizavel; p: 'criar' | 'ed
 // Ações sobre registros (abrir, assumir, resolver…), sempre conferindo o acesso
 // ---------------------------------------------------------------------
 export function useAcoesRegistro() {
-  const { banco, usuario, alterar } = useDados()
+  const { banco, usuario, operar } = useDados()
   const acesso = useAcesso()
   const acoesDe = (t: TabelaMeta, r: unknown): AcaoRegistro[] => {
     const c = COMPORTAMENTO[t.id]
@@ -84,7 +84,7 @@ export function useAcoesRegistro() {
     if (!usuario) return
     if (a.soAbre) return abrir(t, r)
     const titulo = t.titulo(r, banco)
-    alterar((b) => a.executar(b, r, usuario), a.auditoria, `${t.nome}: ${titulo}`, ((r as { contaId?: string }).contaId) ?? EMPRESA_PRINCIPAL, 'dados', a.efeitos)
+    operar('acaoPainel', { tabela: t.id, acao: a.id, id: (r as { id: string }).id }, a.auditoria, `${t.nome}: ${titulo}`, ((r as { contaId?: string }).contaId) ?? EMPRESA_PRINCIPAL)
   }
   const responsavel = (t: TabelaMeta, r: unknown) => {
     const campo = COMPORTAMENTO[t.id]?.responsavel

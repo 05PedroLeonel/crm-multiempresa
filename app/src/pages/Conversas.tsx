@@ -10,7 +10,7 @@ import { responder, type EstadoConversa } from '../lib/motor'
 import { esperaMin, falasDe, janela, mudarConversa, nomeConta, NOME_MOTIVO, novaFala, porqueNaoEnvia, preencherModelo, tempoCurto, versaoNoAr } from '../lib/operacao'
 import { UAI } from '../data/edicao'
 import type { AcessoCampo } from '../lib/acessos'
-import type { Banco, Conversa, Execucao, SituacaoConversa } from '../types'
+import type { Banco, Conversa, SituacaoConversa } from '../types'
 
 const SITUACAO: Record<SituacaoConversa, string> = { esperando: 'Esperando', pessoa: 'Com uma pessoa', agente: 'Com o agente', encerrada: 'Encerrada' }
 const COR = { esperando: 'ambar', pessoa: 'azul', agente: 'roxo', encerrada: 'cinza' } as const
@@ -70,7 +70,7 @@ export function ListaConversas({ banco, lista, abrirId, comCliente, podeAtender,
 const estados = new Map<string, EstadoConversa>() // em que ponto da marcação cada conversa simulada parou
 
 function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: Conversa; podeAtender: boolean; telefone: AcessoCampo; comCliente?: boolean; fechar: () => void }) {
-  const { banco, visivel, usuario, alterar, espiando } = useDados()
+  const { banco, visivel, usuario, alterar, operar, espiando } = useDados()
   const [texto, setTexto] = useState('')
   const [nota, setNota] = useState(false)
   const [modeloId, setModeloId] = useState('')
@@ -112,15 +112,7 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
       const situacao = c.situacao === 'encerrada' ? 'agente' : c.situacao
       const r = situacao === 'agente' && cfg ? responder(banco, agente, cfg, estados.get(c.id) ?? { avisou: falasDe(banco, c.id).some((f) => f.de === 'agente') }, t, { conversaId: c.id, pessoa: c.pessoa, telefone: c.telefone }) : null
       if (r) estados.set(c.id, r.estado)
-      alterar((b) => {
-        let nb = mudarConversa(b, c.id, { situacao, ultimaDoClienteEm: fala.quando }, [fala])
-        if (!r) return nb
-        if (r.mudar) nb = r.mudar(nb)
-        const passou = r.resultado === 'transferida'
-        const exec: Execucao = { id: novoId('exe'), chaveUnica: novoId(agente.id), contaId: c.contaId, agenteId: agente.id, conversaId: c.id, quando: new Date().toISOString(), versao: agente.versao, modelo: agente.modelo, tokensEntrada: r.uso.entrada, tokensCache: r.uso.cache, tokensSaida: r.uso.saida, mensagensWhats: r.uso.mensagens, custo: r.uso.custo, duracaoMs: r.uso.duracaoMs, resultado: r.resultado, ferramentas: r.ferramentas }
-        nb = mudarConversa(nb, c.id, passou ? { situacao: 'esperando', motivo: r.motivo, transferidaEm: exec.quando } : {}, [...r.textos.map((x) => novaFala(c, 'agente', agente.nome, x)), ...(passou ? [novaFala(c, 'sistema', 'Sistema', `Passou para uma pessoa: ${NOME_MOTIVO[r.motivo!].toLowerCase()}`)] : [])])
-        return { ...nb, execucoes: [exec, ...nb.execucoes] }
-      }, 'Mensagem simulada', `${c.pessoa}: ${empresa}`, c.contaId, 'dados', ['falas', 'conversas', 'execucoes', 'agendamentos', 'contatos'])
+      operar('simularMensagem', { id: c.id, situacao, fala, r }, 'Mensagem simulada', `${c.pessoa}: ${empresa}`, c.contaId)
     }, 900)
   }
 

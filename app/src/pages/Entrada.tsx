@@ -77,9 +77,9 @@ function Entrar({ irCadastro }: { irCadastro: () => void }) {
   const [erro, setErro] = useState('')
   const [demo, setDemo] = useState(false)
 
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault()
-    const r = entrar(email)
+    const r = await entrar(email)
     if (!r.ok) setErro(r.motivo)
   }
 
@@ -133,10 +133,10 @@ function CadastroInterno({ voltar, pronto }: { voltar: () => void; pronto: (msg:
   const { banco, cadastrarInterno } = useDados()
   const [f, setF] = useState({ nome: '', email: '', cargo: '', area: '' })
   const [erro, setErro] = useState('')
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!f.nome.trim() || !f.email.includes('@') || !f.area) return setErro('Preencha nome, e-mail e área.')
-    const r = cadastrarInterno(f)
+    const r = await cadastrarInterno(f)
     if (!r.ok) return setErro(r.motivo)
     const quem = equipeDeAcesso(banco)?.nome ?? `quem libera acesso na ${NOME_EMPRESA}`
     if (!banco.config.politicas.aprovacaoInterna) return pronto(`Cadastro criado, ${f.nome.split(' ')[0]}. Você já entra com ${f.email}. Os aplicativos aparecem quando ${quem} escolher as suas equipes.`)
@@ -170,11 +170,11 @@ function CadastroCliente({ voltar }: { voltar: () => void }) {
   const [f, setF] = useState({ tipo: (UAI ? 'direto' : 'cliente') as 'cliente' | 'direto', nome: '', email: '', telefone: '', empresa: '', interesse: '' })
   const [aceite, setAceite] = useState(false)
   const [erro, setErro] = useState('')
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!f.nome.trim() || !f.email.includes('@') || (f.tipo === 'cliente' && !f.empresa.trim())) return setErro('Preencha os campos obrigatórios.')
     if (!aceite) return setErro('É preciso aceitar os termos de uso e a política de privacidade.')
-    const r = cadastrarCliente(f)
+    const r = await cadastrarCliente(f)
     if (!r.ok) setErro(r.motivo)
   }
   return (
@@ -210,10 +210,10 @@ function Convite({ voltar, pronto }: { voltar: () => void; pronto: (msg: string)
   const { banco, entrarComConvite } = useDados()
   const [f, setF] = useState({ nome: '', email: '', codigo: '' })
   const [erro, setErro] = useState('')
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!f.nome.trim() || !f.email.includes('@') || !f.codigo.trim()) return setErro('Preencha todos os campos.')
-    const r = entrarComConvite(f)
+    const r = await entrarComConvite(f)
     if (!r.ok) return setErro(r.motivo)
     const conta = banco.contas.find((c) => c.codigoConvite.toUpperCase() === f.codigo.trim().toUpperCase() && c.id !== EMPRESA_PRINCIPAL)
     pronto(`Pedido enviado para o administrador de ${conta?.nome ?? 'sua empresa'}. Quando ele aprovar, é só entrar com ${f.email}.`)

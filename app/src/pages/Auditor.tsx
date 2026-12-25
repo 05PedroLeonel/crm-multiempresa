@@ -4,11 +4,11 @@ import { useAcesso, useDados } from '../lib/store'
 import { data } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Indicador, Segmentado, Tag } from '../components/ui'
 import { Baloes } from '../components/conversa'
-import { aprovarSugestao, auditar, EFEITOS_SUGESTAO, falasDe, nomeConta } from '../lib/operacao'
+import { falasDe, nomeConta } from '../lib/operacao'
 import type { Avaliacao } from '../types'
 
 export function Auditor({ abrirId }: { abrirId?: string } = {}) {
-  const { banco, alterar } = useDados()
+  const { banco, operar } = useDados()
   const acesso = useAcesso()
   const lista = acesso.filtrar('avaliacoes', banco.avaliacoes)
   const [visao, setVisao] = useState<'revisar' | 'todas'>('revisar')
@@ -19,7 +19,7 @@ export function Auditor({ abrirId }: { abrirId?: string } = {}) {
   const visiveis = (visao === 'revisar' ? revisar : lista).slice().sort((x, y) => x.nota - y.nota)
   const media = lista.length ? lista.reduce((s, a) => s + a.nota, 0) / lista.length : 0
   const av = lista.find((a) => a.id === aberta)
-  const passar = () => alterar((b) => ({ ...b, avaliacoes: [...faltam.map((c) => auditar(b, c)), ...b.avaliacoes] }), 'Auditor passou nas conversas', `${faltam.length} conversas`, undefined, 'dados', ['avaliacoes'])
+  const passar = () => operar('passarAuditor', { conversas: faltam.map((c) => c.id) }, 'Auditor passou nas conversas', `${faltam.length} conversas`)
   return (
     <>
       <Cabecalho titulo="Auditor de conversas" sub="Lê as conversas encerradas, dá nota e sugere o que falta. Nada muda sem alguém aprovar." acoes={<><Segmentado rotulo="Visão" opcoes={[{ valor: 'revisar', nome: `Para revisar (${revisar.length})` }, { valor: 'todas', nome: 'Todas' }]} valor={visao} onChange={setVisao} />{pode && <button disabled={!faltam.length} onClick={passar}>{faltam.length ? `Avaliar ${faltam.length} ${faltam.length === 1 ? 'conversa nova' : 'conversas novas'}` : 'Tudo avaliado'}</button>}</>} />
@@ -46,14 +46,17 @@ export function Auditor({ abrirId }: { abrirId?: string } = {}) {
 }
 
 function Detalhe({ av, pode, fechar }: { av: Avaliacao; pode: boolean; fechar: () => void }) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const [texto, setTexto] = useState(av.sugestao?.texto ?? '')
   const agente = banco.agentes.find((a) => a.id === av.agenteId)
   const conversa = banco.conversas.find((c) => c.id === av.conversaId)
   const vazia = !texto.trim() || texto.startsWith('Escreva aqui')
   const decidir = (situacao: 'aprovada' | 'descartada') => {
-    const foi = alterar((b) => (situacao === 'aprovada' ? aprovarSugestao(b, av, texto.trim(), usuario!.nome, usuario!.id) : { ...b, avaliacoes: b.avaliacoes.map((x) => (x.id === av.id ? { ...x, situacao, revisadaPor: usuario!.nome } : x)) }), situacao === 'aprovada' ? 'Sugestão do auditor aprovada' : 'Avaliação do auditor revisada', `${agente?.nome}: ${av.sugestao?.titulo ?? av.achados[0]}`, av.contaId, 'dados', EFEITOS_SUGESTAO)
+    const detalhe = `${agente?.nome}: ${av.sugestao?.titulo ?? av.achados[0]}`
+    const foi = situacao === 'aprovada'
+      ? operar('aprovarSugestao', { id: av.id, texto: texto.trim() }, 'Sugestão do auditor aprovada', detalhe, av.contaId)
+      : alterar((b) => ({ ...b, avaliacoes: b.avaliacoes.map((x) => (x.id === av.id ? { ...x, situacao, revisadaPor: usuario!.nome } : x)) }), 'Avaliação do auditor revisada', detalhe, av.contaId)
     if (foi) fechar()
   }
   return (

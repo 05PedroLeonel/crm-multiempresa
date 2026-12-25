@@ -124,7 +124,7 @@ function Regra({ titulo, texto, children }: { titulo: string; texto: string; chi
 }
 
 function resumoMudancas(banco: Banco, a: Politicas, b: Politicas) {
-  const nomes: Record<keyof Politicas, string> = { aprovacaoInterna: 'aprovação de cadastro', dominioInterno: 'domínio', doisFatores: 'duas etapas', sessaoDias: 'sessão', bloquearAposInatividadeDias: 'inatividade', revisaoAcessosMeses: 'revisão', ajudaPara: 'pedir ajuda' }
+  const nomes: Record<keyof Politicas, string> = { aprovacaoInterna: 'aprovação de cadastro', dominioInterno: 'domínio', doisFatores: 'duas etapas', sessaoDias: 'sessão', bloquearAposInatividadeDias: 'inatividade', revisaoAcessosMeses: 'revisão', ajudaPara: 'pedir ajuda', cadastroAberto: 'cadastro de cliente pela página' }
   const texto = (v: Politicas[keyof Politicas]) => (Array.isArray(v) ? v.map((e) => nomeEquipe(banco, e)).join(' + ') || 'ninguém' : String(v))
   return (Object.keys(nomes) as (keyof Politicas)[]).filter((k) => texto(a[k]) !== texto(b[k])).map((k) => `${nomes[k]}: ${texto(a[k])} → ${texto(b[k])}`).join('; ') || 'sem mudanças'
 }

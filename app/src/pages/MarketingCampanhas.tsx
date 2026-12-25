@@ -4,7 +4,7 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { data, dataHora, numero, reais, ETAPAS_OPORTUNIDADE } from '../lib/formato'
 import { dia, diasAte } from '../lib/datas'
 import {
-  analisar, encaminhar, estimar, fichaParaMeta, leadDeTeste, medir, noPeriodo, leadsNoPeriodo, receberLead, simularDia, verbaDoMes,
+  analisar, estimar, fichaParaMeta, leadDeTeste, medir, noPeriodo, leadsNoPeriodo, verbaDoMes,
   COR_STATUS_CAMPANHA, COR_STATUS_CRIATIVO, COR_STATUS_LEAD, DESTINOS, LINKS_META, NOME_FORMATO, NOME_STATUS_CAMPANHA, NOME_STATUS_CRIATIVO, NOME_STATUS_LEAD, NOME_TIPO_PUBLICO, OBJETIVOS, type Analise,
 } from '../lib/marketing'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
@@ -147,7 +147,7 @@ function LinhaDoTempo({ campanhas, abrir }: { campanhas: Campanha[]; abrir: (id:
 
 function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
   const { banco, edita, aprova, mudar, aprovar } = useCampanhas()
-  const { alterar } = useDados()
+  const { alterar, operar } = useDados()
   const acesso = useAcesso()
   const [copiado, setCopiado] = useState(false)
   const [verFicha, setVerFicha] = useState(false)
@@ -204,7 +204,7 @@ function DetalheCampanha({ cp, fechar }: { cp: Campanha; fechar: () => void }) {
       ) : cp.status === 'ativa' && (
         <div className="simular">
           <div><strong>Ainda sem números</strong><span className="mini">Eles entram sozinhos quando o Meta estiver ligado. Para ver a tela funcionando, crie um dia de exemplo.</span></div>
-          {edita && <button className="pequeno secundario" disabled={jaHoje} onClick={() => alterar((b) => simularDia(b, cp, novoId), 'Dia de resultado simulado', cp.nome, EMPRESA_PRINCIPAL, 'dados', ['desempenho', 'leadsmkt', 'oportunidades', 'contatos'])}>Simular um dia</button>}
+          {edita && <button className="pequeno secundario" disabled={jaHoje} onClick={() => operar('simularDia', { id: cp.id }, 'Dia de resultado simulado', cp.nome, EMPRESA_PRINCIPAL)}>Simular um dia</button>}
         </div>
       )}
 
@@ -536,7 +536,7 @@ function haQuanto(iso: string) {
 }
 
 export function Leads({ abrirId }: { abrirId?: string }) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const [status, setStatus] = useState<'abertos' | LeadMkt['status'] | 'todos'>('abertos')
   const [campanha, setCampanha] = useState('')
@@ -559,12 +559,12 @@ export function Leads({ abrirId }: { abrirId?: string }) {
   const pjDe = (l: LeadMkt) => banco.projetos.find((p) => p.id === cpDe(l)?.projetoId)
   const op = aberto && banco.oportunidades.find((o) => o.id === aberto.oportunidadeId)
 
-  function mandar(l: LeadMkt) { alterar((b) => encaminhar(b, l, usuario, novoId), 'Lead encaminhado', `${l.nome} → ${pjDe(l)?.contaId ? `CRM da ${pjDe(l)?.nome}` : 'Hub de Vendas'}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades', 'contatos']) }
+  function mandar(l: LeadMkt) { operar('encaminharLead', { id: l.id }, 'Lead encaminhado', `${l.nome} → ${pjDe(l)?.contaId ? `CRM da ${pjDe(l)?.nome}` : 'Hub de Vendas'}`, EMPRESA_PRINCIPAL) }
   function mudar(l: LeadMkt, m: Partial<LeadMkt>, acao: string) { alterar((b) => ({ ...b, leadsmkt: b.leadsmkt.map((x) => (x.id === l.id ? { ...x, ...m } : x)) }), acao, l.nome, EMPRESA_PRINCIPAL) }
   function simular() {
     const l = leadDeTeste(banco, novoId)
     if (!l) return
-    if (alterar((b) => receberLead(b, l, novoId), 'Contato de anúncio simulado', l.nome, EMPRESA_PRINCIPAL, 'dados', ['oportunidades', 'contatos'])) setAbertoId(l.id)
+    if (operar('receberLead', { lead: l }, 'Contato de anúncio simulado', l.nome, EMPRESA_PRINCIPAL)) setAbertoId(l.id)
   }
 
   return (

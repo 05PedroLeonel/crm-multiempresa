@@ -5,7 +5,7 @@
 //    montar as listas ("para quem posso passar?").
 //  • O guarda (conferir) usa as mesmas funções para recusar a gravação se
 //    alguma tela deixar passar. Nada é salvo sem passar por ele.
-//  • No sistema real o banco repete as mesmas regras (supabase/schema.sql e operacao.sql).
+//  • No sistema real quem confere é o servidor (servidor/), com este mesmo arquivo.
 //
 // Funções puras: recebem o banco e a pessoa, não dependem do React.
 // =====================================================================
@@ -19,6 +19,7 @@ import { EQUIPE_N1 } from './areas'
 import { agoraEm, ocupa, porqueNaoMarca } from './agenda'
 import { configDe, ehVolta, interessados, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr } from './operacao'
 import { META_INTERESSADOS } from '../data/modelosAgente'
+import { igual } from './igual'
 
 // ---------------------------------------------------------------------
 // Quem é a pessoa e quanto ela tem
@@ -251,7 +252,6 @@ const CAMPO_SENSIVEL: Partial<Record<TabelaId, Record<string, CampoId>>> = {
 }
 
 const nomeTabela = (t: TabelaId) => TABELAS.find((x) => x.id === t)?.nome ?? t
-const igual = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 const mudados = (a: object, d: object) => [...new Set([...Object.keys(a), ...Object.keys(d)])].filter((k) => !igual((a as Record<string, unknown>)[k], (d as Record<string, unknown>)[k]))
 
 function diferencas(antes: { id: string }[], depois: { id: string }[]) {
@@ -424,6 +424,7 @@ function conferirConsequencias(antes: Banco, depois: Banco, eu: Membro, efeitos:
 
   return cada<VersaoAgente>('versoes', (a, d) => {
     if (!d) return a!.situacao === 'rascunho' ? null : 'Versão que já foi ao ar não é apagada.'
+    if (!igual(a?.rodada, d.rodada)) return 'O resultado dos testes é escrito pelo sistema.'
     if (a && a.situacao !== 'rascunho' && !igual(configDe(a), configDe(d))) return 'Versão que já foi ao ar não muda. Crie outra.'
     if (d.situacao !== 'publicada' || a?.situacao === 'publicada') return null
     if (!a) return ehVolta(antes, d) ? (d.motivo.replace(/^Volta para a v\d+:/, '').trim() ? null : 'Escreva o motivo para voltar.') : 'Versão nova começa como rascunho.'

@@ -7,7 +7,6 @@ import { UAI } from '../data/edicao'
 import { DOCUMENTOS_UAI } from '../data/documentosUai'
 import { isoLocal } from '../lib/datas'
 import { irPara } from './Clientes'
-import { EFEITOS_ASSINATURA, mudarContrato } from '../lib/vendas'
 import type { Contrato, SolicitacaoLgpd } from '../types'
 
 const DIA = 86400000
@@ -113,7 +112,7 @@ export function ContratosJuridico({ abrirId }: { abrirId?: string } = {}) {
 }
 
 function DetalheContrato({ contrato: c, fechar }: { contrato: Contrato; fechar: () => void }) {
-  const { banco, alterar } = useDados()
+  const { banco, operar } = useDados()
   const acesso = useAcesso()
   const conta = banco.contas.find((x) => x.id === c.contaId)
   const podeEditar = acesso.pode('contratos', 'editar', c)
@@ -123,7 +122,7 @@ function DetalheContrato({ contrato: c, fechar }: { contrato: Contrato; fechar: 
   const assinouCliente = ass.some((a) => a.papel !== NOME_EMPRESA)
   const admCliente = banco.membros.find((m) => m.contaId === c.contaId && m.papel === 'admin_cliente')
 
-  const mudar = (m: Partial<Contrato>, acao: string) => alterar((b) => mudarContrato(b, c, m), acao, `${c.titulo} — ${conta?.nome}`, c.contaId, 'dados', EFEITOS_ASSINATURA)
+  const mudar = (m: Partial<Contrato>, acao: string) => operar('mudarContrato', { id: c.id, mudanca: m }, acao, `${c.titulo} — ${conta?.nome}`, c.contaId)
 
   return (
     <Gaveta aberta titulo={c.titulo} sub={conta?.nome} onFechar={fechar} largura={580}>

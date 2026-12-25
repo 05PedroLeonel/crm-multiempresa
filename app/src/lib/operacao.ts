@@ -3,12 +3,13 @@
 // franquia, janela do WhatsApp, auditor, implantação e resultados.
 // Funções puras, usadas pela tela, pelo guarda (regras.ts) e pelos testes.
 // =====================================================================
-import type { Agente, Avaliacao, Banco, CasoTeste, ConfigAgente, Conversa, Fala, Implantacao, MedidaPiloto, ModeloAgente, ModeloMensagem, MotivoTransferencia, StatusAgente, VersaoAgente } from '../types'
+import type { Agente, Avaliacao, Banco, CasoTeste, ConfigAgente, Conversa, Execucao, Fala, Implantacao, MedidaPiloto, ModeloAgente, ModeloMensagem, MotivoTransferencia, Rodada, SituacaoConversa, StatusAgente, VersaoAgente } from '../types'
 import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
 import { novoChamado } from './chamados'
 import { dia, mes, novoId } from './datas'
+import { igual } from './igual'
 import { somaConsumo } from './formato'
-import { limpar, placar, procurarNaBase, rodarTestes } from './motor'
+import { limpar, placar, procurarNaBase, rodarTestes, type LinhaTeste, type RespostaMotor } from './motor'
 import { metricasAgenda } from './agenda'
 
 export const NOME_STATUS_AGENTE: Record<StatusAgente, string> = { rascunho: 'Rascunho', teste: 'Em teste', ativo: 'No ar', pausado: 'Pausado' }
@@ -27,7 +28,22 @@ export const configDe = ({ instrucoes, tom, modelo, horario, ferramentas, transf
 export const testesDe = (b: Banco, agenteId: string) => b.testes.filter((t) => t.agenteId === agenteId)
 export const MINIMO_TESTES = 3
 
-export function resultadoDe(b: Banco, a: Agente, cfg: ConfigAgente) { return placar(rodarTestes(b, a, cfg, testesDe(b, a.id))) }
+// Resultado de cada teste nesta versão. Sem servidor quem responde é o simulador. Com a IA ligada vale só o que ela respondeu
+// para este mesmo texto e estas mesmas perguntas: mudou qualquer coisa, volta null e precisa rodar de novo.
+export function linhasDe(b: Banco, a: Agente, cfg: ConfigAgente & { rodada?: Rodada }): LinhaTeste[] | null {
+  const casos = testesDe(b, a.id)
+  if (!b.config.agentes.iaLigada) return rodarTestes(b, a, cfg, casos)
+  const r = cfg.rodada
+  if (!r || (cfg.instrucoes && r.marca !== marcaDe(cfg, casos))) return null // o cliente não recebe as instruções, então confia na marca que o servidor conferiu
+  return casos.flatMap((caso) => { const l = r.linhas.find((x) => x.caso === caso.id); return l ? [{ caso, certo: l.certo, resposta: l.resposta, porque: l.porque }] : [] })
+}
+export function marcaDe(c: ConfigAgente, casos: CasoTeste[]): string {
+  const t = JSON.stringify([c.instrucoes, c.tom, c.modelo, c.horario, c.ferramentas, c.transferir, c.base.map((i) => [i.titulo, i.texto]), casos.map((x) => [x.id, x.pergunta, x.espera, x.deve])])
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < t.length; i++) { const x = t.charCodeAt(i); h1 = Math.imul(h1 ^ x, 2654435761); h2 = Math.imul(h2 ^ x, 1597334677) }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + t.length.toString(36)
+}
+export function resultadoDe(b: Banco, a: Agente, cfg: ConfigAgente) { const l = linhasDe(b, a, cfg); return l && placar(l) }
 
 export function novoRascunho(b: Banco, a: Agente, cfg: ConfigAgente, autor: string, motivo = ''): VersaoAgente {
   const maior = Math.max(0, ...versoesDe(b, a.id).map((v) => v.numero))
@@ -43,7 +59,8 @@ export function porqueNaoPublica(b: Banco, a: Agente, v: VersaoAgente): string |
   const casos = testesDe(b, a.id)
   if (casos.length < MINIMO_TESTES) return `Cadastre pelo menos ${MINIMO_TESTES} testes antes de publicar.`
   const nova = resultadoDe(b, a, v), atual = versaoNoAr(b, a)
-  const antes = atual ? resultadoDe(b, a, atual).certos : casos.length // a primeira versão precisa acertar tudo
+  if (!nova) return 'Rode os testes desta versão com a IA antes de publicar.'
+  const antes = atual ? resultadoDe(b, a, atual)?.certos ?? casos.length : casos.length // a primeira versão precisa acertar tudo
   if (nova.certos < antes) return atual ? `Acertou ${nova.certos} de ${nova.total}, menos que a versão no ar (${antes}). Se piora, não publica.` : `Acertou ${nova.certos} de ${nova.total}. A primeira versão só vai ao ar acertando todos.`
   return null
 }
@@ -52,7 +69,7 @@ export function publicar(b: Banco, a: Agente, v: VersaoAgente): Banco {
   const agora = new Date().toISOString()
   return {
     ...b,
-    versoes: b.versoes.map((x) => (x.id === v.id ? { ...x, situacao: 'publicada', publicadaEm: agora, resultado: resultadoDe(b, a, v) } : x.agenteId === a.id && x.situacao === 'publicada' ? { ...x, situacao: 'anterior' } : x)),
+    versoes: b.versoes.map((x) => (x.id === v.id ? { ...x, situacao: 'publicada', publicadaEm: agora, resultado: resultadoDe(b, a, v) ?? undefined } : x.agenteId === a.id && x.situacao === 'publicada' ? { ...x, situacao: 'anterior' } : x)),
     agentes: b.agentes.map((x) => (x.id === a.id ? { ...x, versao: v.numero, modelo: v.modelo, horario: v.horario } : x)),
   }
 }
@@ -62,7 +79,7 @@ export function voltarPara(b: Banco, a: Agente, antiga: VersaoAgente, motivo: st
   const v: VersaoAgente = { ...novoRascunho(b, a, antiga, autor, `Volta para a v${antiga.numero}: ${motivo}`), situacao: 'anterior' }
   return publicar({ ...b, versoes: [...b.versoes, v] }, a, v)
 }
-export const ehVolta = (b: Banco, v: VersaoAgente) => b.versoes.some((x) => x.id !== v.id && x.agenteId === v.agenteId && x.publicadaEm && JSON.stringify(configDe(x)) === JSON.stringify(configDe(v)))
+export const ehVolta = (b: Banco, v: VersaoAgente) => b.versoes.some((x) => x.id !== v.id && x.agenteId === v.agenteId && x.publicadaEm && igual(configDe(x), configDe(v)))
 
 // ---------------------------------------------------------------------
 // Gasto e franquia
@@ -112,6 +129,18 @@ export const preencherModelo = (m: ModeloMensagem, c: Conversa, empresa: string)
 
 export const novaFala = (c: Conversa, de: Fala['de'], autor: string, texto: string, extra: Partial<Fala> = {}): Fala => ({ id: novoId('fl'), conversaId: c.id, contaId: c.contaId, de, autor, texto, quando: new Date().toISOString(), ...extra })
 export const mudarConversa = (b: Banco, id: string, m: Partial<Conversa>, falas: Fala[] = []): Banco => ({ ...b, conversas: b.conversas.map((c) => (c.id === id ? { ...c, ...m, ...(falas.length ? { ultimaEm: falas[falas.length - 1].quando } : {}) } : c)), falas: falas.length ? [...b.falas, ...falas] : b.falas })
+
+// Guarda a mensagem que chegou e o que o agente respondeu: falas, transferência e a execução com o custo
+export function registrarResposta(b: Banco, c: Conversa, situacao: SituacaoConversa, fala: Fala, r: Omit<RespostaMotor, 'estado'> | null): Banco {
+  let nb = mudarConversa(b, c.id, { situacao, ultimaDoClienteEm: fala.quando }, [fala])
+  const agente = b.agentes.find((a) => a.id === c.agenteId)
+  if (!r || !agente) return nb
+  if (r.mudar) nb = r.mudar(nb)
+  const passou = r.resultado === 'transferida' || r.resultado === 'erro', quando = new Date().toISOString()
+  const exec: Execucao = { id: novoId('exe'), chaveUnica: novoId(agente.id), contaId: c.contaId, agenteId: agente.id, conversaId: c.id, quando, versao: agente.versao, modelo: agente.modelo, tokensEntrada: r.uso.entrada, tokensCache: r.uso.cache, tokensSaida: r.uso.saida, mensagensWhats: r.uso.mensagens, custo: r.uso.custo, duracaoMs: r.uso.duracaoMs, resultado: r.resultado, ferramentas: r.ferramentas }
+  nb = mudarConversa(nb, c.id, passou ? { situacao: 'esperando', motivo: r.motivo, transferidaEm: quando } : {}, [...r.textos.map((x) => novaFala(c, 'agente', agente.nome, x)), ...(passou ? [novaFala(c, 'sistema', 'Sistema', `Passou para uma pessoa: ${NOME_MOTIVO[r.motivo ?? 'erro'].toLowerCase()}`)] : [])])
+  return { ...nb, execucoes: [exec, ...nb.execucoes] }
+}
 
 export const falasDe = (b: Banco, id: string) => b.falas.filter((f) => f.conversaId === id).sort((x, y) => x.quando.localeCompare(y.quando))
 export const esperaMin = (c: Conversa) => (c.situacao === 'esperando' ? Math.max(0, Math.round((Date.now() - new Date(c.transferidaEm ?? c.ultimaEm).getTime()) / 60000)) : 0)

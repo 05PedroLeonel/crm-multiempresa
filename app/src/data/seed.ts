@@ -227,7 +227,7 @@ const TODAS_EQUIPES: Equipe[] = [
 
 // As equipes são as mesmas nos dois CRMs. No da uAIInvest sai só o acesso ao que ela não tem.
 // Lá quem conversa com o assinante é o próprio Atendimento, então ele também responde no lugar do agente.
-const EQUIPES = TODAS_EQUIPES.map((e): Equipe => {
+export const EQUIPES = TODAS_EQUIPES.map((e): Equipe => {
   const tabelas = Object.fromEntries(Object.entries(e.acessos.tabelas).filter(([t]) => !escondida(t)))
   if (UAI && e.id === 'eq-atendimento') tabelas.conversas = { ler: 3, editar: 3 }
   return { ...e, acessos: { ...e.acessos, tabelas } }
@@ -538,7 +538,7 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
   }
 }
 
-const configInicial = (): Banco['config'] => ({
+export const configInicial = (): Banco['config'] => ({
   sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
   politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3, ajudaPara: ['eq-central', 'eq-n2'] },
   marketing: configMarketing(),

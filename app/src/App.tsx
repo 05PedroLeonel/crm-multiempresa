@@ -8,6 +8,8 @@ import { COR_EQUIPE_HEX } from './lib/formato'
 import { Avatar, Tag } from './components/ui'
 import type { Banco } from './types'
 import { Entrada } from './pages/Entrada'
+import { EntradaReal } from './pages/EntradaReal'
+import { MinhaConta } from './pages/MinhaConta'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
 import { RegrasSeguranca } from './pages/Seguranca'
 import { Oportunidades } from './pages/Vendas'
@@ -127,6 +129,14 @@ const PAGINAS: Record<string, Pagina> = {
   'acessos/auditoria': () => <AuditoriaAcessos />,
 }
 
+function NomeNoTopo({ extra }: { extra?: string }) {
+  const { usuario, modo, espiando } = useDados()
+  const [aberta, setAberta] = useState(false)
+  const nome = <><Avatar nome={usuario?.nome ?? ''} /> <span>{usuario?.nome}{extra ? `, ${extra}` : ''}</span></>
+  if (modo === 'exemplo' || espiando) return <span className="nome-topo">{nome}</span>
+  return <><button className="nome-topo" onClick={() => setAberta(true)} title="Minha conta">{nome}</button>{aberta && <MinhaConta fechar={() => setAberta(false)} />}</>
+}
+
 function IconeApps() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -137,7 +147,7 @@ function IconeApps() {
 
 function Interno({ partes }: { partes: string[] }) {
   const acesso = useAcesso()
-  const { usuario, sair, banco } = useDados()
+  const { usuario, sair, banco, modo } = useDados()
   const [menuApps, setMenuApps] = useState(false)
   const apps = acesso.appsDisponiveis()
   const appId = partes[0] as AppId | undefined
@@ -185,7 +195,7 @@ function Interno({ partes }: { partes: string[] }) {
             const e = banco.equipes.find((x) => x.id === id)
             return e ? <span key={id} className="ponto-equipe" title={e.nome} style={{ background: COR_EQUIPE_HEX[e.cor] }} /> : null
           })}
-          <span className="nome-topo"><Avatar nome={usuario?.nome ?? ''} /> {usuario?.nome}</span>
+          <NomeNoTopo />
           <button className="secundario pequeno" onClick={sair}>Sair</button>
         </div>
       </header>
@@ -204,7 +214,7 @@ function Interno({ partes }: { partes: string[] }) {
           </nav>
         )}
         <main className="conteudo">
-          <div className="faixa-maquete">Maquete · dados de exemplo salvos só neste navegador</div>
+          {modo === 'exemplo' && <div className="faixa-maquete">Demonstração. Os dados são inventados e ficam só neste navegador.</div>}
           {semArea && <div className="aviso alerta">Essa área não está liberada para você. Mostrando {area?.nome}.</div>}
           {ajuda ? <CentralAjuda /> : pagina ? pagina(semArea ? undefined : partes.slice(2).join('/') || undefined) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
         </main>
@@ -212,6 +222,7 @@ function Interno({ partes }: { partes: string[] }) {
       <JanelaChamado />
       <JanelaProblema />
       <Bloqueio />
+      <Ligacao />
     </div>
   )
 }
@@ -234,7 +245,7 @@ const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal; se?: (b: Banc
 ]
 
 function Portal({ partes }: { partes: string[] }) {
-  const { usuario, visivel, sair, espiando, pararDeVer, usuarioReal } = useDados()
+  const { usuario, visivel, sair, espiando, pararDeVer, usuarioReal, modo } = useDados()
   const areas = AREAS_PORTAL.filter((a) => (!PORTAL || PORTAL.includes(a.id)) && (!a.acao || podePortal(usuario?.papel, a.acao)) && (!a.se || a.se(visivel)))
   const area = areas.find((a) => a.id === partes[0]) ?? areas[0]
   const conta = visivel.contas[0]
@@ -268,7 +279,7 @@ function Portal({ partes }: { partes: string[] }) {
         <span className="marca-topo">{conta?.nome}</span>
         <span className="mini claro">{UAI ? 'Portal do assinante' : 'Portal do cliente'} · {NOME_EMPRESA}</span>
         <div className="topo-direita">
-          <span className="nome-topo"><Avatar nome={usuario?.nome ?? ''} /> {usuario?.nome}{!UAI && usuario?.papel ? ` · ${NOME_PAPEL[usuario.papel]}` : ''}</span>
+          <NomeNoTopo extra={!UAI && usuario?.papel ? NOME_PAPEL[usuario.papel] : undefined} />
           {!espiando && <button className="secundario pequeno" onClick={sair}>Sair</button>}
         </div>
       </header>
@@ -283,19 +294,26 @@ function Portal({ partes }: { partes: string[] }) {
           ))}
         </nav>
         <main className="conteudo">
-          <div className="faixa-maquete">Maquete · você só enxerga os {UAI ? 'seus dados' : 'dados da sua empresa'}</div>
+          {modo === 'exemplo' && <div className="faixa-maquete">Demonstração. Aqui você só enxerga os {UAI ? 'seus dados' : 'dados da sua empresa'}.</div>}
           {paginas[area.id]}
         </main>
       </div>
       <Bloqueio />
+      <Ligacao />
     </div>
   )
 }
 
+// Com servidor: avisa quando a ligação caiu. O que a pessoa fez fica na fila e vai sozinho quando voltar.
+function Ligacao() {
+  const { ligado } = useDados()
+  return ligado ? null : <div className="aviso alerta bloqueio" role="status"><span><strong>Sem ligação com o servidor.</strong> Estou tentando de novo. O que você acabou de fazer será salvo quando voltar.</span></div>
+}
+
 function Sistema() {
-  const { usuario } = useDados()
+  const { usuario, modo, falta2f } = useDados()
   const partes = useRota()
-  if (!usuario) return <Entrada />
+  if (!usuario) return modo === 'real' ? <EntradaReal falta2f={falta2f} /> : <Entrada />
   return usuario.tipo === 'interno' ? <Interno partes={partes} /> : <Portal partes={partes} />
 }
 

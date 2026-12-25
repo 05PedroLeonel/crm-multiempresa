@@ -7,7 +7,7 @@ import {
 } from '../lib/formato'
 import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
-import { TIPO_PADRAO, TITULO_MESTRE, UAI } from '../data/edicao'
+import { TIPO_PADRAO, UAI } from '../data/edicao'
 import { emAberto, novoChamado } from '../lib/chamados'
 import { abrirChamado, nomeEquipe, EQUIPE_N1 } from '../lib/areas'
 import { franquiaDe, resultadosDe } from '../lib/operacao'
@@ -17,6 +17,7 @@ import { ListaConversas } from './Conversas'
 import { AgendaDaConta } from './Agenda'
 import { TagTipo } from './Vendas'
 import { TagStatusChamado } from './Chamado'
+import { LinkDeAcesso } from './MinhaConta'
 import type { Conta, Membro, PapelCliente, TipoConta } from '../types'
 
 
@@ -34,7 +35,7 @@ function TagStatusMembro({ status }: { status: Membro['status'] }) {
 // Lista de contas (Hub de Vendas e Atendimento) + visão 360 de cada uma
 // =====================================================================
 export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: string; modo: 'vendas' | 'atendimento' }) {
-  const { banco, alterar } = useDados()
+  const { banco, operar } = useDados()
   const acesso = useAcesso()
   const [busca, setBusca] = useState('')
   const [tipo, setTipo] = useState<'' | TipoConta>('')
@@ -50,7 +51,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
   function criar() {
     if (!nome.trim()) return
     const c: Conta = { id: novoId('conta'), nome: nome.trim(), tipo: novoTipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: acesso.usuario?.id, codigoConvite: gerarCodigoConvite(nome) }
-    const foi = alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id, 'dados', ['contratos'])
+    const foi = operar('criarConta', { conta: c }, 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id)
     if (!foi) return
     setNome('')
     setNova(false)
@@ -387,7 +388,7 @@ function UsuariosDaConta({ contaId }: { contaId: string }) {
 }
 
 function LinhaUsuarioCliente({ m, mostrarConta, extra }: { m: Membro; mostrarConta?: boolean; extra?: ReactNode }) {
-  const { banco, alterar } = useDados()
+  const { banco, alterar, modo } = useDados()
   const acesso = useAcesso()
   const conta = banco.contas.find((c) => c.id === m.contaId)
   const reg = { id: m.id, contaId: m.contaId }
@@ -413,10 +414,11 @@ function LinhaUsuarioCliente({ m, mostrarConta, extra }: { m: Membro; mostrarCon
             {PAPEIS_CLIENTE.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}
           </select>
           {m.status === 'pendente' && <button onClick={() => mudar({ status: 'ativo' }, 'Usuário aprovado pela LN')}>Aprovar</button>}
-          {m.status === 'ativo' && <button className="secundario" onClick={() => mudar({}, 'Novo link de acesso enviado', m.email)}>Reenviar acesso</button>}
+          {m.status === 'ativo' && modo === 'exemplo' && <button className="secundario" onClick={() => mudar({}, 'Novo link de acesso enviado', m.email)}>Reenviar acesso</button>}
           {m.status !== 'pendente' && <button className={m.status === 'ativo' ? 'perigo' : 'secundario'} onClick={() => mudar({ status: m.status === 'ativo' ? 'bloqueado' : 'ativo' }, m.status === 'ativo' ? 'Usuário bloqueado pela LN' : 'Usuário desbloqueado pela LN')}>{m.status === 'ativo' ? 'Bloquear' : 'Desbloquear'}</button>}
         </span>
       ) : <Tag>{m.papel ? NOME_PAPEL[m.papel] : ''}</Tag>}
+      {podeEditar && <LinkDeAcesso m={m} />}
     </li>
   )
 }

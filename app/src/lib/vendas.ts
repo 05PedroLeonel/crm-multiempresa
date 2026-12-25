@@ -1,5 +1,5 @@
 // Da proposta ao contrato e à implantação. Funções puras: a tela chama, e o teste automático percorre o caminho inteiro.
-import type { Banco, Contrato, Membro, Plano, Proposta } from '../types'
+import type { Banco, Chamado, Contrato, EtapaOportunidade, Membro, Oportunidade, Plano, Proposta } from '../types'
 import { gerarCodigoConvite, planoPorId } from '../data/seed'
 import { TIPO_PADRAO, TITULO_MESTRE, UAI } from '../data/edicao'
 import { dia, novoId } from './datas'
@@ -72,5 +72,33 @@ export function mudarContrato(b: Banco, c: Contrato, m: Partial<Contrato>): Banc
     contratos: b.contratos.map((x) => (x.id === c.id ? final : x)),
     implantacoes: assinado ? b.implantacoes.map((i) => (b.agentes.some((a) => a.id === i.agenteId && a.contratoId === c.id) ? { ...i, checklist: i.checklist.map((x) => (x.item === 'Contrato e anexo assinados' ? { ...x, feito: true } : x)) } : i)) : b.implantacoes,
     contas: assinado && c.tipo === 'mestre' ? b.contas.map((x) => (x.id === c.contaId && x.status === 'negociacao' ? { ...x, status: 'ativa' } : x)) : b.contas,
+  }
+}
+
+// Ganhou e ainda não tem conta: cria a conta do cliente na hora
+export function mudarEtapa(b: Banco, op: Oportunidade, etapa: EtapaOportunidade): Banco {
+  if (etapa !== 'ganha' || op.contaId) return { ...b, oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, etapa } : o)) }
+  const contaId = novoId('conta')
+  return {
+    ...b,
+    contas: [...b.contas, { id: contaId, nome: op.empresa, tipo: TIPO_PADRAO, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
+    contratos: [...b.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
+    oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, etapa, contaId } : o)),
+  }
+}
+
+// A oportunidade acompanha a proposta: enviada anda para "proposta", recusada vira perdida
+export function mudarProposta(b: Banco, p: Proposta, status: Proposta['status']): Banco {
+  const etapa = (o: Oportunidade): EtapaOportunidade => (status === 'recusada' ? 'perdida' : status === 'enviada' && ['lead', 'qualificacao'].includes(o.etapa) ? 'proposta' : o.etapa)
+  return { ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status } : x)), oportunidades: b.oportunidades.map((o) => (o.id === p.oportunidadeId && etapa(o) !== o.etapa ? { ...o, etapa: etapa(o) } : o)) }
+}
+
+export function entregarProjeto(b: Banco, c: Chamado, autor: string): Banco {
+  const contratoId = novoId('ct')
+  const novo = criarDoModelo(b, { contaId: c.contaId, contratoId, planoId: 'sob-medida', nome: c.titulo.slice(0, 48), autor })
+  return {
+    ...b,
+    contratos: [...b.contratos, { id: contratoId, contaId: c.contaId, tipo: 'anexo', planoId: 'sob-medida', titulo: `Anexo: ${c.titulo}`, status: 'assinado', inicio: dia(0), valorMensal: c.valorMensal ?? 497, desconto: b.contas.find((x) => x.id === c.contaId)?.desconto ?? 0, implantacao: c.valorProjeto || undefined }],
+    agentes: [...b.agentes, novo.agente], versoes: [...b.versoes, novo.versao], testes: [...b.testes, ...novo.testes], implantacoes: [...b.implantacoes, novo.implantacao],
   }
 }

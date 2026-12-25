@@ -6,7 +6,7 @@ import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, dia } from '../data/
 import { CLIENTE_TIPICO } from '../data/edicao'
 import { mes } from '../lib/datas'
 import { medir, noPeriodo } from '../lib/marketing'
-import { faltaFaturar, gerarFaturas, margemPorAgente, margemTipica, suporteDaConta, usoProprio } from '../lib/cobranca'
+import { faltaFaturar, margemPorAgente, margemTipica, suporteDaConta, usoProprio } from '../lib/cobranca'
 import { TagTipo } from './Vendas'
 import { irPara } from './Clientes'
 import type { Custo, Fatura } from '../types'
@@ -158,7 +158,7 @@ export function ReceitaRecorrente() {
 
 // ---------------------------------------------------------------------
 export function Faturas() {
-  const { banco, alterar } = useDados()
+  const { banco, alterar, operar } = useDados()
   const acesso = useAcesso()
   const { v, vValor } = useValores()
   const faturas = acesso.filtrar('faturas', banco.faturas)
@@ -167,7 +167,7 @@ export function Faturas() {
   const compAtual = mes(0)
 
   const faltam = faltaFaturar(banco, compAtual)
-  const gerarMes = () => alterar((b) => gerarFaturas(b, compAtual, dia(-10)), 'Faturas geradas', `${faltam.length} contas · ${mesAno(compAtual)}`, EMPRESA_PRINCIPAL, 'dados', ['contratos'])
+  const gerarMes = () => operar('gerarFaturas', { competencia: compAtual, vencimento: dia(-10) }, 'Faturas geradas', `${faltam.length} contas · ${mesAno(compAtual)}`, EMPRESA_PRINCIPAL)
 
   const lista = faturas.filter((f) => status === 'todas' || f.status === status).sort((a, b) => b.competencia.localeCompare(a.competencia) || a.contaId.localeCompare(b.contaId))
   const somar = (st: Fatura['status']) => faturas.filter((f) => f.status === st).reduce((s, f) => s + f.valor, 0)

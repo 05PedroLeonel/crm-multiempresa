@@ -4,7 +4,7 @@ import { useAcesso, useDados } from '../lib/store'
 import { data, dataHora } from '../lib/formato'
 import { dia, diasAte } from '../lib/datas'
 import { Aviso, Cabecalho, Gaveta, Tag } from '../components/ui'
-import { andamentoPiloto, atrasada, colocarNoAr, nomeConta, NOME_MEDIDA, porqueNaoPublica, porqueNaoVaiAoAr, rascunhoDe } from '../lib/operacao'
+import { andamentoPiloto, atrasada, nomeConta, NOME_MEDIDA, porqueNaoPublica, porqueNaoVaiAoAr, rascunhoDe } from '../lib/operacao'
 import type { Banco, Implantacao } from '../types'
 
 const ETAPAS: { id: Implantacao['etapa']; nome: string }[] = [
@@ -63,16 +63,13 @@ export function Implantacoes({ abrirId }: { abrirId?: string } = {}) {
 }
 
 function Detalhe({ i, fechar }: { i: Implantacao; fechar: () => void }) {
-  const { banco, alterar } = useDados()
+  const { banco, alterar, operar } = useDados()
   const acesso = useAcesso()
   const pode = acesso.pode('implantacoes', 'editar', i)
   const podem = acesso.pessoasPara('implantacoes', i)
   const agente = banco.agentes.find((a) => a.id === i.agenteId)
   const mudar = (m: Partial<Implantacao>, acao: string) => alterar((b) => ({ ...b, implantacoes: b.implantacoes.map((x) => (x.id === i.id ? { ...x, ...m } : x)) }), acao, i.titulo, i.contaId)
-  const pedir = () => alterar((b) => ({
-    ...b, implantacoes: b.implantacoes.map((x) => (x.id === i.id ? { ...x, etapa: 'homologar', homologacao: { situacao: 'pedida', quando: new Date().toISOString() } } : x)),
-    agentes: b.agentes.map((a) => (a.id === i.agenteId && a.status === 'rascunho' ? { ...a, status: 'teste' } : a)),
-  }), 'Pediu a aprovação do cliente', i.titulo, i.contaId, 'dados', ['agentes'])
+  const pedir = () => operar('pedirAprovacao', { id: i.id }, 'Pediu a aprovação do cliente', i.titulo, i.contaId)
   const naoPede = porqueNaoPede(banco, i), naoSobe = porqueNaoVaiAoAr(banco, i)
   const andamento = i.piloto ? andamentoPiloto(banco, i) : 0
   return (
@@ -102,7 +99,7 @@ function Detalhe({ i, fechar }: { i: Implantacao; fechar: () => void }) {
           {i.etapa === 'configurar' && <button onClick={() => mudar({ etapa: 'testar' }, 'Implantação: Testar')}>Avançar para Testar</button>}
           {i.etapa === 'testar' && <button disabled={!!naoPede} onClick={pedir}>Pedir aprovação do cliente</button>}
           {i.etapa === 'homologar' && i.homologacao?.situacao === 'ajustes' && <button className="secundario" disabled={!!naoPede} onClick={pedir}>Ajustes feitos: pedir de novo</button>}
-          {i.etapa === 'homologar' && <button disabled={!!naoSobe} onClick={() => alterar((b) => colocarNoAr(b, i), 'Agente entrou no ar', i.titulo, i.contaId, 'dados', ['agentes', 'versoes'])}>Colocar no ar</button>}
+          {i.etapa === 'homologar' && <button disabled={!!naoSobe} onClick={() => operar('colocarNoAr', { id: i.id }, 'Agente entrou no ar', i.titulo, i.contaId)}>Colocar no ar</button>}
           <span className="mini neg">{i.etapa === 'testar' ? naoPede : i.etapa === 'homologar' ? naoSobe : ''}</span>
         </div>
       )}

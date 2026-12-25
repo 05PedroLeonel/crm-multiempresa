@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { data } from '../lib/formato'
 import {
-  andarProblema, emAberto, ligadosA, mudarChamado, mudarProblema, passarProblema, proximoDoProblema, ACAO_PROBLEMA, COR_STATUS_PROBLEMA, EXPLICA_PROBLEMA, NOME_STATUS_PROBLEMA,
+  emAberto, ligadosA, mudarChamado, mudarProblema, passarProblema, proximoDoProblema, ACAO_PROBLEMA, COR_STATUS_PROBLEMA, EXPLICA_PROBLEMA, NOME_STATUS_PROBLEMA,
 } from '../lib/chamados'
 import { abrirChamado, abrirProblema, nomeEquipe, proximoNumero, EVENTO_PROBLEMA } from '../lib/areas'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Tag, Vazio } from '../components/ui'
@@ -76,7 +76,7 @@ export function JanelaProblema() {
 }
 
 function DetalheProblema({ p, fechar }: { p: Problema; fechar: () => void }) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const [causa, setCausa] = useState(p.causa ?? '')
   const [contorno, setContorno] = useState(p.contorno ?? '')
@@ -108,7 +108,7 @@ function DetalheProblema({ p, fechar }: { p: Problema; fechar: () => void }) {
         <div className="barra-acoes-chamado">
           {!p.responsavelId && acesso.podeAssumir('problemas', p) && <button className="secundario" onClick={() => mudar({ responsavelId: usuario?.id }, 'Assumiu o problema')}>Assumir</button>}
           {edita && prox && prox !== 'resolvido' && <button className="secundario" onClick={() => mudar({ status: prox }, `Problema: ${NOME_STATUS_PROBLEMA[prox]}`)} title={`Passa para: ${NOME_STATUS_PROBLEMA[prox].toLowerCase()}`}>{ACAO_PROBLEMA[p.status]}</button>}
-          {edita && <button onClick={() => alterar((b) => andarProblema(b, p, 'resolvido'), 'Problema resolvido', `${p.numero} ${p.titulo}${abertos ? ` · ${abertos} ocorrências resolvidas junto` : ''}`, EMPRESA_PRINCIPAL, 'dados', ['chamados', 'mensagens'])}>Resolver{abertos ? ` e fechar ${abertos === 1 ? 'a ocorrência' : `as ${abertos} ocorrências`}` : ''}</button>}
+          {edita && <button onClick={() => operar('andarProblema', { id: p.id, status: 'resolvido' }, 'Problema resolvido', `${p.numero} ${p.titulo}${abertos ? ` · ${abertos} ocorrências resolvidas junto` : ''}`, EMPRESA_PRINCIPAL)}>Resolver{abertos ? ` e fechar ${abertos === 1 ? 'a ocorrência' : `as ${abertos} ocorrências`}` : ''}</button>}
         </div>
       )}
       {!edita && <Aviso tom="alerta">Você acompanha este problema. Quem mexe é {nomeEquipe(banco, p.equipeId)}.</Aviso>}

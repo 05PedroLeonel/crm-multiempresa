@@ -6,7 +6,7 @@ import { EMPRESA_PRINCIPAL, NOME_EMPRESA, PLANOS, planoPorId, dia } from '../dat
 import { UAI } from '../data/edicao'
 import { mes } from '../lib/datas'
 import { NOME_MEDIDA } from '../lib/operacao'
-import { aceitarProposta, EFEITOS_ACEITE, ehAgente, totalProposta } from '../lib/vendas'
+import { ehAgente, totalProposta } from '../lib/vendas'
 import type { Atividade, Banco, MedidaPiloto, Proposta } from '../types'
 
 const NOME_ATIVIDADE: Record<Atividade['tipo'], string> = { tarefa: 'Tarefa', ligacao: 'Ligação', reuniao: 'Reunião', email: 'E-mail' }
@@ -172,7 +172,7 @@ const COR_STATUS_PROPOSTA = { rascunho: 'cinza', enviada: 'ambar', aceita: 'verd
 
 const PRIMEIRO = UAI ? 'copiloto' : 'crm-start' // o plano que já vem na proposta nova
 export function Propostas({ abrirId }: { abrirId?: string } = {}) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const propostas = acesso.filtrar('propostas', banco.propostas)
   // A proposta muda o valor e a etapa da oportunidade: só dá para propor nas que a pessoa pode editar
@@ -209,10 +209,10 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
 
   function aceitar(p: Proposta) {
     const contaId = banco.oportunidades.find((o) => o.id === p.oportunidadeId)?.contaId
-    alterar((b) => aceitarProposta(b, p, usuario?.nome ?? 'Sistema'), 'Proposta aceita', `${p.numero} · ${p.empresa}: ${UAI ? 'assinatura enviada para aceite' : 'contratos enviados para assinatura e implantação criada'}`, contaId ?? EMPRESA_PRINCIPAL, 'dados', EFEITOS_ACEITE)
+    operar('aceitarProposta', { id: p.id }, 'Proposta aceita', `${p.numero} · ${p.empresa}: ${UAI ? 'assinatura enviada para aceite' : 'contratos enviados para assinatura e implantação criada'}`, contaId ?? EMPRESA_PRINCIPAL)
   }
 
-  const mudar = (p: Proposta, st: Proposta['status'], acao: string) => alterar((b) => ({ ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status: st } : x)), oportunidades: st === 'recusada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId ? { ...o, etapa: 'perdida' } : o)) : st === 'enviada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId && ['lead', 'qualificacao'].includes(o.etapa) ? { ...o, etapa: 'proposta' } : o)) : b.oportunidades }), acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades'])
+  const mudar = (p: Proposta, st: Proposta['status'], acao: string) => operar('mudarProposta', { id: p.id, status: st }, acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL)
 
   return (
     <>

@@ -11,6 +11,7 @@ import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { ehProtegida } from '../lib/regras'
 import { emAberto, mudarChamado, pedidosDeAcesso, resolver } from '../lib/chamados'
 import { abrirChamado, ASSUNTO_ACESSO, equipeDeAcesso, NOME_ATENDE, nomeEquipe } from '../lib/areas'
+import { LinkDeAcesso } from './MinhaConta'
 import { EntregaAcesso } from './EntregaAcesso'
 import { irPara } from './Clientes'
 import type { CorEquipe, Equipe, FilaEquipe, Membro } from '../types'
@@ -660,6 +661,7 @@ function DetalheUsuario({ membro, abaInicial, voltar }: { membro: Membro; abaIni
                 <p className="mini">Bloquear corta o acesso na hora (ex.: quando a pessoa sai da empresa). Nada é apagado.</p>
               </div>
             )}
+            {!naoEntrega && <LinkDeAcesso key={membro.id} m={membro} />}
           </Painel>
         </div>
       )}

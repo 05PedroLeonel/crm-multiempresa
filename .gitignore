@@ -6,3 +6,10 @@ app/dist/
 .env.*
 __pycache__/
 *.db
+
+# Montagem pronta, dados e segredos nunca vão para o repositório
+app/pronto/
+dados/
+.env
+.env.*
+!.env.exemplo

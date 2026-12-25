@@ -45,6 +45,14 @@ export function aleatorio(semente: number) {
   }
 }
 
+let semente: string | null = null, contador = 0
+/** Roda `f` com ids previsíveis: a tela mostra na hora e o servidor, refazendo a conta, chega nos mesmos ids. */
+export function comSemente<T>(s: string, f: () => T): T {
+  const antes = [semente, contador] as const
+  semente = s; contador = 0
+  try { return f() } finally { [semente, contador] = antes }
+}
 export function novoId(prefixo: string) {
-  return `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  if (semente) return `${prefixo}-${semente}${(contador++).toString(36)}`
+  return `${prefixo}-${Date.now().toString(36)}${Array.from(crypto.getRandomValues(new Uint8Array(5)), (x) => x.toString(36)).join('')}`
 }

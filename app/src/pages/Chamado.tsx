@@ -9,11 +9,10 @@ import {
 } from '../lib/chamados'
 import { abrirProblema, assuntosDe, nomeEquipe, EQUIPE_N1, EQUIPE_N2, EVENTO_CHAMADO } from '../lib/areas'
 import { Aviso, Gaveta, Segmentado, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { EntregaAcesso } from './EntregaAcesso'
 import { NovoProblema } from './Problemas'
 import { irPara } from './Clientes'
-import { criarDoModelo } from '../lib/operacao'
 import type { Banco, Chamado } from '../types'
 
 export const NOME_CANAL = { portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' } as const
@@ -57,7 +56,7 @@ export function JanelaChamado() {
 }
 
 export function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fechar: () => void }) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const [texto, setTexto] = useState('')
   const [tipoMsg, setTipoMsg] = useState<'resposta' | 'nota'>('resposta')
@@ -86,24 +85,8 @@ export function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fecha
   const entrega = !!recebe && vivo && podeEditar && acesso.pode('usuarios', 'atribuir')
   const cadastroNovo = entrega && recebe.status === 'pendente' // só fecha liberando ou recusando a pessoa
 
-  function mudar(m: Partial<Chamado>, acao: string, detalhe = '') {
-    // Projeto sob medida entregue vira anexo de contrato, agente em rascunho e implantação. No ar, só depois que o cliente aprovar
-    const vira = m.status === 'entregue' && c.tipo === 'sob_medida'
-    alterar((b) => {
-      let nb = mudarChamado(b, c.id, m)
-      if (vira) {
-        const contratoId = novoId('ct')
-        const conta = b.contas.find((x) => x.id === c.contaId)
-        const novo = criarDoModelo(b, { contaId: c.contaId, contratoId, planoId: 'sob-medida', nome: c.titulo.slice(0, 48), autor: usuario?.nome ?? 'Sistema' })
-        nb = {
-          ...nb,
-          contratos: [...nb.contratos, { id: contratoId, contaId: c.contaId, tipo: 'anexo', planoId: 'sob-medida', titulo: `Anexo: ${c.titulo}`, status: 'assinado', inicio: dia(0), valorMensal: c.valorMensal ?? 497, desconto: conta?.desconto ?? 0, implantacao: c.valorProjeto || undefined }],
-          agentes: [...nb.agentes, novo.agente], versoes: [...nb.versoes, novo.versao], testes: [...nb.testes, ...novo.testes], implantacoes: [...nb.implantacoes, novo.implantacao],
-        }
-      }
-      return nb
-    }, acao, `${c.numero} ${c.titulo} — ${nomeConta}${detalhe ? ' · ' + detalhe : ''}`, c.contaId, 'dados', vira ? ['contratos', 'agentes', 'versoes', 'testes', 'implantacoes'] : undefined)
-  }
+  const mudar = (m: Partial<Chamado>, acao: string, detalhe = '') => operar('mudarChamado', { id: c.id, mudanca: m }, acao, `${c.numero} ${c.titulo} — ${nomeConta}${detalhe ? ' · ' + detalhe : ''}`, c.contaId)
+
 
   function enviar(aguardar = false) {
     if (!texto.trim() || !usuario) return
@@ -124,7 +107,7 @@ export function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fecha
     if (!a) return
     setTexto((t) => (t ? t + '\n\n' : '') + a.conteudo.replace(/\\n/g, '\n'))
     // O contador de uso é do sistema, não precisa poder editar artigo
-    alterar((b) => ({ ...b, artigos: b.artigos.map((x) => (x.id === id ? { ...x, usos: x.usos + 1 } : x)) }), 'Resposta pronta usada', a.titulo, c.contaId, 'dados', ['artigos'])
+    operar('usarArtigo', { id }, 'Resposta pronta usada', a.titulo, c.contaId)
   }
 
   return (

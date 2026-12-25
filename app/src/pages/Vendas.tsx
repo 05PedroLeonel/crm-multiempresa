@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, ETAPAS_OPORTUNIDADE, NOME_TIPO, data } from '../lib/formato'
 import { Busca, Cabecalho, Gaveta, Sensivel, Tag, Aviso } from '../components/ui'
-import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
-import { TIPO_PADRAO, TITULO_MESTRE } from '../data/edicao'
+import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, dia } from '../data/seed'
 import type { EtapaOportunidade, Oportunidade, TipoConta } from '../types'
 
 function useInternos() {
@@ -17,7 +16,7 @@ export function TagTipo({ tipo }: { tipo: TipoConta }) {
 }
 
 export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
-  const { banco, alterar, usuario } = useDados()
+  const { banco, alterar, operar, usuario } = useDados()
   const acesso = useAcesso()
   const internos = useInternos()
   const ops = acesso.filtrar('oportunidades', banco.oportunidades)
@@ -38,20 +37,7 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
   }
 
   function mover(op: Oportunidade, etapa: EtapaOportunidade) {
-    alterar((b) => {
-      let nb = { ...b, oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, etapa } : o)) }
-      // Ganhou e ainda não tem conta: cria a conta do cliente na hora
-      if (etapa === 'ganha' && !op.contaId) {
-        const contaId = novoId('conta')
-        nb = {
-          ...nb,
-          contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: TIPO_PADRAO, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
-          contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
-          oportunidades: nb.oportunidades.map((o) => (o.id === op.id ? { ...o, contaId } : o)),
-        }
-      }
-      return nb
-    }, `Oportunidade: ${ETAPAS_OPORTUNIDADE.find((e) => e.id === etapa)?.nome}`, op.titulo, EMPRESA_PRINCIPAL, 'dados', ['contas', 'contratos'])
+    operar('mudarEtapa', { id: op.id, etapa }, `Oportunidade: ${ETAPAS_OPORTUNIDADE.find((e) => e.id === etapa)?.nome}`, op.titulo, EMPRESA_PRINCIPAL)
     setAberta(null)
   }
 
