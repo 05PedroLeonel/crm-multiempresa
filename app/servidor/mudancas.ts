@@ -9,7 +9,7 @@ import { auditar, normalizar } from '../src/lib/cadastros'
 import { comSemente } from '../src/lib/datas'
 import { aplicar, calcular, type Linha, type Lista, type Mudanca } from '../src/lib/diferencas'
 import { resultadoDe } from '../src/lib/operacao'
-import { efeitosDe, fazerOperacao, OPERACOES, type NomeOperacao } from '../src/lib/operacoes'
+import { efeitosDe, fazerOperacao, OPERACOES, porqueNaoOpera, type NomeOperacao } from '../src/lib/operacoes'
 import { conferir } from '../src/lib/regras'
 import { Recusa } from './estado'
 
@@ -130,7 +130,8 @@ export function operar(b: Banco, eu: Membro, nome: unknown, dados: unknown, id: 
   if (!o || o.soExemplo || !dados || typeof dados !== 'object' || JSON.stringify(dados).length > 100_000) throw new Recusa(400, 'Essa ação não existe aqui.')
   const n = nome as NomeOperacao
   const depois = comSemente(id, () => fazerOperacao(n, b, dados, eu))
-  if (depois === b) throw new Recusa(409, 'Isso não dá para fazer agora. Confira se alguém já fez.')
+  const nao = porqueNaoOpera(n, b, depois, dados, eu)
+  if (nao) throw new Recusa(403, nao, { barrado: true })
   return fechar(b, carimbar(b, depois, eu, calcular(b, depois).filter((m) => 'novo' in m && (m.t === 'chamados' || m.t === 'problemas'))), eu, p, efeitosDe(n, dados, b))
 }
 

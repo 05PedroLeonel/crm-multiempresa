@@ -6,7 +6,7 @@ import { bancoInicial, VERSAO_BANCO } from '../data/seed'
 import { EDICAO } from '../data/edicao'
 import { auditar, cadastrarCliente, cadastrarInterno, entrarComConvite, normalizar, porqueNaoEntra, type Cadastro } from './cadastros'
 import { comoQuem, Ctx, irParaInicio, type Categoria, type Contexto, type ResultadoEntrada } from './contexto'
-import { efeitosDe, fazerOperacao } from './operacoes'
+import { efeitosDe, fazerOperacao, porqueNaoOpera } from './operacoes'
 import { conferir } from './regras'
 import { visivelPara } from './visivel'
 
@@ -67,12 +67,12 @@ export function ProvedorExemplo({ children }: { children: ReactNode }) {
     if (jaEntra) { setUsuarioId(r.membro.id); irParaInicio() }
     return Promise.resolve({ ok: true })
   }
-  function tentar(mudanca: (b: Banco) => Banco, efeitos: (keyof Banco)[], acao: string, detalhe: string, contaId?: string, categoria: Categoria = 'dados') {
+  function tentar(mudanca: (b: Banco) => Banco, efeitos: (keyof Banco)[], porque: (antes: Banco, depois: Banco) => string | null, acao: string, detalhe: string, contaId?: string, categoria: Categoria = 'dados') {
     if (espiando || !usuario) return false // modo "ver como o cliente" é só leitura
     const antes = atual.current
     const depois = mudanca(antes)
     const conta = contaId ?? usuario.contaId
-    const nao = conferir(antes, depois, usuario, efeitos)
+    const nao = porque(antes, depois) ?? conferir(antes, depois, usuario, efeitos)
     setBloqueio(nao)
     setBanco(nao ? auditar(antes, usuario.nome, conta, 'Bloqueado pelo Painel de Acessos', `${acao}: ${detalhe}. ${nao}`, 'acesso') : auditar(depois, usuario.nome, conta, acao, detalhe, categoria))
     return !nao
@@ -106,8 +106,8 @@ export function ProvedorExemplo({ children }: { children: ReactNode }) {
     cadastrarInterno: (d) => cadastro(cadastrarInterno(atual.current, d)),
     cadastrarCliente: (d) => cadastro(cadastrarCliente(atual.current, d), true),
     entrarComConvite: (d) => cadastro(entrarComConvite(atual.current, d)),
-    alterar: (mudanca, ...resto) => tentar(mudanca, [], ...resto),
-    operar: (nome, dados, ...resto) => tentar((b) => fazerOperacao(nome, b, dados, usuario!), efeitosDe(nome, dados, atual.current), ...resto),
+    alterar: (mudanca, ...resto) => tentar(mudanca, [], () => null, ...resto),
+    operar: (nome, dados, ...resto) => tentar((b) => fazerOperacao(nome, b, dados, usuario!), efeitosDe(nome, dados, atual.current), (a, d) => porqueNaoOpera(nome, a, d, dados, usuario!), ...resto),
     bloqueio, fecharBloqueio: () => setBloqueio(null),
     atualizar: () => {},
   }

@@ -12,7 +12,7 @@ export const totalProposta = (p: Pick<Proposta, 'itens' | 'desconto'>) => p.iten
 export const EFEITOS_ACEITE: (keyof Banco)[] = ['contas', 'contratos', 'agentes', 'versoes', 'testes', 'implantacoes', 'oportunidades']
 export function aceitarProposta(b: Banco, p: Proposta, autor: string): Banco {
   const op = b.oportunidades.find((o) => o.id === p.oportunidadeId)
-  if (!op) return b
+  if (!op || p.status === 'aceita') return b
   const contaId = op.contaId ?? novoId('conta')
   let nb: Banco = { ...b }
   if (!op.contaId) nb = {

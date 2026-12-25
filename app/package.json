@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "dev:uai": "vite --mode uai",
-    "test": "rolldown testes/regras.ts --platform node --format esm --file node_modules/.tmp/regras.mjs --logLevel silent && node node_modules/.tmp/regras.mjs && rolldown testes/operacao.ts --platform node --format esm --file node_modules/.tmp/operacao.mjs --logLevel silent && node node_modules/.tmp/operacao.mjs && rolldown testes/edicoes.ts --platform node --format esm --file node_modules/.tmp/edicoes.mjs --logLevel silent && node node_modules/.tmp/edicoes.mjs && node --import \"data:text/javascript,globalThis.__EDICAO__='uai'\" node_modules/.tmp/edicoes.mjs && rolldown testes/equipes.ts --platform node --format esm --file node_modules/.tmp/equipes.mjs --logLevel silent && node node_modules/.tmp/equipes.mjs",
+    "test": "node scripts/testar.mjs regras operacao edicoes:2 equipes servidor:2",
     "build": "tsc -b && vite build && vite build --mode uai",
     "lint": "oxlint",
     "preview": "vite preview",
-    "equipes": "rolldown testes/equipes.ts --platform node --format esm --file node_modules/.tmp/equipes.mjs --logLevel silent && node node_modules/.tmp/equipes.mjs --gravar"
+    "equipes": "node scripts/testar.mjs equipes --gravar",
+    "montar": "node scripts/montar.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -13,16 +13,20 @@ import { tabelaMeta } from './metadados'
 import { dia, novoId } from './datas'
 import { planoPorId } from '../data/seed'
 import { TITULO_MESTRE } from '../data/edicao'
+import { podePortal } from './permissoes'
+import { pode, quemE, type Quem } from './regras'
+import { igual } from './igual'
 
 type Efeitos = (keyof Banco)[]
-interface Operacao<A> { efeitos: Efeitos | ((a: A, b: Banco) => Efeitos); fazer: (b: Banco, a: A, eu: Membro) => Banco; soExemplo?: boolean }
-const op = <A,>(efeitos: Operacao<A>['efeitos'], fazer: Operacao<A>['fazer'], soExemplo = false): Operacao<A> => ({ efeitos, fazer, soExemplo })
+type Pode = (q: Quem) => boolean
+interface Operacao<A> { efeitos: Efeitos | ((a: A, b: Banco) => Efeitos); fazer: (b: Banco, a: A, eu: Membro) => Banco; soExemplo?: boolean; pode?: Pode }
+const op = <A,>(efeitos: Operacao<A>['efeitos'], fazer: Operacao<A>['fazer'], soExemplo = false, quem?: Pode): Operacao<A> => ({ efeitos, fazer, soExemplo, pode: quem })
 const com = <T extends { id: string }>(l: T[], id: string, b: Banco, f: (x: T) => Banco) => { const x = l.find((y) => y.id === id); return x ? f(x) : b }
 const viraProjeto = (b: Banco, a: { id: string; mudanca: Partial<Chamado> }) => a.mudanca.status === 'entregue' && b.chamados.some((c) => c.id === a.id && c.tipo === 'sob_medida' && c.status !== 'entregue')
 const acaoDe = (tabela: string, acao: string) => COMPORTAMENTO[tabela]?.acoes.find((a) => a.id === acao && !a.soAbre)
 
 export const OPERACOES = {
-  usarArtigo: op<{ id: string }>(['artigos'], (b, { id }) => ({ ...b, artigos: b.artigos.map((x) => (x.id === id ? { ...x, usos: x.usos + 1 } : x)) })),
+  usarArtigo: op<{ id: string }>(['artigos'], (b, { id }) => ({ ...b, artigos: b.artigos.map((x) => (x.id === id ? { ...x, usos: x.usos + 1 } : x)) }), false, (q) => q.eu.tipo === 'interno' && pode(q, 'artigos', 'ler')),
   gerarFaturas: op<{ competencia: string; vencimento: string }>(['contratos'], (b, a) => gerarFaturas(b, a.competencia, a.vencimento)),
   aceitarProposta: op<{ id: string }>(EFEITOS_ACEITE, (b, { id }, eu) => com(b.propostas, id, b, (p) => aceitarProposta(b, p, eu.nome))),
   colocarNoAr: op<{ id: string }>(['agentes', 'versoes'], (b, { id }) => com(b.implantacoes, id, b, (i) => colocarNoAr(b, i))),
@@ -35,7 +39,7 @@ export const OPERACOES = {
     agentes: b.agentes.map((a) => (a.id === i.agenteId && a.status === 'rascunho' ? { ...a, status: 'teste' } : a)),
   }))),
   andarProblema: op<{ id: string; status: StatusProblema }>(['chamados', 'mensagens'], (b, { id, status }) => com(b.problemas, id, b, (p) => andarProblema(b, p, status))),
-  passarAuditor: op<{ conversas: string[] }>(['avaliacoes'], (b, { conversas }) => ({ ...b, avaliacoes: [...b.conversas.filter((c) => conversas.includes(c.id) && !b.avaliacoes.some((a) => a.conversaId === c.id)).map((c) => auditar(b, c)), ...b.avaliacoes] })),
+  passarAuditor: op<{ conversas: string[] }>(['avaliacoes'], (b, { conversas }) => ({ ...b, avaliacoes: [...b.conversas.filter((c) => conversas.includes(c.id) && !b.avaliacoes.some((a) => a.conversaId === c.id)).map((c) => auditar(b, c)), ...b.avaliacoes] }), false, (q) => q.eu.tipo === 'interno' && pode(q, 'avaliacoes', 'editar')),
   aprovarSugestao: op<{ id: string; texto: string }>(EFEITOS_SUGESTAO, (b, { id, texto }, eu) => com(b.avaliacoes, id, b, (av) => aprovarSugestao(b, av, texto, eu.nome, eu.id))),
   criarConta: op<{ conta: Conta }>(['contratos'], (b, { conta }) => ({ ...b, contas: [...b.contas, conta], contratos: [...b.contratos, { id: novoId('ct'), contaId: conta.id, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] })),
   contratarPlano: op<{ planoId: string; modeloId?: string }>(EFEITOS_CONTRATAR, (b, a, eu) => { const p = planoPorId(a.planoId); return p ? contratarPlano(b, eu, p, a.modeloId) : b }),
@@ -43,7 +47,7 @@ export const OPERACOES = {
     const conta = b.contas.find((c) => c.id === eu.contaId), m = b.modelosagente.find((x) => x.id === modeloId)
     if (!conta || !m) return b
     return { ...b, oportunidades: [{ id: novoId('op'), titulo: m.nome, modeloId, contaId: conta.id, empresa: conta.nome.replace(/ \(exemplo\)$/, ''), contato: eu.nome, email: eu.email, etapa: 'lead', valorMensal: 0, origem: 'cadastro', equipeId: 'eq-comercial', criadaEm: dia(0) }, ...b.oportunidades] }
-  }),
+  }, false, (q) => q.eu.tipo === 'cliente' && podePortal(q.eu.papel, 'contratar')),
   mudarContrato: op<{ id: string; mudanca: Partial<Contrato> }>(EFEITOS_ASSINATURA, (b, { id, mudanca }) => com(b.contratos, id, b, (c) => mudarContrato(b, c, mudanca))),
   encaminharLead: op<{ id: string }>(['oportunidades', 'contatos'], (b, { id }, eu) => com(b.leadsmkt, id, b, (l) => encaminhar(b, l, eu, novoId))),
   // Botões rápidos dos painéis (lib/acoes.ts)
@@ -60,3 +64,12 @@ export type NomeOperacao = keyof typeof OPERACOES
 export type DadosDe<K extends NomeOperacao> = (typeof OPERACOES)[K] extends Operacao<infer A> ? A : never
 export const efeitosDe = (nome: NomeOperacao, dados: unknown, b: Banco): Efeitos => { const e = OPERACOES[nome].efeitos; return typeof e === 'function' ? (e as (a: unknown, b: Banco) => Efeitos)(dados, b) : e }
 export const fazerOperacao = (nome: NomeOperacao, b: Banco, dados: unknown, eu: Membro): Banco => (OPERACOES[nome] as Operacao<unknown>).fazer(b, dados, eu)
+
+// O que a automação mexe sozinha não passa pelo Painel de Acessos. Então toda operação precisa mexer também em alguma coisa
+// que passa (a proposta, o contrato, o chamado) ou dizer quem pode. Sem isto, repetir uma ação já feita furaria a regra.
+export function porqueNaoOpera(nome: NomeOperacao, antes: Banco, depois: Banco, dados: unknown, eu: Membro): string | null {
+  const o = OPERACOES[nome] as Operacao<unknown>
+  if (o.pode) return o.pode(quemE(antes, eu)) ? null : 'O seu acesso não permite isso.'
+  const sozinho = new Set<keyof Banco>(efeitosDe(nome, dados, antes))
+  return (Object.keys(depois) as (keyof Banco)[]).some((t) => !sozinho.has(t) && antes[t] !== depois[t] && !igual(antes[t], depois[t])) ? null : 'Isso não dá para fazer agora. Confira se alguém já fez.'
+}
