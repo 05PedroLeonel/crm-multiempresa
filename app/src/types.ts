@@ -15,7 +15,11 @@ export interface Conta {
   codigoConvite: string
   documento?: string
   observacao?: string
+  segmento?: Segmento // muda os cuidados do agente (saúde, jurídico, investimento…)
+  guardaDias?: number // por quanto tempo guardamos as conversas. Vazio = o padrão da LN
 }
+
+export type Segmento = 'saude' | 'juridico' | 'investimentos' | 'educacao' | 'pet' | 'hospedagem' | 'loja' | 'servicos'
 
 // O que a equipe recebe. Sem fila, ela não aparece como destino de chamado nem de ocorrência.
 export interface FilaEquipe {
@@ -69,6 +73,7 @@ export interface Oportunidade {
   planoId?: string
   origem: 'cadastro' | 'indicacao' | 'site' | 'manual' | 'anuncio'
   campanhaId?: string // veio de qual campanha
+  modeloId?: string // qual agente a empresa quer: é assim que sabemos o que vale construir
   donoId?: string
   equipeId?: string // fila da equipe enquanto não tem dono
   criadaEm: string
@@ -84,12 +89,17 @@ export interface Contrato {
   inicio: string
   valorMensal: number
   desconto: number
+  implantacao?: number // cobrado uma vez só
+  implantacaoCobrada?: boolean
   fim?: string
   renovacaoAutomatica?: boolean
   assinaturas?: { nome: string; papel: string; quando: string }[]
 }
 
 export type Canal = 'whatsapp' | 'crm' | 'site' | 'crm+whatsapp'
+
+// rascunho = sendo montado · teste = pronto para o cliente experimentar · ativo = no ar
+export type StatusAgente = 'rascunho' | 'teste' | 'ativo' | 'pausado'
 
 export interface Agente {
   id: string
@@ -98,12 +108,250 @@ export interface Agente {
   planoId: string
   nome: string
   canal: Canal
-  status: 'ativo' | 'ativando' | 'pausado'
+  status: StatusAgente
   chave: string
-  modelo?: string
-  promptVersao?: number
-  tom?: string
+  chaveTrocadaEm?: string
+  modeloId?: string // de qual modelo de agente ele foi copiado
+  externo?: boolean // roda no código de outro sistema: aqui só chega o que ele avisa pelo contrato de integração
+  versao: number // a que está no ar (0 = nenhuma ainda)
+  modelo: string // modelo de IA da versão no ar. É configuração, nunca fica fixo no código
   horario?: string
+  limiteGasto: number // R$ por mês em IA e WhatsApp. Chegou nele, o agente para e chama uma pessoa
+  pausadoPor?: 'ln' | 'cliente' | 'limite'
+  ultimoSinal?: string // último aviso que ele mandou para o CRM
+}
+
+// ---------------- Motor de agentes ----------------
+export type FerramentaId = 'consultar_agenda' | 'marcar_horario' | 'buscar_produto' | 'montar_orcamento' | 'gerar_cobranca' | 'abrir_chamado' | 'chamar_pessoa'
+
+export interface ItemBase { id: string; titulo: string; texto: string }
+
+// Tudo que muda o jeito de o agente responder fica na versão
+export interface ConfigAgente {
+  instrucoes: string
+  tom: string
+  modelo: string
+  horario: string
+  ferramentas: FerramentaId[]
+  transferir: string // quando chamar uma pessoa, além dos casos fixos
+  base: ItemBase[]
+}
+
+export interface VersaoAgente extends ConfigAgente {
+  id: string
+  agenteId: string
+  contaId: string
+  numero: number
+  situacao: 'rascunho' | 'publicada' | 'anterior'
+  autor: string
+  motivo: string
+  criadaEm: string
+  publicadaEm?: string
+  resultado?: { certos: number; total: number }
+}
+
+export interface CasoTeste {
+  id: string
+  agenteId: string
+  contaId: string
+  pergunta: string
+  espera: 'responder' | 'transferir' | 'recusar' | 'agendar'
+  deve: string[] // palavras que precisam aparecer na resposta
+}
+
+export interface ModeloAgente {
+  id: string
+  nome: string
+  resumo: string
+  paraQuem: string
+  interno: boolean // trabalha para a LN, não é vendido
+  dificuldade: 'simples' | 'media' | 'alta'
+  situacao: 'pronto' | 'construindo' | 'planejado'
+  ordem: number
+  planoId: string
+  implantacao: number // sugestão de valor único
+  prazoDias: number
+  instrucoes: string
+  ferramentas: FerramentaId[]
+  checklist: string[]
+  testes: Pick<CasoTeste, 'pergunta' | 'espera' | 'deve'>[]
+  medidas: string[] // como o cliente vê que valeu a pena
+}
+
+export type ResultadoExecucao = 'respondida' | 'transferida' | 'recusada' | 'erro'
+
+// Cada resposta de um agente, do jeito que ele manda pelo contrato de integração
+export interface Execucao {
+  id: string
+  chaveUnica: string // o mesmo aviso duas vezes conta uma vez só
+  contaId: string
+  agenteId: string
+  conversaId?: string
+  quando: string
+  versao: number
+  modelo: string
+  tokensEntrada: number
+  tokensCache: number
+  tokensSaida: number
+  mensagensWhats: number // três balões = três mensagens cobradas
+  custo: number
+  duracaoMs: number
+  resultado: ResultadoExecucao
+  ferramentas: FerramentaId[]
+}
+
+// Fila de trabalho: o que falhou tenta de novo sozinho e, se não der, para aqui até alguém ver
+export interface EventoFila {
+  id: string
+  chaveUnica: string
+  contaId: string
+  agenteId?: string
+  tipo: 'mensagem_recebida' | 'enviar_mensagem' | 'consultar_agenda' | 'lembrete' | 'cobranca'
+  detalhe: string
+  erro: string
+  criadoEm: string
+  tentativas: number
+  situacao: 'tentando' | 'parado' | 'resolvido' | 'descartado'
+  proximaEm?: string
+  resolvidoPor?: string
+  repetidos: number // quantas vezes o mesmo aviso chegou e foi ignorado
+}
+
+// ---------------- Conversas ----------------
+export type MotivoTransferencia = 'pediu_pessoa' | 'nao_soube' | 'assunto_sensivel' | 'reclamacao' | 'erro' | 'limite'
+export type SituacaoConversa = 'agente' | 'esperando' | 'pessoa' | 'encerrada'
+
+export interface Conversa {
+  id: string
+  contaId: string
+  agenteId: string
+  pessoa: string
+  telefone: string
+  canal: 'whatsapp' | 'site' | 'crm'
+  situacao: SituacaoConversa
+  motivo?: MotivoTransferencia
+  assumidaPor?: string // membro da empresa do cliente ou da LN
+  contatoId?: string
+  iniciadaEm: string
+  ultimaEm: string
+  ultimaDoClienteEm: string // abre a janela de 24 horas do WhatsApp
+  transferidaEm?: string
+  autorizou?: string // quando a pessoa aceitou receber mensagem nossa
+  pediuParar?: string
+  nota?: number
+  agendamentoId?: string
+}
+
+export interface Fala {
+  id: string
+  conversaId: string
+  contaId: string
+  de: 'cliente' | 'agente' | 'pessoa' | 'nota' | 'sistema'
+  autor: string
+  texto: string
+  quando: string
+  tipo?: 'texto' | 'audio' | 'imagem'
+  modeloMsgId?: string // mensagem com modelo aprovado pela Meta
+}
+
+export interface ModeloMensagem {
+  id: string
+  contaId: string
+  nome: string
+  categoria: 'utilidade' | 'marketing'
+  texto: string
+  situacao: 'em_analise' | 'aprovado' | 'reprovado'
+}
+
+export interface RespostaPronta { id: string; contaId: string; titulo: string; texto: string }
+
+// Nota do auditor. Ele só sugere: quem aprova é uma pessoa
+export interface Avaliacao {
+  id: string
+  conversaId: string
+  contaId: string
+  agenteId: string
+  nota: number // 1 a 5
+  achados: string[]
+  sugestao?: { titulo: string; texto: string; pergunta: string }
+  situacao: 'nova' | 'aprovada' | 'descartada'
+  criadaEm: string
+  revisadaPor?: string
+}
+
+// ---------------- Agenda ----------------
+// Horários sempre no relógio do cliente (AAAA-MM-DDTHH:mm), sem converter fuso
+export interface ServicoAgenda { id: string; nome: string; duracaoMin: number; preco?: number }
+export interface UnidadeAgenda { id: string; nome: string; endereco: string }
+export interface ProfissionalAgenda {
+  id: string
+  nome: string
+  unidadeId: string
+  servicos: string[]
+  horarios: { dia: number; de: string; ate: string }[] // dia 0 = domingo
+}
+
+export interface Agenda {
+  id: string
+  contaId: string
+  agenteId?: string
+  fuso: string
+  passoMin: number // de quanto em quanto tempo oferece horário
+  folgaMin: number // descanso entre um atendimento e outro
+  antecedenciaHoras: number
+  ateDias: number
+  seguraMin: number // quanto tempo o horário fica reservado durante a conversa
+  cancelarHoras: number
+  lembreteHoras: number
+  politica: string
+  foraDoAr?: boolean // a agenda externa caiu: o agente não promete horário
+  servicos: ServicoAgenda[]
+  unidades: UnidadeAgenda[]
+  profissionais: ProfissionalAgenda[]
+  feriados: { data: string; nome: string }[]
+}
+
+export type StatusAgendamento = 'reservado' | 'marcado' | 'confirmado' | 'atendido' | 'faltou' | 'cancelado'
+
+export interface Agendamento {
+  id: string
+  contaId: string
+  servicoId: string
+  profissionalId: string
+  pessoa: string
+  telefone: string
+  inicio: string
+  fim: string
+  status: StatusAgendamento
+  seguraAte?: string // só na reserva
+  origem: 'agente' | 'pessoa'
+  criadoEm: string
+  conversaId?: string
+  remarcacoes: number
+  daEspera?: boolean // vaga cancelada que foi para quem esperava
+  lembreteEm?: string
+}
+
+export interface EsperaAgenda {
+  id: string
+  contaId: string
+  servicoId: string
+  profissionalId?: string
+  pessoa: string
+  telefone: string
+  periodo: 'manha' | 'tarde' | 'qualquer'
+  situacao: 'esperando' | 'encaixado' | 'desistiu'
+  criadoEm: string
+}
+
+// ---------------- Dados pessoais ----------------
+export interface Fornecedor {
+  id: string
+  nome: string
+  paraQue: string
+  dados: string
+  onde: string
+  situacao: 'em_uso' | 'previsto'
 }
 
 export interface Consumo {
@@ -117,6 +365,10 @@ export interface Consumo {
   tokensSaida: number
   custoIA: number
   custoWhats: number
+  conversas: number
+  resolvidas: number // sem precisar de pessoa
+  erros: number
+  tempoMs: number // tempo médio até responder
 }
 
 // triagem = ninguém pegou · desenvolvimento = alguém está cuidando · aguardando = falta o solicitante responder
@@ -179,8 +431,10 @@ export interface Fatura {
   valor: number
   status: 'aberta' | 'paga' | 'vencida'
   vencimento: string
-  itens: string[]
+  itens: ItemFatura[]
 }
+
+export interface ItemFatura { nome: string; valor: number }
 
 export type EtapaContato = 'novo' | 'conversando' | 'proposta' | 'cliente' | 'perdido'
 
@@ -193,6 +447,8 @@ export interface Contato {
   etapa: EtapaContato
   criadoPor: string
   atualizadoEm: string
+  autorizou?: string // quando aceitou receber mensagem
+  pediuParar?: string // não mandamos mais nada
 }
 
 export interface Venda {
@@ -252,8 +508,10 @@ export interface Proposta {
   numero: string
   oportunidadeId: string
   empresa: string
-  itens: { planoId: string; qtd: number }[]
+  itens: { planoId: string; qtd: number; modeloId?: string }[]
   desconto: number
+  implantacao?: number // valor único
+  piloto?: { meta: string; alvo: number; medida: MedidaPiloto; dias: number }
   validade: string
   status: 'rascunho' | 'enviada' | 'aceita' | 'recusada'
   donoId?: string
@@ -307,6 +565,8 @@ export interface Custo {
   desde: string
 }
 
+export type MedidaPiloto = 'marcados' | 'resolvidas' | 'conversas'
+
 export interface Implantacao {
   id: string
   contaId: string
@@ -316,6 +576,12 @@ export interface Implantacao {
   responsavelId?: string
   checklist: { item: string; feito: boolean }[]
   criadaEm: string
+  prazo: string
+  publicadaEm?: string
+  // Só o cliente aprova, pelo portal
+  homologacao?: { situacao: 'pedida' | 'aprovada' | 'ajustes'; quando: string; por?: string; comentario?: string }
+  acompanhamento?: { dia: number; item: string; feito: boolean }[] // primeiros dias no ar
+  piloto?: { meta: string; alvo: number; medida: MedidaPiloto; inicio: string; fim: string; resultado?: 'atingiu' | 'nao_atingiu' }
 }
 
 export interface Incidente {
@@ -327,6 +593,11 @@ export interface Incidente {
   descricao: string
   resolvido: boolean
   responsavelId?: string
+  // Roteiro: pausar, avisar, corrigir e registrar
+  vezes?: number // o mesmo erro de novo soma aqui, não abre outro
+  aviso?: { texto: string; quando: string } // o que o cliente lê no portal
+  correcao?: string // a causa e o que mudou
+  resolvidoEm?: string
 }
 
 export interface Configuracoes {
@@ -341,6 +612,14 @@ export interface Configuracoes {
     ajudaPara: string[] // equipes para quem qualquer colaborador pode abrir ocorrência, mesmo sem outro acesso
   }
   marketing: ConfigMarketing
+  agentes: {
+    avisosFranquia: [number, number] // avisa o cliente e a LN ao passar destas partes (%)
+    limitePadrao: number // limite de gasto de um agente novo, em R$ por mês
+    guardaDias: number // conversas e execuções apagadas depois disso
+    horaSuporte: number // R$ por hora de gente, para a margem
+    horasPorChamado: number
+    avisoIA: string // primeira frase de toda conversa
+  }
 }
 
 // ---------------- Marketing e tráfego pago ----------------
@@ -558,6 +837,20 @@ export interface Banco {
   custos: Custo[]
   implantacoes: Implantacao[]
   incidentes: Incidente[]
+  modelosagente: ModeloAgente[]
+  versoes: VersaoAgente[]
+  testes: CasoTeste[]
+  execucoes: Execucao[]
+  eventos: EventoFila[]
+  conversas: Conversa[]
+  falas: Fala[]
+  modelosmsg: ModeloMensagem[]
+  prontas: RespostaPronta[]
+  avaliacoes: Avaliacao[]
+  agendas: Agenda[]
+  agendamentos: Agendamento[]
+  esperas: EsperaAgenda[]
+  fornecedores: Fornecedor[]
   projetos: ProjetoMkt[]
   campanhas: Campanha[]
   conjuntos: ConjuntoAnuncios[]

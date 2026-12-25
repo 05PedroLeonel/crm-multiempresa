@@ -1,14 +1,19 @@
 """Calcula a média de custo, tokens e margem de cada plano.
-Preços pesquisados em 21/12/2026 (ver docs/precos.md). Rode: python3 scripts/calcular_planos.py
+Preços conferidos em 25/12/2026 (ver docs/precos.md). Rode: python3 scripts/calcular_planos.py
 """
 import json, pathlib
 
 DOLAR = 5.77                      # fechamento 15/12/2026
-MODELOS = {                       # US$ por milhão de tokens: entrada, saída, entrada em cache
-    "haiku":  {"nome": "Claude Haiku 5.5",  "in": 0.10, "out": 0.50, "cache": 0.01},
-    "sonnet": {"nome": "Claude Sonnet 5.5", "in": 2.00, "out": 10.00, "cache": 0.10},
+# Trocar de modelo é mudar aqui: nome, código na API e preço. Nenhuma tela tem o nome escrito à mão.
+MODELOS = {                       # US$ por milhão de tokens: entrada, saída, entrada em cache (prompts de até 100 mil tokens)
+    "haiku":  {"nome": "Claude Haiku 5.5",  "api": "claude-haiku-5-5",  "in": 0.10, "out": 0.50, "cache": 0.01},
+    "sonnet": {"nome": "Claude Sonnet 5.6", "api": "claude-sonnet-5-6", "in": 2.00, "out": 10.00, "cache": 0.10},
 }
-WHATSAPP_USD = 0.0068             # mensagem de atendimento/utilitária no Brasil
+# Tabela da Meta em reais, valendo desde 01/10/2026. As 1.000 primeiras mensagens de atendimento de cada número,
+# por mês, são grátis; a conta abaixo não desconta isso, para ficar no pior caso.
+WHATSAPP_BRL = 0.0350             # atendimento e utilidade
+WHATSAPP_MARKETING_BRL = 0.3217   # campanha, retomada de venda
+WHATSAPP_GRATIS_MES = 1000
 IMPOSTO_TAXAS = 0.12              # suposição: imposto + taxa de cobrança (confirmar com contador)
 # Plataforma fixa: Supabase Pro US$25 + servidor dos agentes ~US$20 (suposição), rateada por 20 contas
 PLATAFORMA_BRL_MES = (25 + 20) * DOLAR
@@ -30,7 +35,7 @@ def perfil(etapas, whatsapp):
         "em_cache": round(sum(f * c for _, f, _, c, _ in etapas)),
         "saida": round(sum(f * o for _, f, _, _, o in etapas)),
     }
-    wa = WHATSAPP_USD * DOLAR if whatsapp else 0.0
+    wa = WHATSAPP_BRL if whatsapp else 0.0
     return ia, wa, tokens
 
 
@@ -61,6 +66,14 @@ PLANOS = [
 ]
 EXCEDENTE = {"crm_site": 0.05, "whatsapp": 0.15}  # preço por resposta acima da franquia
 
+# Implantação: valor único, cobrado quando a proposta é aceita. Horas e valor da hora são suposições.
+HORA_EQUIPE = 40                  # R$ por hora de quem monta e dá suporte
+IMPLANTACAO = {                   # dificuldade: horas de trabalho, preço sugerido
+    "simples": {"horas": 5, "preco": 390},
+    "media": {"horas": 12, "preco": 890},
+    "alta": {"horas": 25, "preco": 1890},
+}
+
 
 def calcular():
     saida = []
@@ -89,9 +102,10 @@ if __name__ == "__main__":
     base = pathlib.Path(__file__).resolve().parent.parent
     destino = base / "app" / "src" / "data"
     destino.mkdir(parents=True, exist_ok=True)
-    meta = {"dolar": DOLAR, "whatsapp_usd": WHATSAPP_USD, "imposto_taxas": IMPOSTO_TAXAS,
+    meta = {"dolar": DOLAR, "whatsapp_brl": WHATSAPP_BRL, "whatsapp_marketing_brl": WHATSAPP_MARKETING_BRL,
+            "whatsapp_gratis_mes": WHATSAPP_GRATIS_MES, "hora_equipe": HORA_EQUIPE, "implantacao": IMPLANTACAO, "imposto_taxas": IMPOSTO_TAXAS,
             "plataforma_brl_mes": round(PLATAFORMA_BRL_MES, 2), "contas_rateio": CONTAS_RATEIO,
-            "excedente": EXCEDENTE, "modelos": MODELOS, "data_precos": "2026-12-21"}
+            "excedente": EXCEDENTE, "modelos": MODELOS, "data_precos": "2026-12-25"}
     (destino / "planos.json").write_text(json.dumps({"meta": meta, "planos": planos}, ensure_ascii=False, indent=2))
     for p in planos:
         print(f'{p["nome"]:18} preço R${p["preco_mensal"]:>5}  IA/resp R${p["custo_ia_por_resposta"]:.4f}  '
@@ -102,14 +116,14 @@ if __name__ == "__main__":
 def escrever_doc(planos, meta, base):
     def r(v, casas=2):
         return 'R$ ' + f'{v:,.{casas}f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+    num = lambda v: f'{v:.2f}'.replace('.', ',')
     linhas = [
         '# Planos: média de tokens, custo e margem', '',
         'Gerado por `scripts/calcular_planos.py`. Para mudar um número, edite o script e rode de novo.', '',
         '## Premissas', '',
         f'- Dólar: R$ {meta["dolar"]:.2f} (fechamento de 15/12/2026)'.replace('.', ','),
-        '- Claude Haiku 5.5: US$ 0,10 entrada / US$ 0,50 saída / US$ 0,01 em cache (por milhão de tokens)',
-        '- Claude Sonnet 5.5: US$ 2 entrada / US$ 10 saída / US$ 0,10 em cache (por milhão de tokens)',
-        '- WhatsApp (Brasil): US$ 0,0068 por mensagem de atendimento/utilitária (Meta cobra por mensagem desde 01/10/2026)',
+        *[f'- {m["nome"]}: US$ {num(m["in"])} entrada / US$ {num(m["out"])} saída / US$ {num(m["cache"])} em cache (por milhão de tokens)' for m in MODELOS.values()],
+        f'- WhatsApp (Brasil): {r(WHATSAPP_BRL, 4)} por mensagem de atendimento ou utilidade e {r(WHATSAPP_MARKETING_BRL, 4)} por mensagem de marketing. A Meta cobra por mensagem desde 01/10/2026, e as {WHATSAPP_GRATIS_MES} primeiras de atendimento de cada número são grátis no mês (não descontadas aqui)',
         f'- Plataforma: {r(meta["plataforma_brl_mes"])} por mês (Supabase Pro + servidor dos agentes), dividida por {meta["contas_rateio"]} contas',
         f'- Imposto + taxa de cobrança: {int(meta["imposto_taxas"]*100)}% do preço (suposição — confirmar com contador)',
         '- Custo calculado com a franquia usada inteira (pior caso). Tamanho das conversas é estimativa até o CRM medir de verdade.',
@@ -133,9 +147,23 @@ def escrever_doc(planos, meta, base):
             f'- **Custo total: {r(p["custo_total_mes"])} · Margem: {r(p["margem_mes"])} ({str(p["margem_pct"]).replace(".", ",")}%)**', '',
         ]
     linhas += [
+        '## Quando o agente responde em vários balões', '',
+        'Cada balão no WhatsApp é uma mensagem cobrada. A conta acima usa um balão por resposta. Se virar três:', '',
+        '| Plano | Margem com 1 balão | Margem com 3 balões |', '|---|---|---|',
+        *[f'| {p["nome"]} | {r(p["margem_mes"])} | {r(p["margem_mes"] - 2 * p["respostas_incluidas"] * p["custo_whatsapp_por_resposta"])} |' for p in planos if p['whatsapp']], '',
+        'Por isso o agente junta as mensagens que chegam seguidas e responde uma vez só.', '',
+        '## Implantação (valor único)', '',
+        f'Sugestão, ainda sem confirmação. Horas estimadas e {r(HORA_EQUIPE)} por hora de quem monta.', '',
+        '| Dificuldade | Horas | Custo | Preço sugerido |', '|---|---|---|---|',
+        *[f'| {n} | {i["horas"]} | {r(i["horas"] * HORA_EQUIPE)} | {r(i["preco"])} |' for n, i in [("Simples", IMPLANTACAO["simples"]), ("Média", IMPLANTACAO["media"]), ("Alta", IMPLANTACAO["alta"])]], '',
         '## uAIInvest (parceiro fundador)', '',
         'Contrato normal com 100% de desconto na mensalidade. O consumo é medido igual ao de qualquer cliente,',
         'para saber o custo real. Gratuidade combinada por escrito com os sócios.', '',
+    ]
+    linhas += [
+        '## De onde vêm os preços', '',
+        '- Claude: https://platform.claude.com/docs/en/about-claude/pricing',
+        '- WhatsApp, tabela em reais: https://wabaindex.com/learn/whatsapp-api-pricing-brazil (confira na página da Meta antes de fechar contrato: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)', '',
     ]
     (base / 'docs' / 'precos.md').write_text('\n'.join(linhas), encoding='utf-8')
 

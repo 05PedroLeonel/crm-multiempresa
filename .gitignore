@@ -4,3 +4,4 @@ app/dist/
 *.local
 .env
 .env.*
+__pycache__/

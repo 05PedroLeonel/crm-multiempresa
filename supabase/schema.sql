@@ -2,6 +2,7 @@
 -- CRM da LN — banco de dados (para o Supabase, quando sair da maquete)
 -- Ainda NÃO está em uso: a maquete guarda os dados no navegador.
 -- Para usar: no Supabase, abrir "SQL Editor", colar este arquivo e rodar.
+-- Depois, do mesmo jeito, o operacao.sql (agentes, conversas, agenda e integração).
 --
 -- Mesmo modelo do Painel de Acessos (inspirado no Dynamics 365):
 --  • Equipes têm acessos (aplicativos, tabelas, campos) guardados em JSON.
@@ -18,7 +19,7 @@ create type tipo_conta as enum ('principal', 'parceiro', 'cliente', 'direto');
 create type papel_cliente as enum ('admin_cliente', 'gestor', 'operador', 'leitura');
 create type status_membro as enum ('ativo', 'pendente', 'bloqueado');
 create type status_contrato as enum ('rascunho', 'enviado', 'assinado', 'encerrado');
-create type status_agente as enum ('ativando', 'ativo', 'pausado');
+create type status_agente as enum ('rascunho', 'teste', 'ativo', 'pausado');
 -- triagem = aguardando atendimento · desenvolvimento = em atendimento · aguardando = aguardando solicitante · entregue = resolvido
 create type status_chamado as enum ('triagem', 'desenvolvimento', 'aguardando', 'proposta', 'aprovado', 'entregue', 'recusado');
 create type status_problema as enum ('identificado', 'aguardando', 'assistida', 'resolvido');
@@ -35,6 +36,8 @@ create table contas (
   dono_id uuid,                                  -- responsável da LN
   codigo_convite text unique,
   observacao text,
+  segmento text,                                 -- saúde, jurídico... decide o que o agente nunca responde
+  guarda_dias int check (guarda_dias between 7 and 3650), -- por quanto tempo guardar as conversas. Vazio = o padrão da LN
   criada_em timestamptz not null default now()
 );
 
@@ -89,6 +92,7 @@ create table planos (
   id text primary key, grupo text not null, nome text not null, inclui text not null,
   preco_mensal numeric(10,2) not null, respostas_incluidas int not null default 0,
   whatsapp boolean not null default false,
+  preco_excedente numeric(8,4) not null default 0, -- cada resposta além da franquia
   custo_estimado numeric(10,2),                   -- campo sensível
   ativo boolean not null default true
 );
@@ -100,6 +104,7 @@ create table oportunidades (
   etapa etapa_oportunidade not null default 'lead',
   valor_mensal numeric(10,2) not null default 0,  -- campo sensível
   plano_id text references planos(id),
+  modelo_id text,                                 -- que agente a empresa quer (operacao.sql)
   origem text not null default 'manual',
   dono_id uuid references membros(id),
   equipe_id uuid references equipes(id),          -- fila enquanto não tem dono
@@ -113,37 +118,55 @@ create table contratos (
   plano_id text references planos(id),
   titulo text not null,
   status status_contrato not null default 'rascunho',
-  inicio date not null default current_date,
-  valor_mensal numeric(10,2) not null default 0,  -- campo sensível
-  desconto numeric(4,3) not null default 0,
-  arquivo_url text
+  inicio date not null default current_date, fim date, renovacao_automatica boolean not null default true,
+  valor_mensal numeric(10,2) not null default 0 check (valor_mensal >= 0),  -- campo sensível
+  desconto numeric(4,3) not null default 0 check (desconto between 0 and 1),
+  implantacao numeric(10,2) check (implantacao >= 0),                       -- valor único, campo sensível
+  implantacao_cobrada boolean not null default false,
+  arquivo_url text,
+  unique (id, conta_id)
 );
 
+-- A dupla (id, conta_id) é repetida em toda tabela que aponta para o agente: assim nem um erro do servidor
+-- consegue ligar o agente de uma empresa a dados de outra.
 create table agentes (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
-  contrato_id uuid not null references contratos(id),
+  contrato_id uuid not null,
   plano_id text not null references planos(id),
+  modelo_id text,                                 -- de qual modelo foi copiado (operacao.sql)
   nome text not null,
   canal text not null check (canal in ('whatsapp', 'crm', 'site', 'crm+whatsapp')),
-  status status_agente not null default 'ativando',
-  chave_hash text not null unique,                -- a chave em si fica no cofre de segredos
-  criado_em timestamptz not null default now()
+  status status_agente not null default 'rascunho',
+  pausado_por text check (pausado_por in ('ln', 'cliente', 'limite')),
+  externo boolean not null default false,         -- roda em outro sistema: aqui só chega o que ele avisa
+  versao int not null default 0 check (versao >= 0), -- a que está no ar
+  modelo text not null default 'haiku',           -- modelo de IA: é configuração, não fica fixo no código
+  limite_gasto numeric(10,2) not null default 150 check (limite_gasto > 0), -- R$ em 30 dias, campo sensível
+  chave_hash text not null unique,                -- a chave em si aparece uma vez só e fica no cofre de quem usa
+  chave_trocada_em timestamptz, ultimo_sinal timestamptz,
+  criado_em timestamptz not null default now(),
+  unique (id, conta_id),
+  foreign key (contrato_id, conta_id) references contratos(id, conta_id),
+  check ((status = 'pausado') = (pausado_por is not null))
 );
 
+-- Um resumo por agente por dia. Fica para sempre (é a base da fatura); o detalhe de cada resposta
+-- está em "execucoes" e sai no prazo de guarda. Só o servidor grava.
 create table consumo (
-  id bigint generated always as identity primary key,
   conta_id uuid not null references contas(id),
-  agente_id uuid not null references agentes(id),
-  quando timestamptz not null default now(),
-  modelo text not null,
-  respostas int not null default 1,
-  tokens_entrada int not null default 0, tokens_cache int not null default 0, tokens_saida int not null default 0,
+  agente_id uuid not null,
+  dia date not null,
+  respostas int not null default 0, conversas int not null default 0, resolvidas int not null default 0, erros int not null default 0,
+  tokens_entrada bigint not null default 0, tokens_cache bigint not null default 0, tokens_saida bigint not null default 0,
   mensagens_whatsapp int not null default 0,
   custo_ia numeric(12,6) not null default 0,       -- campo sensível
-  custo_whatsapp numeric(12,6) not null default 0  -- campo sensível
+  custo_whatsapp numeric(12,6) not null default 0, -- campo sensível
+  tempo_ms bigint not null default 0,              -- soma: dividir por "respostas"
+  primary key (agente_id, dia),
+  foreign key (agente_id, conta_id) references agentes(id, conta_id)
 );
-create index consumo_conta_quando on consumo (conta_id, quando);
+create index consumo_conta_dia on consumo (conta_id, dia);
 
 -- Numeração única: CH (cliente), OC (ocorrência interna) e PB (problema)
 create sequence numero_atendimento;
@@ -196,7 +219,7 @@ create table faturas (
   valor numeric(12,2) not null,                   -- campo sensível
   status text not null default 'aberta' check (status in ('aberta', 'paga', 'vencida')),
   vencimento date not null,
-  itens text[] not null default '{}',
+  itens jsonb not null default '[]',              -- [{"nome":"CRM Start","valor":97}]: sai de gerar_faturas(), nunca digitado
   unique (conta_id, competencia)
 );
 
@@ -207,17 +230,23 @@ create table contatos (
   nome text not null, telefone text,
   origem text not null default 'manual',
   etapa etapa_contato not null default 'novo',
-  criado_por_agente uuid references agentes(id),
-  atualizado_em timestamptz not null default now()
+  criado_por_agente uuid,
+  autorizou timestamptz, pediu_parar timestamptz,  -- quando aceitou receber mensagem e quando pediu para parar
+  chave_unica text,                                -- o mesmo aviso duas vezes cria um contato só
+  atualizado_em timestamptz not null default now(),
+  unique (id, conta_id), unique (conta_id, chave_unica),
+  foreign key (criado_por_agente, conta_id) references agentes(id, conta_id)
 );
 
 create table vendas (
   id uuid primary key default gen_random_uuid(),
   conta_id uuid not null references contas(id),
-  contato_id uuid references contatos(id),
+  contato_id uuid,
   descricao text not null, valor numeric(12,2) not null check (valor > 0),
   data date not null default current_date,
-  registrada_por text not null
+  registrada_por text not null,
+  chave_unica text, unique (conta_id, chave_unica),
+  foreign key (contato_id, conta_id) references contatos(id, conta_id)
 );
 
 create table auditoria (
@@ -229,6 +258,12 @@ create table auditoria (
   acao text not null,
   detalhe text not null default ''
 );
+
+-- Auditoria só cresce. Vale para todos, até para a chave do servidor.
+create or replace function auditoria_so_cresce() returns trigger
+language plpgsql as $$ begin raise exception 'A auditoria não muda nem é apagada'; end $$;
+create trigger so_cresce before update or delete on auditoria for each row execute function auditoria_so_cresce();
+create trigger so_cresce_tudo before truncate on auditoria for each statement execute function auditoria_so_cresce();
 
 -- ---------------- Funções de acesso ----------------
 create or replace function eu_id() returns uuid
@@ -445,7 +480,7 @@ create policy ln_oportunidades_apagar on oportunidades for delete using (alcanca
 create policy ln_contratos on contratos for select using (sou_interno() and alcanca(meu_nivel('contratos', 'ler'), dono_da_conta(conta_id)));
 -- Contrato nasce sozinho da venda (função do servidor). Quem edita envia, assina, renova e encerra.
 create policy ln_contratos_editar on contratos for update using (alcanca(meu_nivel('contratos', 'editar'), dono_da_conta(conta_id)));
-create trigger conferir before update on contratos for each row execute function conferir_mudanca('contratos', '', '', 'valor_mensal=contratos.valor,desconto=contratos.valor');
+create trigger conferir before update on contratos for each row execute function conferir_mudanca('contratos', '', '', 'valor_mensal=contratos.valor,desconto=contratos.valor,implantacao=contratos.valor');
 
 create policy ln_agentes on agentes for select using (sou_interno() and alcanca(meu_nivel('agentes', 'ler'), dono_da_conta(conta_id)));
 create policy ln_agentes_editar on agentes for update using (alcanca(meu_nivel('agentes', 'editar'), dono_da_conta(conta_id)));
@@ -454,7 +489,7 @@ create trigger conferir before update on agentes for each row execute function c
 create policy ln_consumo on consumo for select using (sou_interno() and alcanca(meu_nivel('consumo', 'ler'), dono_da_conta(conta_id)));
 
 create policy ln_faturas on faturas for select using (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id)));
-create policy ln_faturas_criar on faturas for insert with check (meu_nivel('faturas', 'criar') > 0);
+-- Fatura nasce de gerar_faturas() (operacao.sql): o valor sai do contrato e do consumo medido.
 create policy ln_faturas_editar on faturas for update using (alcanca(meu_nivel('faturas', 'editar'), dono_da_conta(conta_id)));
 create trigger conferir before update on faturas for each row execute function conferir_mudanca('faturas', '', '', 'valor=faturas.valor');
 
@@ -574,7 +609,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 create policy cli_conta on contas for select using (id = minha_conta());
 create policy cli_contratos on contratos for select using (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
-create policy cli_contratar on contratos for insert with check (conta_id = minha_conta() and meu_papel() = 'admin_cliente' and tipo = 'anexo' and status = 'enviado');
+-- Contratar passa por contratar_plano() (operacao.sql): preço e desconto vêm do catálogo, não da tela.
 create policy cli_agentes on agentes for select using (conta_id = minha_conta());
 create policy cli_consumo on consumo for select using (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
 create policy cli_chamados on chamados for select using (conta_id = minha_conta());
@@ -619,7 +654,8 @@ create table propostas (
   id uuid primary key default gen_random_uuid(),
   numero text not null unique,
   oportunidade_id uuid not null references oportunidades(id),
-  itens jsonb not null,                       -- [{ "plano_id": "...", "qtd": 1 }]
+  itens jsonb not null,                       -- [{ "plano_id": "...", "modelo_id": "...", "qtd": 1 }]
+  implantacao numeric(10,2) check (implantacao >= 0), piloto jsonb, -- {"meta":"...","alvo":60,"medida":"marcados","dias":30}
   desconto numeric(4,3) not null default 0 check (desconto between 0 and 1),
   validade date not null,
   status text not null default 'rascunho' check (status in ('rascunho', 'enviada', 'aceita', 'recusada')),
@@ -645,6 +681,7 @@ create table artigos (
 
 create table mensagens (
   id uuid primary key default gen_random_uuid(),
+  conta_id uuid not null references contas(id),     -- preenchida sozinha a partir do chamado
   chamado_id uuid not null references chamados(id) on delete cascade,
   autor_id uuid references membros(id),
   tipo text not null check (tipo in ('cliente', 'resposta', 'nota')),   -- nota = só a equipe vê
@@ -670,29 +707,47 @@ create table custos_fixos (
   valor_mensal numeric(10,2) not null, desde date not null default current_date
 );
 
+create or replace function conta_do_chamado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin select conta_id into new.conta_id from chamados where id = new.chamado_id; return new; end $$;
+create trigger conta_do_chamado before insert on mensagens for each row execute function conta_do_chamado();
+
 create table implantacoes (
   id uuid primary key default gen_random_uuid(),
-  conta_id uuid not null references contas(id), agente_id uuid references agentes(id),
+  conta_id uuid not null references contas(id), agente_id uuid,
   titulo text not null,
   etapa text not null default 'configurar' check (etapa in ('configurar', 'testar', 'homologar', 'publicado')),
   responsavel_id uuid references membros(id),
-  checklist jsonb not null default '[]',
-  criada_em timestamptz not null default now()
+  checklist jsonb not null default '[]',          -- [{"item":"Contrato e anexo assinados","feito":false}]
+  acompanhamento jsonb not null default '[]',     -- primeiros dias no ar
+  homologacao jsonb,                              -- {"situacao":"pedida|aprovada|ajustes","por":"...","quando":"...","comentario":"..."}: só o cliente decide
+  piloto jsonb, prazo date not null default (current_date + 15), publicada_em date,
+  criada_em timestamptz not null default now(),
+  foreign key (agente_id, conta_id) references agentes(id, conta_id)
 );
 
 create table incidentes (
   id uuid primary key default gen_random_uuid(),
-  agente_id uuid not null references agentes(id), conta_id uuid not null references contas(id),
+  agente_id uuid not null, conta_id uuid not null references contas(id),
   tipo text not null check (tipo in ('erro', 'lentidao', 'fora_do_ar', 'resposta_ruim')),
   descricao text not null, resolvido boolean not null default false,
   responsavel_id uuid references membros(id),   -- quem assumiu no painel
-  quando timestamptz not null default now()
+  quando timestamptz not null default now(),
+  -- Roteiro: pausar, avisar, corrigir e registrar
+  vezes int not null default 1,                 -- o mesmo erro de novo soma aqui, não abre outro
+  chaves text[] not null default '{}',          -- avisos já contados, para repetido não somar
+  aviso text, avisado_em timestamptz,           -- o que o cliente lê no portal
+  correcao text, resolvido_em timestamptz,      -- a causa e o que mudou
+  check (not resolvido or btrim(coalesce(correcao, '')) <> ''),
+  foreign key (agente_id, conta_id) references agentes(id, conta_id)
 );
 
 create table configuracoes (
   id int primary key default 1 check (id = 1),  -- uma linha só
   sla jsonb not null,                            -- { "alta": {"resposta": 2, "solucao": 24}, ... } em horas
-  politicas jsonb not null                       -- {"dois_fatores":true, ..., "ajuda_para":["<id da equipe>"]} = equipes para quem todo colaborador pode pedir ajuda
+  politicas jsonb not null,                      -- {"dois_fatores":true, ..., "ajuda_para":["<id da equipe>"]} = equipes para quem todo colaborador pode pedir ajuda
+  -- Regras gerais dos agentes e preços de fora: aviso de franquia (%), guarda (dias), limite padrão (R$), dólar, R$ por mensagem, US$ por milhão de tokens
+  agentes jsonb not null default '{"avisos_franquia":[80,100],"guarda_dias":180,"limite_padrao":150,"dolar":5.77,"whatsapp":0.035,"precos":{"haiku":{"entrada":0.10,"cache":0.01,"saida":0.50},"sonnet":{"entrada":2,"cache":0.10,"saida":10}}}'
 );
 
 alter table atividades enable row level security;
@@ -1115,7 +1170,7 @@ begin
     'clientes_ativos', (select count(*) from contas where status = 'ativa' and tipo <> 'principal'),
     'receita_mes', (select coalesce(sum(valor_mensal * (1 - desconto)), 0) from contratos where status = 'assinado'),
     'custos_fixos', (select coalesce(sum(valor_mensal), 0) from custos_fixos),
-    'custo_ia_whatsapp_30d', (select coalesce(sum(custo_ia + custo_whatsapp), 0) from consumo where quando >= now() - interval '30 days'),
+    'custo_ia_whatsapp_30d', (select coalesce(sum(custo_ia + custo_whatsapp), 0) from consumo where dia > current_date - 30),
     'anuncios_30d', (select coalesce(sum(gasto), 0) from desempenho_anuncios where data > current_date - 30),
     'anuncios_30d_com_imposto', (select coalesce(sum(gasto), 0) * (1 + imposto) from desempenho_anuncios where data > current_date - 30),
     'contatos_30d', (select count(*) from leads_mkt where recebido_em >= now() - interval '30 days'),
@@ -1162,27 +1217,36 @@ create view v_oportunidades as
     from oportunidades where sou_interno() and alcanca(meu_nivel('oportunidades', 'ler'), dono_id, equipe_id);
 
 create view v_contratos as
-  select id, conta_id, tipo, plano_id, titulo, status, inicio, arquivo_url,
+  select id, conta_id, tipo, plano_id, titulo, status, inicio, fim, renovacao_automatica, arquivo_url, implantacao_cobrada,
          case when not sou_interno() or meu_campo('contratos.valor') >= 2 then valor_mensal end as valor_mensal,
+         case when not sou_interno() or meu_campo('contratos.valor') >= 2 then implantacao end as implantacao,
          case when not sou_interno() or meu_campo('contas.desconto') >= 2 then desconto end as desconto
     from contratos
    where (sou_interno() and alcanca(meu_nivel('contratos', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
 
+-- O cliente vê o agente dele, sem limite de gasto nem de onde ele foi copiado
+create view v_agentes as
+  select id, conta_id, contrato_id, plano_id, nome, canal, status, pausado_por, externo, versao, ultimo_sinal, criado_em,
+         case when sou_interno() then modelo_id end as modelo_id, case when sou_interno() then modelo end as modelo,
+         case when sou_interno() and meu_campo('consumo.custo') >= 2 then limite_gasto end as limite_gasto
+    from agentes where (sou_interno() and alcanca(meu_nivel('agentes', 'ler'), dono_da_conta(conta_id))) or conta_id = minha_conta();
+
 create view v_consumo as
-  select id, conta_id, agente_id, quando, modelo, respostas, tokens_entrada, tokens_cache, tokens_saida, mensagens_whatsapp,
+  select conta_id, agente_id, dia, respostas, conversas, resolvidas, erros, tokens_entrada, tokens_cache, tokens_saida, mensagens_whatsapp, tempo_ms,
          case when sou_interno() and meu_campo('consumo.custo') >= 2 then custo_ia end as custo_ia,
          case when sou_interno() and meu_campo('consumo.custo') >= 2 then custo_whatsapp end as custo_whatsapp
     from consumo
    where (sou_interno() and alcanca(meu_nivel('consumo', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() in ('admin_cliente', 'gestor'));
 
 create view v_faturas as
-  select id, conta_id, competencia, status, vencimento, itens,
+  select id, conta_id, competencia, status, vencimento,
+         case when not sou_interno() or meu_campo('faturas.valor') >= 2 then itens end as itens,
          case when not sou_interno() or meu_campo('faturas.valor') >= 2 then valor end as valor
     from faturas
    where (sou_interno() and alcanca(meu_nivel('faturas', 'ler'), dono_da_conta(conta_id))) or (conta_id = minha_conta() and meu_papel() = 'admin_cliente');
 
 create view v_contatos as
-  select id, conta_id, nome, origem, etapa, criado_por_agente, atualizado_em,
+  select id, conta_id, nome, origem, etapa, criado_por_agente, autorizou, pediu_parar, atualizado_em,
          case when not sou_interno() or meu_campo('dadosclientes.telefone') >= 2 then telefone
               when meu_campo('dadosclientes.telefone') = 1 then mascarar_fim(telefone) end as telefone
     from contatos where (sou_interno() and meu_nivel('dadosclientes', 'ler') = 3) or conta_id = minha_conta();
@@ -1218,8 +1282,8 @@ begin
   execute 'grant select, insert, update, delete on all tables in schema public to authenticated';
   for r in select * from (values
     ('contas', array['desconto']), ('membros', array['email']), ('planos', array['custo_estimado']),
-    ('oportunidades', array['valor_mensal']), ('contratos', array['valor_mensal', 'desconto']), ('agentes', array['chave_hash']),
-    ('consumo', array['custo_ia', 'custo_whatsapp']), ('faturas', array['valor']), ('contatos', array['telefone']),
+    ('oportunidades', array['valor_mensal']), ('contratos', array['valor_mensal', 'desconto', 'implantacao']), ('agentes', array['chave_hash', 'limite_gasto', 'modelo', 'modelo_id']),
+    ('consumo', array['custo_ia', 'custo_whatsapp']), ('faturas', array['valor', 'itens']), ('contatos', array['telefone']),
     ('campanhas', array['orcamento_diario', 'custo_lead_max']), ('desempenho_anuncios', array['gasto']), ('leads_mkt', array['telefone', 'email'])
   ) as t(tabela, sensiveis) loop
     select string_agg(quote_ident(column_name), ', ' order by ordinal_position) into colunas

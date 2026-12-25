@@ -12,6 +12,15 @@ export type AcaoPortal =
   | 'gerir_membros'
   | 'ver_contratos'
   | 'ver_auditoria'
+  | 'ver_conversas'
+  | 'atender_conversas'
+  | 'ver_agenda'
+  | 'usar_agenda'
+  | 'configurar_agenda'
+  | 'pausar_agente'
+  | 'homologar'
+  | 'ver_resultados'
+  | 'privacidade'
 
 export const PAPEIS_CLIENTE: PapelCliente[] = ['admin_cliente', 'gestor', 'operador', 'leitura']
 
@@ -23,17 +32,20 @@ export const NOME_PAPEL: Record<PapelCliente, string> = {
 }
 
 export const DESCRICAO_PAPEL: Record<PapelCliente, string> = {
-  admin_cliente: 'Faz tudo na conta: membros, contratos, agentes e CRM',
-  gestor: 'Usa o CRM, vê consumo e abre chamados',
-  operador: 'Usa o CRM no dia a dia',
+  admin_cliente: 'Faz tudo na conta: membros, contratos, faturas, agentes, aprovação e dados pessoais',
+  gestor: 'Atende conversas, cuida da agenda, vê resultados e consumo, pausa o agente e abre chamados',
+  operador: 'Atende conversas, marca horários e usa o CRM no dia a dia',
   leitura: 'Só consulta',
 }
 
+const LEITURA: AcaoPortal[] = ['ver_agentes', 'usar_crm', 'ver_conversas', 'ver_agenda']
+const OPERADOR: AcaoPortal[] = [...LEITURA, 'editar_crm', 'atender_conversas', 'usar_agenda']
+const GESTOR: AcaoPortal[] = [...OPERADOR, 'ver_consumo', 'abrir_chamado', 'configurar_agenda', 'pausar_agente', 'ver_resultados']
 const MATRIZ: Record<PapelCliente, AcaoPortal[]> = {
-  admin_cliente: ['ver_agentes', 'ver_consumo', 'usar_crm', 'editar_crm', 'abrir_chamado', 'contratar', 'gerir_membros', 'ver_contratos', 'ver_auditoria'],
-  gestor: ['ver_agentes', 'ver_consumo', 'usar_crm', 'editar_crm', 'abrir_chamado'],
-  operador: ['ver_agentes', 'usar_crm', 'editar_crm'],
-  leitura: ['ver_agentes', 'usar_crm'],
+  admin_cliente: [...GESTOR, 'contratar', 'gerir_membros', 'ver_contratos', 'ver_auditoria', 'homologar', 'privacidade'],
+  gestor: GESTOR,
+  operador: OPERADOR,
+  leitura: LEITURA,
 }
 
 export function podePortal(papel: PapelCliente | undefined, acao: AcaoPortal) {

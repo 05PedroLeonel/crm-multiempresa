@@ -1,7 +1,10 @@
 import planosJson from './planos.json'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
 import { configMarketing, contatosDasCampanhas, dadosMarketing } from './marketing'
+import { agentesIniciais, dadosOperacao, implantacoesIniciais } from './operacao'
 import { aleatorio, dia, hora, mes } from '../lib/datas'
+import { auditar } from '../lib/operacao'
+import { itensDaFatura, totalItens } from '../lib/cobranca'
 import type { Agente, Banco, Chamado, Consumo, Contato, Equipe, Fatura, Membro, Plano, Problema } from '../types'
 import { ACESSO_VAZIO, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId } from '../lib/acessos'
 
@@ -11,7 +14,7 @@ export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 
 export const EMPRESA_PRINCIPAL = 'ln'
 export const NOME_EMPRESA = 'LN'
-export const VERSAO_BANCO = 10
+export const VERSAO_BANCO = 11
 
 export { dia } from '../lib/datas'
 
@@ -23,7 +26,7 @@ const USO: Record<string, number> = {
   'ag-uai-pesquisa': 0.8,
   'ag-uai-atendimento': 0.55,
   'ag-uai-financeiro': 0.35,
-  'ag-clinica-whats': 0.9,
+  'ag-clinica-whats': 1.3,
   'ag-ana-site': 0.4,
   'ag-pousada-reservas': 0.7,
   'ag-escola-secretaria': 0.5,
@@ -31,20 +34,32 @@ const USO: Record<string, number> = {
   'ag-lima-triagem': 0.55,
 }
 
+// Parte das conversas que cada agente resolve sem precisar de gente
+const RESOLVE: Record<string, number> = { 'ag-uai-pesquisa': 0.93, 'ag-uai-atendimento': 0.84, 'ag-uai-financeiro': 0.88, 'ag-clinica-whats': 0.71, 'ag-ana-site': 0.66, 'ag-pousada-reservas': 0.74, 'ag-escola-secretaria': 0.79, 'ag-pet-agenda': 0.86, 'ag-lima-triagem': 0.58 }
+
+// Quem passou a usar menos na última semana (exemplo de cliente que pode sair)
+const QUEDA: Record<string, number> = { 'ag-ana-site': 0.35 }
+
+// Há quantos dias o primeiro agente de cada cliente entrou no ar
+const NO_AR: Record<string, number> = { clinica: 14, ana: 13, pousada: 20, escola: 19, pet: 12, lima: 15 }
+
 function gerarConsumo(agentes: Agente[]): Consumo[] {
   const rnd = aleatorio(42)
   const linhas: Consumo[] = []
   for (const ag of agentes) {
     const plano = planoPorId(ag.planoId)
     if (!plano || !plano.tokens_medios_por_resposta || ag.status !== 'ativo') continue
-    const porDia = (plano.respostas_incluidas * (USO[ag.id] ?? 0.5)) / 30
-    for (let i = 29; i >= 0; i--) {
-      const respostas = Math.max(0, Math.round(porDia * (0.6 + rnd() * 0.8)))
+    const noAr = Math.min(29, NO_AR[ag.contaId] ?? 29)
+    const porDia = (plano.respostas_incluidas * (USO[ag.id] ?? 0.5)) / (noAr + 1)
+    for (let i = noAr; i >= 0; i--) {
+      const respostas = Math.max(0, Math.round(porDia * (i < 7 ? QUEDA[ag.id] ?? 1 : 1) * (0.6 + rnd() * 0.8)))
       const t = plano.tokens_medios_por_resposta
+      const conversas = Math.max(respostas ? 1 : 0, Math.round(respostas / (3.6 + rnd())))
       linhas.push({
         id: `cs-${ag.id}-${i}`, agenteId: ag.id, contaId: ag.contaId, data: dia(i), respostas,
         tokensEntrada: respostas * t.entrada, tokensCache: respostas * t.em_cache, tokensSaida: respostas * t.saida,
-        custoIA: respostas * plano.custo_ia_por_resposta, custoWhats: respostas * plano.custo_whatsapp_por_resposta,
+        custoIA: respostas * plano.custo_ia_por_resposta, custoWhats: ag.canal.includes('whatsapp') ? respostas * plano.custo_whatsapp_por_resposta : 0,
+        conversas, resolvidas: Math.round(conversas * (RESOLVE[ag.id] ?? 0.8) * (0.92 + rnd() * 0.14)), erros: rnd() < 0.07 ? 1 : 0, tempoMs: Math.round((ag.modelo === 'haiku' ? 1300 : ag.modelo === 'misto' ? 2100 : 3400) * (0.8 + rnd() * 0.5)),
       })
     }
   }
@@ -65,6 +80,7 @@ const EQUIPES: Equipe[] = [
       contas: { ler: 3 }, oportunidades: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 }, agentes: { ler: 3 },
       consumo: { ler: 3 }, chamados: { ler: 3, criar: 3 }, problemas: { ler: 3 }, faturas: { ler: 3 }, auditoria: { ler: 3 }, membrosclientes: { ler: 3 },
       atividades: { ler: 3 }, propostas: { ler: 3 }, metas: { ler: 3, editar: 3 }, artigos: { ler: 3 }, lgpd: { ler: 3 }, custos: { ler: 3 }, implantacoes: { ler: 3 }, incidentes: { ler: 3 },
+      modelos: { ler: 3 }, execucoes: { ler: 3 }, avaliacoes: { ler: 3 }, fornecedores: { ler: 3 },
       personalizacao: SO_PARA_SI,
     }, { 'contas.desconto': 2, 'oportunidades.valor': 2, 'contratos.valor': 2, 'planos.custo': 2, 'consumo.custo': 2, 'faturas.valor': 2, 'campanhas.gasto': 2, 'leadsmkt.contato': 1 }),
   },
@@ -85,6 +101,7 @@ const EQUIPES: Equipe[] = [
       propostas: { ler: 2, criar: 2, editar: 1 },
       metas: { ler: 2 },
       artigos: { ler: 3 },
+      modelos: { ler: 3 },
       personalizacao: SO_PARA_SI,
     }, { 'contas.desconto': 3, 'oportunidades.valor': 3, 'contratos.valor': 2, 'membrosclientes.email': 2 }),
   },
@@ -121,6 +138,8 @@ const EQUIPES: Equipe[] = [
       lgpd: { ler: 3, criar: 3 },
       incidentes: { ler: 3, criar: 3 },
       implantacoes: { ler: 3 },
+      conversas: { ler: 3 },
+      agendas: { ler: 3, editar: 3 },
       personalizacao: SO_PARA_SI,
     }, { 'agentes.chave': 1, 'contratos.valor': 2, 'faturas.valor': 2, 'contas.desconto': 2, 'dadosclientes.telefone': 1, 'membrosclientes.email': 2 }),
   },
@@ -136,6 +155,7 @@ const EQUIPES: Equipe[] = [
       membrosclientes: { ler: 3, editar: 3 }, dadosclientes: { ler: 3 }, vercomo: { ler: 3 },
       artigos: { ler: 3, criar: 3, editar: 3 }, incidentes: { ler: 3, criar: 3, editar: 3, atribuir: 2 }, implantacoes: { ler: 3 },
       usuarios: { ler: 3, criar: 3, editar: 3, atribuir: 3 }, equipes: { ler: 3 },
+      modelos: { ler: 3 }, execucoes: { ler: 3, editar: 3 }, conversas: { ler: 3, editar: 3 }, avaliacoes: { ler: 3 }, agendas: { ler: 3, editar: 3 },
       personalizacao: SO_PARA_SI,
     }, { 'agentes.chave': 2, 'dadosclientes.telefone': 1, 'membrosclientes.email': 2, 'usuarios.email': 2 }),
   },
@@ -165,6 +185,7 @@ const EQUIPES: Equipe[] = [
       vercomo: { ler: 3 },
       implantacoes: { ler: 3, editar: 3, atribuir: 2 },
       incidentes: { ler: 3, criar: 3, editar: 3, atribuir: 2 },
+      modelos: { ler: 3, criar: 3, editar: 3 }, execucoes: { ler: 3, editar: 3 }, conversas: { ler: 3, editar: 3 }, avaliacoes: { ler: 3, editar: 3 }, agendas: { ler: 3, editar: 3 },
       artigos: { ler: 3, criar: 3, editar: 3 },
       personalizacao: { ler: 3, criar: 3, editar: 3, apagar: 3 },
     }, { 'agentes.chave': 3, 'consumo.custo': 1 }),
@@ -175,7 +196,7 @@ const EQUIPES: Equipe[] = [
     fila: { app: 'financeiro', atende: 'interno', ajuda: 'Nota fiscal, reembolso, cobrança de cliente', assuntos: ['Nota fiscal', 'Reembolso', 'Cobrança de cliente', 'Outro'] },
     enviaPara: ['eq-comercial', 'eq-juridico', 'eq-atendimento', 'eq-ia'],
     acessos: acessos(['financeiro', 'contratos'], {
-      contas: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 },
+      contas: { ler: 3 }, contratos: { ler: 3 }, planos: { ler: 3 }, agentes: { ler: 3 },
       consumo: { ler: 3 }, faturas: { ler: 3, criar: 3, editar: 3 },
       custos: { ler: 3, criar: 3, apagar: 3 }, propostas: { ler: 3 }, metas: { ler: 3 },
       campanhas: { ler: 3 }, chamados: FILA_DA_EQUIPE,
@@ -189,7 +210,7 @@ const EQUIPES: Equipe[] = [
     enviaPara: ['eq-comercial', 'eq-financeiro', 'eq-atendimento', 'eq-ia'],
     acessos: acessos(['contratos'], {
       contas: { ler: 3 }, contratos: { ler: 3, editar: 3 },
-      lgpd: { ler: 3, criar: 3, editar: 3, atribuir: 2 }, propostas: { ler: 3 }, artigos: { ler: 3 },
+      lgpd: { ler: 3, criar: 3, editar: 3, atribuir: 2 }, fornecedores: { ler: 3, editar: 3 }, propostas: { ler: 3 }, artigos: { ler: 3 },
       chamados: FILA_DA_EQUIPE,
       personalizacao: SO_PARA_SI,
     }, { 'contratos.valor': 2 }),
@@ -197,11 +218,11 @@ const EQUIPES: Equipe[] = [
 ]
 
 function interno(id: string, nome: string, email: string, cargo: string, equipes: string[], extra: Partial<Membro> = {}): Membro {
-  return { id, contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome, email, cargo, status: 'ativo', equipes, acessos: ACESSO_VAZIO, criadoEm: '2026-12-01', ...extra }
+  return { id, contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome, email, cargo, status: 'ativo', equipes, acessos: ACESSO_VAZIO, criadoEm: dia(40), ...extra }
 }
 
 function cliente(id: string, contaId: string, nome: string, email: string, papel: Membro['papel'], extra: Partial<Membro> = {}): Membro {
-  return { id, contaId, tipo: 'cliente', nome, email, papel, status: 'ativo', equipes: [], acessos: ACESSO_VAZIO, criadoEm: '2026-12-10', ...extra }
+  return { id, contaId, tipo: 'cliente', nome, email, papel, status: 'ativo', equipes: [], acessos: ACESSO_VAZIO, criadoEm: dia(15), ...extra }
 }
 
 const contatosBase: Omit<Contato, 'id' | 'contaId'>[] = [
@@ -214,45 +235,20 @@ const contatosBase: Omit<Contato, 'id' | 'contaId'>[] = [
 
 export function bancoInicial(): Banco {
   const marketing = dadosMarketing()
-  const agentes: Agente[] = [
-    { id: 'ag-uai-pesquisa', contaId: 'uai', contratoId: 'ct-uai-a1', planoId: 'agente-pro', nome: 'Agente de Pesquisa', canal: 'crm', status: 'ativo', chave: 'agt_live_9f2c4e7c21' , modelo: 'Claude Sonnet 5.5', promptVersao: 3, tom: 'Analítico, sem recomendar compra ou venda', horario: '24h' },
-    { id: 'ag-uai-atendimento', contaId: 'uai', contratoId: 'ct-uai-a2', planoId: 'agente-pro', nome: 'Agente de Atendimento', canal: 'crm+whatsapp', status: 'ativo', chave: 'agt_live_3b8d0119ae' , modelo: 'Claude Sonnet 5.5', promptVersao: 3, tom: 'Cordial e direto', horario: '24h' },
-    { id: 'ag-uai-financeiro', contaId: 'uai', contratoId: 'ct-uai-a3', planoId: 'agente-pro', nome: 'Agente Financeiro', canal: 'crm+whatsapp', status: 'ativo', chave: 'agt_live_77aa21b04d' , modelo: 'Claude Sonnet 5.5', promptVersao: 3, tom: 'Didático', horario: '24h' },
-    { id: 'ag-clinica-whats', contaId: 'clinica', contratoId: 'ct-cli-a1', planoId: 'agente-whatsapp', nome: 'Recepção no WhatsApp', canal: 'whatsapp', status: 'ativo', chave: 'agt_live_c1d2e35f3e' , modelo: 'Claude Haiku 5.5 + Sonnet 5.5', promptVersao: 2, tom: 'Acolhedor', horario: 'Seg a sex, 8h às 18h' },
-    { id: 'ag-ana-site', contaId: 'ana', contratoId: 'ct-ana-a1', planoId: 'agente-essencial', nome: 'Dúvidas do site', canal: 'site', status: 'ativo', chave: 'agt_live_0e9a6688c1' , modelo: 'Claude Haiku 5.5', promptVersao: 2, tom: 'Profissional', horario: 'Seg a sex, 8h às 18h' },
-    { id: 'ag-pousada-reservas', contaId: 'pousada', contratoId: 'ct-pou-a1', planoId: 'agente-whatsapp', nome: 'Reservas no WhatsApp', canal: 'whatsapp', status: 'ativo', chave: 'agt_live_5d2f8a90b3', modelo: 'Claude Haiku 5.5 + Sonnet 5.5', promptVersao: 1, tom: 'Hospitaleiro', horario: '24h' },
-    { id: 'ag-escola-secretaria', contaId: 'escola', contratoId: 'ct-esc-a1', planoId: 'agente-pro', nome: 'Secretaria virtual', canal: 'crm+whatsapp', status: 'ativo', chave: 'agt_live_a81c4470de', modelo: 'Claude Sonnet 5.5', promptVersao: 2, tom: 'Claro e paciente', horario: 'Seg a sex, 7h às 19h' },
-    { id: 'ag-pet-agenda', contaId: 'pet', contratoId: 'ct-pet-a1', planoId: 'agente-whatsapp', nome: 'Agenda do banho e tosa', canal: 'whatsapp', status: 'ativo', chave: 'agt_live_e4b7192c6a', modelo: 'Claude Haiku 5.5 + Sonnet 5.5', promptVersao: 1, tom: 'Divertido', horario: 'Seg a sáb, 8h às 18h' },
-    { id: 'ag-lima-triagem', contaId: 'lima', contratoId: 'ct-lim-a1', planoId: 'agente-essencial', nome: 'Triagem do site', canal: 'site', status: 'ativo', chave: 'agt_live_f09d63e512', modelo: 'Claude Haiku 5.5', promptVersao: 1, tom: 'Formal', horario: '24h' },
-  ]
+  const agentes = agentesIniciais()
 
-  const faturas: Fatura[] = []
-  for (const [contaId, valor, itens] of [
-    ['clinica', 494, ['CRM Start', 'Agente WhatsApp']],
-    ['ana', 264.6, ['CRM Start', 'Agente Essencial', 'Desconto 10%']],
-    ['uai', 0, ['CRM Pro', '3x Agente Pro', 'Desconto parceiro fundador 100%']],
-  ] as [string, number, string[]][]) {
-    faturas.push({ id: `fat-${contaId}-1`, contaId, competencia: mes(1), valor, status: 'paga', vencimento: dia(20), itens })
-    faturas.push({ id: `fat-${contaId}-0`, contaId, competencia: mes(0), valor, status: contaId === 'ana' ? 'vencida' : 'aberta', vencimento: contaId === 'ana' ? dia(2) : dia(-9), itens })
-  }
-
-  // Clientes que fecharam neste mês: só a primeira fatura
-  for (const [contaId, valor, itens] of [
-    ['pousada', 644, ['CRM Pro', 'Agente WhatsApp']], ['escola', 1244, ['CRM Pro', 'Agente Pro']], ['pet', 494, ['CRM Start', 'Agente WhatsApp']], ['lima', 294, ['CRM Start', 'Agente Essencial']],
-  ] as [string, number, string[]][]) faturas.push({ id: `fat-${contaId}-0`, contaId, competencia: mes(0), valor, status: contaId === 'pet' ? 'paga' : 'aberta', vencimento: contaId === 'pet' ? dia(4) : dia(-9), itens })
-
-  return {
+  const inicial: Banco = {
     versao: VERSAO_BANCO,
     contas: [
-      { id: EMPRESA_PRINCIPAL, nome: NOME_EMPRESA, tipo: 'principal', status: 'ativa', desconto: 0, criadaEm: '2026-12-01', codigoConvite: '' },
-      { id: 'uai', nome: 'uAIInvest', tipo: 'parceiro', status: 'ativa', desconto: 1, criadaEm: '2026-12-21', donoId: 'u-pedro', codigoConvite: 'UAI-7K2P', observacao: 'Parceiro fundador: 100% de desconto na mensalidade. Consumo medido normalmente.' },
-      { id: 'clinica', nome: 'Clínica Bem Viver (exemplo)', tipo: 'cliente', status: 'ativa', desconto: 0, criadaEm: '2026-12-10', donoId: 'u-bruna', codigoConvite: 'CBV-4M9Q' },
-      { id: 'ana', nome: 'Ana Souza Consultoria (exemplo)', tipo: 'direto', status: 'ativa', desconto: 0.1, criadaEm: '2026-12-12', donoId: 'u-rafael', codigoConvite: 'ASC-2T8W' },
-      { id: 'loja', nome: 'Loja Ponto Certo (exemplo)', tipo: 'cliente', status: 'negociacao', desconto: 0, criadaEm: '2026-12-18', donoId: 'u-bruna', codigoConvite: 'LPC-6H3R' },
-      { id: 'pousada', nome: 'Pousada Serena (exemplo)', tipo: 'cliente', status: 'ativa', desconto: 0, criadaEm: '2026-12-03', donoId: 'u-rafael', codigoConvite: 'PSE-3K8D' },
-      { id: 'escola', nome: 'Escola Novo Rumo (exemplo)', tipo: 'cliente', status: 'ativa', desconto: 0, criadaEm: '2026-12-04', donoId: 'u-bruna', codigoConvite: 'ENR-9P2X' },
-      { id: 'pet', nome: 'Pet Bicho Feliz (exemplo)', tipo: 'cliente', status: 'ativa', desconto: 0, criadaEm: '2026-12-05', donoId: 'u-bruna', codigoConvite: 'PBF-5T7N' },
-      { id: 'lima', nome: 'Lima Advogados (exemplo)', tipo: 'cliente', status: 'ativa', desconto: 0, criadaEm: '2026-12-08', donoId: 'u-rafael', codigoConvite: 'LAD-8R4C' },
+      { id: EMPRESA_PRINCIPAL, nome: NOME_EMPRESA, tipo: 'principal', status: 'ativa', desconto: 0, criadaEm: dia(40), codigoConvite: '' },
+      { id: 'uai', nome: 'uAIInvest', tipo: 'parceiro', status: 'ativa', segmento: 'investimentos', desconto: 1, criadaEm: dia(38), donoId: 'u-pedro', codigoConvite: 'UAI-7K2P', observacao: 'Parceiro fundador: 100% de desconto na mensalidade. Consumo medido normalmente.' },
+      { id: 'clinica', nome: 'Clínica Bem Viver (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'saude', desconto: 0, criadaEm: dia(20), donoId: 'u-bruna', codigoConvite: 'CBV-4M9Q' },
+      { id: 'ana', nome: 'Ana Souza Consultoria (exemplo)', tipo: 'direto', status: 'ativa', segmento: 'servicos', desconto: 0.1, criadaEm: dia(17), donoId: 'u-rafael', codigoConvite: 'ASC-2T8W' },
+      { id: 'loja', nome: 'Loja Ponto Certo (exemplo)', tipo: 'cliente', status: 'negociacao', segmento: 'loja', desconto: 0, criadaEm: dia(7), donoId: 'u-bruna', codigoConvite: 'LPC-6H3R' },
+      { id: 'pousada', nome: 'Pousada Serena (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'hospedagem', desconto: 0, criadaEm: dia(23), donoId: 'u-rafael', codigoConvite: 'PSE-3K8D' },
+      { id: 'escola', nome: 'Escola Novo Rumo (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'educacao', desconto: 0, criadaEm: dia(24), donoId: 'u-bruna', codigoConvite: 'ENR-9P2X' },
+      { id: 'pet', nome: 'Pet Bicho Feliz (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'pet', desconto: 0, criadaEm: dia(20), donoId: 'u-bruna', codigoConvite: 'PBF-5T7N' },
+      { id: 'lima', nome: 'Lima Advogados (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'juridico', desconto: 0, criadaEm: dia(19), donoId: 'u-rafael', codigoConvite: 'LAD-8R4C' },
     ],
     equipes: EQUIPES,
     membros: [
@@ -285,51 +281,51 @@ export function bancoInicial(): Banco {
       cliente('m-lima', 'lima', 'Otávio Lima', 'otavio@lima.exemplo', 'admin_cliente'),
     ],
     oportunidades: [
-      { id: 'op-1', titulo: 'Agente de orçamento no WhatsApp', contaId: 'loja', empresa: 'Loja Ponto Certo', contato: 'Gerente da loja', email: 'gerente@loja.exemplo', etapa: 'proposta', valorMensal: 697, origem: 'indicacao', donoId: 'u-bruna', criadaEm: dia(4) },
-      { id: 'op-2', titulo: 'Recepção no WhatsApp', contaId: 'clinica', empresa: 'Clínica Bem Viver', contato: 'Dra. Paula', email: 'paula@clinica.exemplo', etapa: 'ganha', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-bruna', criadaEm: dia(15) },
-      { id: 'op-3', titulo: 'Atendimento para escritório de contabilidade', empresa: 'Contábil Horizonte', contato: 'Sérgio', email: 'sergio@horizonte.exemplo', etapa: 'qualificacao', valorMensal: 594, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-rafael', criadaEm: dia(2) },
-      { id: 'op-4', titulo: 'Copiloto para imobiliária', empresa: 'Imóveis Serra Azul', contato: 'Luana', email: 'luana@serraazul.exemplo', etapa: 'negociacao', valorMensal: 1244, planoId: 'agente-pro', origem: 'indicacao', donoId: 'u-rafael', criadaEm: dia(8) },
-      { id: 'op-5', titulo: 'Site + agente de dúvidas', empresa: 'Academia Movimento', contato: 'Caio', email: 'caio@movimento.exemplo', etapa: 'lead', valorMensal: 294, origem: 'anuncio', campanhaId: 'cp-clinicas', equipeId: 'eq-comercial', criadaEm: dia(0) },
-      { id: 'op-6', titulo: 'Automação de cobrança', empresa: 'Escola Aprender', contato: 'Rita', email: 'rita@aprender.exemplo', etapa: 'perdida', valorMensal: 397, origem: 'manual', donoId: 'u-bruna', criadaEm: dia(20) },
-      { id: 'op-7', titulo: 'Consultoria com agente essencial', contaId: 'ana', empresa: 'Ana Souza Consultoria', contato: 'Ana Souza', email: 'ana@consultoria.exemplo', etapa: 'ganha', valorMensal: 294, planoId: 'agente-essencial', origem: 'cadastro', donoId: 'u-rafael', criadaEm: dia(12) },
-      { id: 'op-8', titulo: 'Confirmação de consultas no WhatsApp', empresa: 'Odonto Serra', contato: 'Renata Prado', email: 'renata@odontoserra.exemplo', etapa: 'qualificacao', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-bruna', criadaEm: dia(9) },
-      { id: 'op-9', titulo: 'Agente de dúvidas para estúdio', empresa: 'Pilates Viva', contato: 'Marcelo Dutra', email: 'marcelo@pilatesviva.exemplo', etapa: 'perdida', valorMensal: 294, planoId: 'agente-essencial', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-rafael', criadaEm: dia(6) },
-      { id: 'op-10', titulo: 'Reservas no WhatsApp', contaId: 'pousada', empresa: 'Pousada Serena', contato: 'Sílvia Ramos', email: 'silvia@pousada.exemplo', etapa: 'ganha', valorMensal: 644, planoId: 'agente-whatsapp', origem: 'indicacao', donoId: 'u-rafael', criadaEm: dia(24) },
-      { id: 'op-11', titulo: 'Secretaria virtual', contaId: 'escola', empresa: 'Escola Novo Rumo', contato: 'Cláudio Reis', email: 'claudio@escola.exemplo', etapa: 'ganha', valorMensal: 1244, planoId: 'agente-pro', origem: 'indicacao', donoId: 'u-bruna', criadaEm: dia(25) },
-      { id: 'op-12', titulo: 'Agenda do banho e tosa', contaId: 'pet', empresa: 'Pet Bicho Feliz', contato: 'Nádia Lopes', email: 'nadia@pet.exemplo', etapa: 'ganha', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'site', donoId: 'u-bruna', criadaEm: dia(21) },
-      { id: 'op-13', titulo: 'Triagem de casos no site', contaId: 'lima', empresa: 'Lima Advogados', contato: 'Otávio Lima', email: 'otavio@lima.exemplo', etapa: 'ganha', valorMensal: 294, planoId: 'agente-essencial', origem: 'site', donoId: 'u-rafael', criadaEm: dia(18) },
+      { id: 'op-1', titulo: 'Agente de orçamento no WhatsApp', modeloId: 'mo-orcamento', contaId: 'loja', empresa: 'Loja Ponto Certo', contato: 'Gerente da loja', email: 'gerente@loja.exemplo', etapa: 'proposta', valorMensal: 697, origem: 'indicacao', donoId: 'u-bruna', criadaEm: dia(4) },
+      { id: 'op-2', titulo: 'Recepção no WhatsApp', modeloId: 'mo-atendimento', contaId: 'clinica', empresa: 'Clínica Bem Viver', contato: 'Dra. Paula', email: 'paula@clinica.exemplo', etapa: 'ganha', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-bruna', criadaEm: dia(21) },
+      { id: 'op-3', titulo: 'Atendimento para escritório de contabilidade', modeloId: 'mo-atendimento', empresa: 'Contábil Horizonte', contato: 'Sérgio', email: 'sergio@horizonte.exemplo', etapa: 'qualificacao', valorMensal: 594, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-rafael', criadaEm: dia(2) },
+      { id: 'op-4', titulo: 'Copiloto para imobiliária', modeloId: 'mo-leads', empresa: 'Imóveis Serra Azul', contato: 'Luana', email: 'luana@serraazul.exemplo', etapa: 'negociacao', valorMensal: 1244, planoId: 'agente-pro', origem: 'indicacao', donoId: 'u-rafael', criadaEm: dia(8) },
+      { id: 'op-5', titulo: 'Site + agente de dúvidas', modeloId: 'mo-atendimento', empresa: 'Academia Movimento', contato: 'Caio', email: 'caio@movimento.exemplo', etapa: 'lead', valorMensal: 294, origem: 'anuncio', campanhaId: 'cp-clinicas', equipeId: 'eq-comercial', criadaEm: dia(0) },
+      { id: 'op-6', titulo: 'Automação de cobrança', modeloId: 'mo-cobranca', empresa: 'Escola Aprender', contato: 'Rita', email: 'rita@aprender.exemplo', etapa: 'perdida', valorMensal: 397, origem: 'manual', donoId: 'u-bruna', criadaEm: dia(20) },
+      { id: 'op-7', titulo: 'Consultoria com agente essencial', modeloId: 'mo-atendimento', contaId: 'ana', empresa: 'Ana Souza Consultoria', contato: 'Ana Souza', email: 'ana@consultoria.exemplo', etapa: 'ganha', valorMensal: 294, planoId: 'agente-essencial', origem: 'cadastro', donoId: 'u-rafael', criadaEm: dia(18) },
+      { id: 'op-8', titulo: 'Confirmação de consultas no WhatsApp', modeloId: 'mo-agendamento', empresa: 'Odonto Serra', contato: 'Renata Prado', email: 'renata@odontoserra.exemplo', etapa: 'qualificacao', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-bruna', criadaEm: dia(9) },
+      { id: 'op-9', titulo: 'Agente de dúvidas para estúdio', modeloId: 'mo-atendimento', empresa: 'Pilates Viva', contato: 'Marcelo Dutra', email: 'marcelo@pilatesviva.exemplo', etapa: 'perdida', valorMensal: 294, planoId: 'agente-essencial', origem: 'anuncio', campanhaId: 'cp-clinicas', donoId: 'u-rafael', criadaEm: dia(6) },
+      { id: 'op-10', titulo: 'Reservas no WhatsApp', modeloId: 'mo-reservas', contaId: 'pousada', empresa: 'Pousada Serena', contato: 'Sílvia Ramos', email: 'silvia@pousada.exemplo', etapa: 'ganha', valorMensal: 644, planoId: 'agente-whatsapp', origem: 'indicacao', donoId: 'u-rafael', criadaEm: dia(24) },
+      { id: 'op-11', titulo: 'Secretaria virtual', modeloId: 'mo-atendimento', contaId: 'escola', empresa: 'Escola Novo Rumo', contato: 'Cláudio Reis', email: 'claudio@escola.exemplo', etapa: 'ganha', valorMensal: 1244, planoId: 'agente-pro', origem: 'indicacao', donoId: 'u-bruna', criadaEm: dia(25) },
+      { id: 'op-12', titulo: 'Agenda do banho e tosa', modeloId: 'mo-agendamento', contaId: 'pet', empresa: 'Pet Bicho Feliz', contato: 'Nádia Lopes', email: 'nadia@pet.exemplo', etapa: 'ganha', valorMensal: 494, planoId: 'agente-whatsapp', origem: 'site', donoId: 'u-bruna', criadaEm: dia(21) },
+      { id: 'op-13', titulo: 'Triagem de casos no site', modeloId: 'mo-atendimento', contaId: 'lima', empresa: 'Lima Advogados', contato: 'Otávio Lima', email: 'otavio@lima.exemplo', etapa: 'ganha', valorMensal: 294, planoId: 'agente-essencial', origem: 'site', donoId: 'u-rafael', criadaEm: dia(20) },
     ],
     contratos: [
-      { id: 'ct-uai-m', contaId: 'uai', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-21', valorMensal: 0, desconto: 1 , fim: '2027-12-21', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-21' }, { nome: 'Admin uAIInvest', papel: 'uAIInvest', quando: '2026-12-21' }] },
-      { id: 'ct-uai-crm', contaId: 'uai', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: '2026-12-21', valorMensal: 247, desconto: 1 },
-      { id: 'ct-uai-a1', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Pesquisa', status: 'assinado', inicio: '2026-12-21', valorMensal: 997, desconto: 1 },
-      { id: 'ct-uai-a2', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Atendimento', status: 'assinado', inicio: '2026-12-21', valorMensal: 997, desconto: 1 },
-      { id: 'ct-uai-a3', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Financeiro', status: 'assinado', inicio: '2026-12-21', valorMensal: 997, desconto: 1 },
-      { id: 'ct-cli-m', contaId: 'clinica', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-10', valorMensal: 0, desconto: 0 , fim: '2027-01-10', renovacaoAutomatica: false, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-10' }, { nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: '2026-12-11' }] },
-      { id: 'ct-cli-crm', contaId: 'clinica', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: '2026-12-10', valorMensal: 97, desconto: 0 },
-      { id: 'ct-cli-a1', contaId: 'clinica', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: '2026-12-10', valorMensal: 397, desconto: 0 , fim: '2027-01-10', renovacaoAutomatica: false, assinaturas: [{ nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: '2026-12-11' }] },
-      { id: 'ct-ana-m', contaId: 'ana', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-12', valorMensal: 0, desconto: 0.1 , fim: '2027-02-12', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-12' }, { nome: 'Ana Souza', papel: 'Ana Souza Consultoria', quando: '2026-12-12' }] },
-      { id: 'ct-ana-crm', contaId: 'ana', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: '2026-12-12', valorMensal: 97, desconto: 0.1 },
-      { id: 'ct-ana-a1', contaId: 'ana', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: '2026-12-12', valorMensal: 197, desconto: 0.1 },
-      { id: 'ct-loja-m', contaId: 'loja', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'enviado', inicio: '2026-12-18', valorMensal: 0, desconto: 0 , fim: '2027-12-18', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-18' }] },
-      { id: 'ct-pou-m', contaId: 'pousada', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-03', valorMensal: 0, desconto: 0, fim: '2027-12-03', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-03' }, { nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: '2026-12-03' }] },
-      { id: 'ct-pou-crm', contaId: 'pousada', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: '2026-12-03', valorMensal: 247, desconto: 0 },
-      { id: 'ct-pou-a1', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: '2026-12-03', valorMensal: 397, desconto: 0 },
-      { id: 'ct-pou-a2', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial para o site', status: 'enviado', inicio: '2026-12-21', valorMensal: 197, desconto: 0, assinaturas: [{ nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: '2026-12-21' }] },
-      { id: 'ct-esc-m', contaId: 'escola', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-04', valorMensal: 0, desconto: 0, fim: '2027-12-04', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-04' }, { nome: 'Cláudio Reis', papel: 'Escola Novo Rumo', quando: '2026-12-04' }] },
-      { id: 'ct-esc-crm', contaId: 'escola', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: '2026-12-04', valorMensal: 247, desconto: 0 },
-      { id: 'ct-esc-a1', contaId: 'escola', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Pro', status: 'assinado', inicio: '2026-12-04', valorMensal: 997, desconto: 0 },
-      { id: 'ct-pet-m', contaId: 'pet', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-05', valorMensal: 0, desconto: 0, fim: '2027-12-05', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-05' }, { nome: 'Nádia Lopes', papel: 'Pet Bicho Feliz', quando: '2026-12-05' }] },
-      { id: 'ct-pet-crm', contaId: 'pet', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: '2026-12-05', valorMensal: 97, desconto: 0 },
-      { id: 'ct-pet-a1', contaId: 'pet', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: '2026-12-05', valorMensal: 397, desconto: 0 },
-      { id: 'ct-lim-m', contaId: 'lima', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: '2026-12-08', valorMensal: 0, desconto: 0, fim: '2027-12-08', renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: '2026-12-08' }, { nome: 'Otávio Lima', papel: 'Lima Advogados', quando: '2026-12-08' }] },
-      { id: 'ct-lim-crm', contaId: 'lima', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: '2026-12-08', valorMensal: 97, desconto: 0 },
-      { id: 'ct-lim-a1', contaId: 'lima', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: '2026-12-08', valorMensal: 197, desconto: 0 },
+      { id: 'ct-uai-m', contaId: 'uai', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(38), valorMensal: 0, desconto: 1 , fim: dia(-327), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(38) }, { nome: 'Admin uAIInvest', papel: 'uAIInvest', quando: dia(38) }] },
+      { id: 'ct-uai-crm', contaId: 'uai', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(38), valorMensal: 247, desconto: 1 },
+      { id: 'ct-uai-a1', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Pesquisa', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
+      { id: 'ct-uai-a2', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Atendimento', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
+      { id: 'ct-uai-a3', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Financeiro', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
+      { id: 'ct-cli-m', contaId: 'clinica', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0 , fim: dia(-10), renovacaoAutomatica: false, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: dia(20) }] },
+      { id: 'ct-cli-crm', contaId: 'clinica', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(20), valorMensal: 97, desconto: 0 },
+      { id: 'ct-cli-a1', contaId: 'clinica', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(20), valorMensal: 397, desconto: 0 , fim: dia(-10), renovacaoAutomatica: false, assinaturas: [{ nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: dia(20) }] },
+      { id: 'ct-ana-m', contaId: 'ana', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(17), valorMensal: 0, desconto: 0.1 , fim: dia(-49), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(17) }, { nome: 'Ana Souza', papel: 'Ana Souza Consultoria', quando: dia(17) }] },
+      { id: 'ct-ana-crm', contaId: 'ana', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(17), valorMensal: 97, desconto: 0.1 },
+      { id: 'ct-ana-a1', contaId: 'ana', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: dia(17), valorMensal: 197, desconto: 0.1 },
+      { id: 'ct-loja-m', contaId: 'loja', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'enviado', inicio: dia(7), valorMensal: 0, desconto: 0 , fim: dia(-358), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(7) }] },
+      { id: 'ct-pou-m', contaId: 'pousada', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(23), valorMensal: 0, desconto: 0, fim: dia(-342), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(23) }, { nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: dia(23) }] },
+      { id: 'ct-pou-crm', contaId: 'pousada', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(23), valorMensal: 247, desconto: 0 },
+      { id: 'ct-pou-a1', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(23), valorMensal: 397, desconto: 0 },
+      { id: 'ct-pou-a2', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial para o site', status: 'enviado', inicio: dia(4), valorMensal: 197, desconto: 0, implantacao: 390, assinaturas: [{ nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: dia(4) }] },
+      { id: 'ct-esc-m', contaId: 'escola', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(24), valorMensal: 0, desconto: 0, fim: dia(-341), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(24) }, { nome: 'Cláudio Reis', papel: 'Escola Novo Rumo', quando: dia(24) }] },
+      { id: 'ct-esc-crm', contaId: 'escola', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(24), valorMensal: 247, desconto: 0 },
+      { id: 'ct-esc-a1', contaId: 'escola', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Pro', status: 'assinado', inicio: dia(24), valorMensal: 997, desconto: 0 },
+      { id: 'ct-pet-m', contaId: 'pet', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0, fim: dia(-345), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Nádia Lopes', papel: 'Pet Bicho Feliz', quando: dia(20) }] },
+      { id: 'ct-pet-crm', contaId: 'pet', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(20), valorMensal: 97, desconto: 0 },
+      { id: 'ct-pet-a1', contaId: 'pet', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(20), valorMensal: 397, desconto: 0 },
+      { id: 'ct-lim-m', contaId: 'lima', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(19), valorMensal: 0, desconto: 0, fim: dia(-346), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(19) }, { nome: 'Otávio Lima', papel: 'Lima Advogados', quando: dia(19) }] },
+      { id: 'ct-lim-crm', contaId: 'lima', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(19), valorMensal: 97, desconto: 0 },
+      { id: 'ct-lim-a1', contaId: 'lima', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: dia(19), valorMensal: 197, desconto: 0 },
     ],
     agentes,
     consumo: gerarConsumo(agentes),
     ...atendimentos(),
-    faturas,
+    faturas: [],
     contatos: [
       ...contatosBase.map((c, i) => ({ ...c, id: `ctt-uai-${i}`, contaId: 'uai' })),
       ...contatosBase.slice(0, 4).map((c, i) => ({ ...c, nome: ['Sônia Prado', 'Tiago Alves', 'Helena Dias', 'Roberto Faria'][i], id: `ctt-cli-${i}`, contaId: 'clinica' })),
@@ -346,7 +342,24 @@ export function bancoInicial(): Banco {
     auditoria: auditoriaInicial(),
     ...marketing,
     ...extras(),
+    ...dadosOperacao(agentes),
   }
+  inicial.faturas = faturasIniciais(inicial)
+  // O auditor já passou nas conversas encerradas dos agentes que são nossos
+  inicial.avaliacoes = inicial.conversas.filter((c) => c.situacao === 'encerrada' && c.contaId !== 'uai').map((c, i) => ({ ...auditar(inicial, c), id: `av-${c.id}`, criadaEm: hora(i % 2, 8) }))
+  return inicial
+}
+
+// O valor de cada fatura sai do contrato e do consumo, igual ao botão "Gerar faturas"
+function faturasIniciais(b: Banco): Fatura[] {
+  const uma = (contaId: string, atras: number, status: Fatura['status'], vence: number): Fatura => {
+    const itens = itensDaFatura(b, contaId, mes(atras))
+    return { id: `fat-${contaId}-${atras}`, contaId, competencia: mes(atras), valor: totalItens(itens), status, vencimento: dia(vence), itens }
+  }
+  return [
+    uma('uai', 1, 'paga', 20), uma('uai', 0, 'aberta', -9), // parceiro: a fatura existe, zerada, para mostrar o que foi usado
+    ...['clinica', 'pousada', 'escola', 'lima'].map((c) => uma(c, 0, 'aberta', -9)), uma('ana', 0, 'vencida', 2), uma('pet', 0, 'paga', 4),
+  ]
 }
 
 // ---------------------------------------------------------------------
@@ -433,8 +446,8 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
     propostas: [
       { id: 'pr-1', numero: 'PRO-0001', oportunidadeId: 'op-2', empresa: 'Clínica Bem Viver', itens: [{ planoId: 'crm-start', qtd: 1 }, { planoId: 'agente-whatsapp', qtd: 1 }], desconto: 0, validade: dia(5), status: 'aceita', donoId: 'u-bruna', criadaEm: dia(14) },
       { id: 'pr-2', numero: 'PRO-0002', oportunidadeId: 'op-7', empresa: 'Ana Souza Consultoria', itens: [{ planoId: 'crm-start', qtd: 1 }, { planoId: 'agente-essencial', qtd: 1 }], desconto: 0.1, validade: dia(2), status: 'aceita', donoId: 'u-rafael', criadaEm: dia(11) },
-      { id: 'pr-3', numero: 'PRO-0003', oportunidadeId: 'op-1', empresa: 'Loja Ponto Certo', itens: [{ planoId: 'crm-start', qtd: 1 }, { planoId: 'sob-medida', qtd: 1 }], desconto: 0, validade: dia(-12), status: 'enviada', donoId: 'u-bruna', criadaEm: dia(3) },
-      { id: 'pr-4', numero: 'PRO-0004', oportunidadeId: 'op-4', empresa: 'Imóveis Serra Azul', itens: [{ planoId: 'crm-pro', qtd: 1 }, { planoId: 'agente-pro', qtd: 1 }], desconto: 0.05, validade: dia(-7), status: 'rascunho', donoId: 'u-rafael', criadaEm: dia(1) },
+      { id: 'pr-3', numero: 'PRO-0003', oportunidadeId: 'op-1', empresa: 'Loja Ponto Certo', itens: [{ planoId: 'crm-start', qtd: 1 }, { planoId: 'sob-medida', qtd: 1, modeloId: 'mo-orcamento' }], implantacao: 4500, desconto: 0, validade: dia(-12), status: 'enviada', donoId: 'u-bruna', criadaEm: dia(3) },
+      { id: 'pr-4', numero: 'PRO-0004', oportunidadeId: 'op-4', empresa: 'Imóveis Serra Azul', itens: [{ planoId: 'crm-pro', qtd: 1 }, { planoId: 'agente-pro', qtd: 1, modeloId: 'mo-leads' }], implantacao: 390, desconto: 0.05, validade: dia(-7), status: 'rascunho', donoId: 'u-rafael', criadaEm: dia(1) },
     ],
     metas: [
       { id: 'mt-1', donoId: 'u-bruna', mes: mes(0), valor: 2500 },
@@ -442,8 +455,8 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
     ],
     artigos: [
       { id: 'kb-1', titulo: 'Cliente não consegue entrar no portal', categoria: 'Acesso', publico: true, autorId: 'u-davi', atualizadoEm: dia(3), usos: 14, conteudo: '1. Confira em Usuários dos clientes se a pessoa está Ativa (e não Esperando ou Bloqueada).\n2. Se estiver esperando, peça ao administrador da empresa para aprovar, ou aprove pelo atendimento.\n3. Use "Reenviar acesso" para mandar um novo link.\n4. Se ainda não der, abra o portal com "Ver como o cliente" e veja o que ele vê.' },
-      { id: 'kb-2', titulo: 'Agente respondendo informação errada', categoria: 'Agentes', publico: false, autorId: 'u-leo', atualizadoEm: dia(2), usos: 6, conteudo: '1. Peça ao cliente o print da conversa e o horário.\n2. Abra um chamado de Suporte com prioridade Alta na fila do Técnico de IA.\n3. O técnico corrige a base de conhecimento do agente e sobe uma nova versão do prompt.\n4. Responda ao cliente com o que foi ajustado.' },
-      { id: 'kb-3', titulo: 'Como funciona o excedente de respostas', categoria: 'Cobrança', publico: true, autorId: 'u-carla', atualizadoEm: dia(7), usos: 9, conteudo: 'Cada plano tem uma franquia de respostas por mês. Acima dela, cobramos R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O cliente vê o uso em Meus agentes, e avisamos quando passar de 85%.' },
+      { id: 'kb-2', titulo: 'Agente respondendo informação errada', categoria: 'Agentes', publico: false, autorId: 'u-leo', atualizadoEm: dia(2), usos: 6, conteudo: '1. Peça ao cliente o print da conversa e o horário.\n2. Abra um chamado de Suporte com prioridade Alta na fila do Técnico de IA.\n3. O técnico corrige a base de conhecimento, cria um teste com a mesma pergunta e publica a versão nova.\n4. Responda ao cliente com o que foi ajustado.' },
+      { id: 'kb-3', titulo: 'Como funciona o excedente de respostas', categoria: 'Cobrança', publico: true, autorId: 'u-carla', atualizadoEm: dia(7), usos: 9, conteudo: 'Cada plano tem uma franquia de respostas por mês. Acima dela, cobramos R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O cliente vê o uso em Meus agentes, e avisamos quando chegar em 80% e em 100%.' },
       { id: 'kb-4', titulo: 'Como convidar alguém da empresa para o portal', categoria: 'Acesso', publico: true, autorId: 'u-davi', atualizadoEm: dia(10), usos: 21, conteudo: 'O administrador da empresa vai em Membros, copia o código de convite e manda para a pessoa. Ela escolhe Sou cliente → Minha empresa já usa, digita o código, e o administrador aprova.' },
       { id: 'kb-6', titulo: 'Como pedir acesso a um sistema', categoria: 'Acesso', publico: false, autorId: 'u-bruno', atualizadoEm: dia(1), usos: 11, conteudo: '1. Abra a Central de ajuda e escolha Suporte Técnico (N2), assunto Acesso a sistema.\n2. Diga o que você precisa ver ou fazer, e por quê.\n3. O suporte entrega o acesso pela própria ocorrência. Você entra de novo e já aparece.\n4. Diretoria e Suporte Técnico são equipes protegidas: só um administrador coloca gente nelas.' },
       { id: 'kb-5', titulo: 'Pedido de exclusão de dados (LGPD)', categoria: 'Jurídico', publico: false, autorId: 'u-marina', atualizadoEm: dia(15), usos: 3, conteudo: 'Registre o pedido em Contratos e Jurídico → LGPD. O prazo de resposta é de 15 dias. Nunca apague nada sem o jurídico confirmar quem é o titular e se há obrigação legal de guardar.' },
@@ -451,7 +464,7 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
     mensagens: [
       { id: 'ms-1', chamadoId: 'ch-3', autor: 'Ana Souza', tipo: 'cliente', texto: 'No sábado o agente disse que eu atendo até 18h, mas é até 12h. Um cliente veio à tarde e encontrou fechado.', quando: hora(2, 11) },
       { id: 'ms-2', chamadoId: 'ch-3', autor: 'Leo Martins', tipo: 'resposta', texto: 'Oi Ana, desculpa pelo transtorno. Já achamos o problema: o horário de sábado estava errado na base do agente. Corrigimos hoje e avisamos quando estiver no ar.', quando: hora(2, 14) },
-      { id: 'ms-3', chamadoId: 'ch-3', autor: 'Leo Martins', tipo: 'nota', texto: 'Base de horários atualizada. Falta testar e publicar a versão 3 do prompt.', quando: hora(1, 10) },
+      { id: 'ms-3', chamadoId: 'ch-3', autor: 'Leo Martins', tipo: 'nota', texto: 'Base de horários atualizada. Falta testar e publicar a versão 3.', quando: hora(1, 10) },
       { id: 'ms-4', chamadoId: 'ch-2', autor: 'Dra. Paula', tipo: 'cliente', texto: 'Queremos que o agente marque direto na agenda, sem a recepcionista precisar confirmar.', quando: hora(1, 14) },
       { id: 'ms-5', chamadoId: 'ch-1', autor: 'Gerente da loja', tipo: 'cliente', texto: 'Precisamos que ele consulte o estoque e mande orçamento com link de pagamento.', quando: hora(3, 9) },
       { id: 'ms-6', chamadoId: 'ch-1', autor: 'Leo Martins', tipo: 'resposta', texto: 'Recebido! Mandamos a proposta com escopo e prazo. Qualquer dúvida é só responder aqui.', quando: hora(3, 15) },
@@ -473,27 +486,17 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'lg-2', contaId: 'uai', titular: 'Carlos Menezes', email: 'carlos@exemplo.com', tipo: 'acesso', status: 'aberta', abertaEm: dia(1), prazo: dia(-14) },
     ],
     custos: [
-      { id: 'cu-1', descricao: 'Supabase Pro (banco e login)', categoria: 'infra', valorMensal: 144.25, desde: '2026-12-01' },
-      { id: 'cu-2', descricao: 'Servidor dos agentes', categoria: 'infra', valorMensal: 115.4, desde: '2026-12-01' },
-      { id: 'cu-3', descricao: 'Domínio e e-mail', categoria: 'ferramenta', valorMensal: 45, desde: '2026-12-01' },
-      { id: 'cu-4', descricao: 'Assinatura eletrônica de contratos', categoria: 'ferramenta', valorMensal: 89, desde: '2026-12-01' },
-      { id: 'cu-5', descricao: 'Contador', categoria: 'outros', valorMensal: 450, desde: '2026-12-01' },
+      { id: 'cu-1', descricao: 'Supabase Pro (banco e login)', categoria: 'infra', valorMensal: 144.25, desde: dia(40) },
+      { id: 'cu-2', descricao: 'Servidor dos agentes', categoria: 'infra', valorMensal: 115.4, desde: dia(40) },
+      { id: 'cu-3', descricao: 'Domínio e e-mail', categoria: 'ferramenta', valorMensal: 45, desde: dia(40) },
+      { id: 'cu-4', descricao: 'Assinatura eletrônica de contratos', categoria: 'ferramenta', valorMensal: 89, desde: dia(40) },
+      { id: 'cu-5', descricao: 'Contador', categoria: 'outros', valorMensal: 450, desde: dia(40) },
     ],
-    implantacoes: [
-      { id: 'im-1', contaId: 'loja', titulo: 'Agente de orçamento — Loja Ponto Certo', etapa: 'configurar', responsavelId: 'u-leo', criadaEm: dia(2), checklist: [
-        { item: 'Contrato e anexo assinados', feito: false }, { item: 'Número de WhatsApp conectado', feito: false }, { item: 'Base de produtos e estoque importada', feito: true },
-        { item: 'Prompt e tom de voz aprovados', feito: false }, { item: '20 conversas de teste sem erro', feito: false }, { item: 'Cliente homologou', feito: false } ] },
-      { id: 'im-2', contaId: 'ana', agenteId: 'ag-ana-site', titulo: 'Correção de horários — Dúvidas do site', etapa: 'testar', responsavelId: 'u-leo', criadaEm: dia(1), checklist: [
-        { item: 'Horários corrigidos na base', feito: true }, { item: 'Nova versão do prompt (v3)', feito: true }, { item: '20 conversas de teste sem erro', feito: false }, { item: 'Cliente homologou', feito: false } ] },
-      { id: 'im-3', contaId: 'clinica', agenteId: 'ag-clinica-whats', titulo: 'Recepção no WhatsApp — Clínica Bem Viver', etapa: 'publicado', responsavelId: 'u-leo', criadaEm: dia(12), checklist: [
-        { item: 'Contrato e anexo assinados', feito: true }, { item: 'Número de WhatsApp conectado', feito: true }, { item: 'Prompt e tom de voz aprovados', feito: true }, { item: 'Cliente homologou', feito: true } ] },
-      { id: 'im-4', contaId: 'escola', agenteId: 'ag-escola-secretaria', titulo: 'Boleto pelo agente: Escola Novo Rumo', etapa: 'configurar', criadaEm: dia(1), checklist: [
-        { item: 'Acesso ao sistema de boletos', feito: true }, { item: 'Envio de segunda via testado', feito: false }, { item: 'Cliente homologou', feito: false } ] },
-    ],
+    implantacoes: implantacoesIniciais(),
     incidentes: [
       { id: 'in-1', agenteId: 'ag-ana-site', contaId: 'ana', quando: hora(2, 10), tipo: 'resposta_ruim', descricao: 'Informou horário de sábado errado (18h em vez de 12h).', resolvido: false },
-      { id: 'in-2', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(4, 19), tipo: 'lentidao', descricao: 'Respostas levando mais de 20 segundos entre 19h e 19h30.', resolvido: true },
-      { id: 'in-3', agenteId: 'ag-uai-atendimento', contaId: 'uai', quando: hora(6, 3), tipo: 'erro', descricao: 'Falha ao enviar mensagem pelo WhatsApp (número desconectado por 12 min).', resolvido: true },
+      { id: 'in-2', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(4, 19), tipo: 'lentidao', descricao: 'Respostas levando mais de 20 segundos entre 19h e 19h30.', resolvido: true, vezes: 3, correcao: 'A base tinha um texto repetido que deixava cada resposta mais pesada. Tiramos e o tempo voltou ao normal.', resolvidoEm: hora(3, 9), responsavelId: 'u-leo' },
+      { id: 'in-3', agenteId: 'ag-uai-atendimento', contaId: 'uai', quando: hora(6, 3), tipo: 'erro', descricao: 'Falha ao enviar mensagem pelo WhatsApp (número desconectado por 12 min).', resolvido: true, aviso: { texto: 'O WhatsApp ficou desconectado por 12 minutos. As mensagens desse tempo já foram respondidas.', quando: hora(6, 4) }, correcao: 'O celular do número ficou sem internet. Reconectado, e agora a desconexão abre incidente sozinha.', resolvidoEm: hora(6, 5), responsavelId: 'u-bruno' },
       { id: 'in-4', agenteId: 'ag-clinica-whats', contaId: 'clinica', quando: hora(0, 15), tipo: 'erro', descricao: 'Agente não conseguiu consultar a agenda (integração devolveu erro 500).', resolvido: false },
       { id: 'in-5', agenteId: 'ag-uai-pesquisa', contaId: 'uai', quando: hora(1, 9), tipo: 'lentidao', descricao: 'Relatório de pesquisa demorando mais de 1 minuto.', resolvido: false, responsavelId: 'u-leo' },
     ],
@@ -503,6 +506,10 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
       politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3, ajudaPara: ['eq-central', 'eq-n2'] },
       marketing: configMarketing(),
+      agentes: {
+        avisosFranquia: [80, 100], limitePadrao: 150, guardaDias: 180, horaSuporte: META.hora_equipe, horasPorChamado: 0.5,
+        avisoIA: 'Oi! Sou o assistente virtual da {empresa}. Se preferir falar com uma pessoa, é só pedir.',
+      },
     },
   }
 }

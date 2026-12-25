@@ -10,6 +10,7 @@ import { encaminhar } from './marketing'
 import { novoId } from './datas'
 import { EQUIPE_N2 } from './areas'
 import * as ch from './chamados'
+import { colocarNoAr, mudarConversa, novaFala, porqueNaoVaiAoAr } from './operacao'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type R = any
@@ -51,6 +52,9 @@ const assumir = (lista: keyof Banco, tabela: TabelaId, campo = 'responsavelId', 
 // Pedido de acesso não se resolve com um clique: quem entrega abre a ocorrência e escolhe as equipes
 const entregaAcesso = (a: Acesso, r: R) => ch.pedeAcesso(r) && a.pode('usuarios', 'atribuir') && a.pode('chamados', 'editar', r)
 
+// Zera a contagem e volta para a fila. No sistema real, quem tenta é o servidor.
+export const tentarDeNovo = (e: { tentativas: number }) => ({ situacao: 'tentando' as const, tentativas: e.tentativas + 1, proximaEm: new Date(Date.now() + 60000).toISOString() })
+
 const ETAPAS_IMPL = ['configurar', 'testar', 'homologar', 'publicado']
 
 export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
@@ -74,11 +78,11 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
     ],
   },
   incidentes: {
-    abrir: () => 'ia/incidentes',
+    abrir: (r) => `ia/incidentes/${r.id}`,
     responsavel: 'responsavelId',
     acoes: [
       assumir('incidentes', 'incidentes', 'responsavelId', (r) => !r.resolvido),
-      { id: 'resolver', nome: 'Resolver', tabela: 'incidentes', privilegio: 'editar', disponivel: (r, eu) => !r.resolvido && r.responsavelId === eu.id, executar: (b, r) => em(b, 'incidentes', r.id, { resolvido: true }), auditoria: 'Incidente resolvido pelo painel' },
+      { id: 'resolver', nome: 'Tratar', tabela: 'incidentes', privilegio: 'editar', disponivel: (r, eu) => !r.resolvido && r.responsavelId === eu.id, soAbre: true, executar: (b) => b, auditoria: 'Incidente aberto pelo painel' },
     ],
   },
   implantacoes: {
@@ -87,11 +91,32 @@ export const COMPORTAMENTO: Record<string, ComportamentoTabela> = {
     acoes: [
       assumir('implantacoes', 'implantacoes', 'responsavelId', (r) => r.etapa !== 'publicado'),
       {
-        id: 'avancar', nome: 'Avançar etapa', tabela: 'implantacoes', privilegio: 'editar',
-        disponivel: (r, eu) => r.responsavelId === eu.id && r.etapa !== 'publicado' && (r.etapa !== 'homologar' || r.checklist.every((c: { feito: boolean }) => c.feito)),
-        executar: (b, r) => { const etapa = ETAPAS_IMPL[ETAPAS_IMPL.indexOf(r.etapa) + 1]; const nb = em(b, 'implantacoes', r.id, { etapa }); return etapa === 'publicado' && r.agenteId ? em(nb, 'agentes', r.agenteId, { status: 'ativo' }) : nb },
+        id: 'avancar', nome: (r) => (r.etapa === 'testar' ? 'Pedir aprovação do cliente' : 'Avançar etapa'), tabela: 'implantacoes', privilegio: 'editar',
+        disponivel: (r, eu) => r.responsavelId === eu.id && ['configurar', 'testar'].includes(r.etapa),
+        executar: (b, r) => { const etapa = ETAPAS_IMPL[ETAPAS_IMPL.indexOf(r.etapa) + 1]; return em(em(b, 'implantacoes', r.id, { etapa, ...(etapa === 'homologar' ? { homologacao: { situacao: 'pedida', quando: new Date().toISOString() } } : {}) }), 'agentes', b.agentes.find((a) => a.id === r.agenteId && a.status === 'rascunho')?.id ?? '', { status: 'teste' }) },
         auditoria: 'Implantação avançou pelo painel', efeitos: ['agentes'],
       },
+      {
+        id: 'noar', nome: 'Colocar no ar', principal: true, tabela: 'implantacoes', privilegio: 'editar',
+        permitido: (a, r) => a.pode('implantacoes', 'editar', r) && a.semImpedimento((b) => porqueNaoVaiAoAr(b, r)),
+        disponivel: (r, eu) => r.responsavelId === eu.id && r.etapa === 'homologar',
+        executar: (b, r) => colocarNoAr(b, r), auditoria: 'Agente entrou no ar pelo painel', efeitos: ['agentes', 'versoes'],
+      },
+    ],
+  },
+  conversas: {
+    abrir: (r) => `ia/conversas/${r.id}`,
+    responsavel: 'assumidaPor',
+    acoes: [{ id: 'assumir', nome: 'Assumir', principal: true, tabela: 'conversas', privilegio: 'editar', disponivel: (r) => r.situacao === 'esperando', executar: (b, r, eu) => mudarConversa(b, r.id, { situacao: 'pessoa', assumidaPor: eu.id }, [novaFala(r, 'sistema', 'Sistema', `${eu.nome} assumiu a conversa`)]), auditoria: 'Assumiu a conversa pelo painel' }],
+  },
+  avaliacoes: { abrir: (r) => `ia/auditor/${r.id}`, acoes: [] },
+  modelosagente: { abrir: (r) => `ia/modelos/${r.id}`, acoes: [] },
+  execucoes: { abrir: (r) => `ia/execucoes/${r.id}`, acoes: [] },
+  agendamentos: { abrir: (r) => `ia/agendas/${r.contaId}`, acoes: [] },
+  eventos: {
+    abrir: () => 'ia/execucoes',
+    acoes: [
+      { id: 'tentar', nome: 'Tentar de novo', principal: true, tabela: 'execucoes', privilegio: 'editar', disponivel: (r) => r.situacao === 'parado', executar: (b, r) => em(b, 'eventos', r.id, tentarDeNovo(r)), auditoria: 'Mandou tentar de novo pelo painel' },
     ],
   },
   lgpd: {

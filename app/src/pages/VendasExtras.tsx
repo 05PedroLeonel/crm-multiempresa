@@ -2,14 +2,15 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, ETAPAS_OPORTUNIDADE, mesAno } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio, Avatar } from '../components/ui'
-import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, dia } from '../data/seed'
 import { mes } from '../lib/datas'
-import type { Atividade, Banco, Proposta } from '../types'
+import { NOME_MEDIDA } from '../lib/operacao'
+import { aceitarProposta, EFEITOS_ACEITE, ehAgente, totalProposta } from '../lib/vendas'
+import type { Atividade, Banco, MedidaPiloto, Proposta } from '../types'
 
 const NOME_ATIVIDADE: Record<Atividade['tipo'], string> = { tarefa: 'Tarefa', ligacao: 'Ligação', reuniao: 'Reunião', email: 'E-mail' }
 const ICONE_ATIVIDADE: Record<Atividade['tipo'], string> = { tarefa: '✓', ligacao: '☎', reuniao: '◷', email: '✉' }
 
-export const totalProposta = (p: Proposta) => p.itens.reduce((s, i) => s + (planoPorId(i.planoId)?.preco_mensal ?? 0) * i.qtd, 0) * (1 - p.desconto)
 
 function mesDe(d: string) { return d.slice(0, 7) }
 const MES = mes(0)
@@ -180,7 +181,15 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   const [status, setStatus] = useState<'todas' | Proposta['status']>('todas')
   const [aberta, setAberta] = useState<string | null>(abrirId ?? null)
   const [nova, setNova] = useState(false)
-  const [f, setF] = useState({ oportunidadeId: '', itens: [{ planoId: 'crm-start', qtd: 1 }] as Proposta['itens'], desconto: 0, validade: dia(-15) })
+  const [f, setF] = useState({ oportunidadeId: '', itens: [{ planoId: 'crm-start', qtd: 1 }] as Proposta['itens'], desconto: 0, validade: dia(-15), implantacao: 0, piloto: false, pilotoDias: 30, pilotoAlvo: 40, pilotoMedida: 'marcados' as MedidaPiloto })
+  const trocarItens = (itens: Proposta['itens']) => setF({ ...f, itens, implantacao: itens.reduce((t, i) => t + (banco.modelosagente.find((m) => m.id === i.modeloId)?.implantacao ?? 0) * i.qtd, 0) })
+  // Escolher a oportunidade já traz o plano e o agente que a empresa quer
+  function escolherOportunidade(id: string) {
+    const op = banco.oportunidades.find((o) => o.id === id), m = banco.modelosagente.find((x) => x.id === op?.modeloId)
+    const planoId = op?.planoId ?? m?.planoId
+    const itens = [{ planoId: 'crm-start', qtd: 1 }, ...(planoId && planoId !== 'crm-start' ? [{ planoId, modeloId: ehAgente({ planoId }) ? m?.id : undefined, qtd: 1 }] : [])]
+    setF({ ...f, oportunidadeId: id, itens: planoId?.startsWith('crm') ? [{ planoId, qtd: 1 }] : itens, implantacao: m?.implantacao ?? 0 })
+  }
   const lista = propostas.filter((p) => (status === 'todas' || p.status === status) && (p.numero + p.empresa).toLowerCase().includes(busca.toLowerCase())).sort((a, b) => b.numero.localeCompare(a.numero))
   const proposta = banco.propostas.find((p) => p.id === aberta)
   const v = (n: number) => <Sensivel acesso={valor} mascara="R$ ••••">{reais(n)}</Sensivel>
@@ -189,7 +198,7 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
     const op = banco.oportunidades.find((o) => o.id === f.oportunidadeId)
     if (!op || !usuario || f.itens.length === 0) return
     const numero = `PRO-${String(banco.propostas.length + 1).padStart(4, '0')}`
-    const p: Proposta = { id: novoId('pr'), numero, oportunidadeId: op.id, empresa: op.empresa, itens: f.itens, desconto: Math.min(f.desconto, maxDesconto), validade: f.validade, status: 'rascunho', donoId: usuario.id, criadaEm: dia(0) }
+    const p: Proposta = { id: novoId('pr'), numero, oportunidadeId: op.id, empresa: op.empresa, itens: f.itens, desconto: Math.min(f.desconto, maxDesconto), implantacao: f.implantacao || undefined, piloto: f.piloto ? { meta: `${f.pilotoAlvo} ${NOME_MEDIDA[f.pilotoMedida]} em ${f.pilotoDias} dias`, alvo: f.pilotoAlvo, medida: f.pilotoMedida, dias: f.pilotoDias } : undefined, validade: f.validade, status: 'rascunho', donoId: usuario.id, criadaEm: dia(0) }
     const foi = alterar((b) => ({ ...b, propostas: [p, ...b.propostas], oportunidades: b.oportunidades.map((o) => (o.id === op.id ? { ...o, valorMensal: totalProposta(p), etapa: o.etapa === 'lead' || o.etapa === 'qualificacao' ? 'proposta' : o.etapa } : o)) }), 'Proposta criada', `${numero} · ${op.empresa}`, op.contaId ?? EMPRESA_PRINCIPAL)
     if (!foi) return
     setNova(false)
@@ -197,34 +206,15 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   }
 
   function aceitar(p: Proposta) {
-    const op = banco.oportunidades.find((o) => o.id === p.oportunidadeId)
-    if (!op) return
-    alterar((b) => {
-      let contaId = op.contaId
-      let nb: Banco = { ...b }
-      if (!contaId) {
-        contaId = novoId('conta')
-        nb = { ...nb, contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: 'cliente', status: 'negociacao', desconto: p.desconto, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }] }
-        nb = { ...nb, contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'enviado', inicio: dia(0), valorMensal: 0, desconto: p.desconto }] }
-      }
-      const novosContratos = p.itens.flatMap((i) => Array.from({ length: i.qtd }, () => ({ id: novoId('ct'), contaId: contaId!, tipo: 'anexo' as const, planoId: i.planoId, titulo: `Anexo: ${planoPorId(i.planoId)?.nome}`, status: 'enviado' as const, inicio: dia(0), valorMensal: planoPorId(i.planoId)?.preco_mensal ?? 0, desconto: p.desconto })))
-      const novosAgentes = novosContratos.filter((c) => c.planoId && !c.planoId.startsWith('crm') && c.planoId !== 'sob-medida').map((c) => ({ id: novoId('ag'), contaId: contaId!, contratoId: c.id, planoId: c.planoId!, nome: planoPorId(c.planoId!)?.nome ?? 'Agente', canal: (planoPorId(c.planoId!)?.whatsapp ? 'whatsapp' : 'crm') as 'whatsapp' | 'crm', status: 'ativando' as const, chave: 'agt_live_' + Math.random().toString(16).slice(2, 12), modelo: 'Claude Haiku 5.5', promptVersao: 1 }))
-      return {
-        ...nb,
-        contratos: [...nb.contratos, ...novosContratos],
-        agentes: [...nb.agentes, ...novosAgentes],
-        implantacoes: novosContratos.some((c) => c.planoId && !c.planoId.startsWith('crm')) ? [...nb.implantacoes, { id: novoId('im'), contaId: contaId!, agenteId: novosAgentes[0]?.id, titulo: `Implantação — ${op.empresa}`, etapa: 'configurar' as const, criadaEm: dia(0), checklist: [{ item: 'Contrato e anexo assinados', feito: false }, { item: 'Canal conectado', feito: false }, { item: 'Prompt e tom de voz aprovados', feito: false }, { item: '20 conversas de teste sem erro', feito: false }, { item: 'Cliente homologou', feito: false }] }] : nb.implantacoes,
-        propostas: nb.propostas.map((x) => (x.id === p.id ? { ...x, status: 'aceita' } : x)),
-        oportunidades: nb.oportunidades.map((o) => (o.id === op.id ? { ...o, etapa: 'ganha', contaId, valorMensal: totalProposta(p) } : o)),
-      }
-    }, 'Proposta aceita', `${p.numero} · ${p.empresa}: contratos enviados para assinatura e implantação criada`, op.contaId ?? EMPRESA_PRINCIPAL, 'dados', ['contas', 'contratos', 'agentes', 'implantacoes', 'oportunidades'])
+    const contaId = banco.oportunidades.find((o) => o.id === p.oportunidadeId)?.contaId
+    alterar((b) => aceitarProposta(b, p, usuario?.nome ?? 'Sistema'), 'Proposta aceita', `${p.numero} · ${p.empresa}: contratos enviados para assinatura e implantação criada`, contaId ?? EMPRESA_PRINCIPAL, 'dados', EFEITOS_ACEITE)
   }
 
   const mudar = (p: Proposta, st: Proposta['status'], acao: string) => alterar((b) => ({ ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status: st } : x)), oportunidades: st === 'recusada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId ? { ...o, etapa: 'perdida' } : o)) : st === 'enviada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId && ['lead', 'qualificacao'].includes(o.etapa) ? { ...o, etapa: 'proposta' } : o)) : b.oportunidades }), acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades'])
 
   return (
     <>
-      <Cabecalho titulo="Propostas" sub="Monte a proposta com os planos do catálogo. Aceita, ela vira contrato e implantação sozinha." acoes={acesso.pode('propostas', 'criar') && <button onClick={() => { setF({ ...f, oportunidadeId: ops[0]?.id ?? '' }); setNova(true) }}>Nova proposta</button>} />
+      <Cabecalho titulo="Propostas" sub="Monte a proposta com os planos do catálogo. Aceita, ela vira contrato e implantação sozinha." acoes={acesso.pode('propostas', 'criar') && <button onClick={() => { escolherOportunidade(ops[0]?.id ?? ''); setNova(true) }}>Nova proposta</button>} />
       <div className="barra-filtros">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar número ou empresa" />
         <Segmentado rotulo="Situação" opcoes={[{ valor: 'todas', nome: 'Todas' }, { valor: 'rascunho', nome: 'Rascunho' }, { valor: 'enviada', nome: 'Enviadas' }, { valor: 'aceita', nome: 'Aceitas' }, { valor: 'recusada', nome: 'Recusadas' }]} valor={status} onChange={setStatus} />
@@ -258,11 +248,13 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
               <table>
                 <thead><tr><th>Item</th><th className="num">Qtd</th><th className="num">Valor/mês</th></tr></thead>
                 <tbody>
-                  {proposta.itens.map((i) => { const pl = planoPorId(i.planoId); return <tr key={i.planoId}><td><strong>{pl?.nome}</strong><div className="mini">{pl?.inclui}</div></td><td className="num">{i.qtd}</td><td className="num">{v((pl?.preco_mensal ?? 0) * i.qtd)}</td></tr> })}
+                  {proposta.itens.map((i) => { const pl = planoPorId(i.planoId); const m = banco.modelosagente.find((x) => x.id === i.modeloId); return <tr key={i.planoId + (i.modeloId ?? '')}><td><strong>{m ? `Agente de ${m.nome.toLowerCase()} (${pl?.nome})` : pl?.nome}</strong><div className="mini">{m ? `${m.resumo} ${pl?.inclui}` : pl?.inclui}</div></td><td className="num">{i.qtd}</td><td className="num">{v((pl?.preco_mensal ?? 0) * i.qtd)}</td></tr> })}
                   {proposta.desconto > 0 && <tr><td>Desconto</td><td /><td className="num">−{Math.round(proposta.desconto * 100)}%</td></tr>}
                   <tr className="total"><td>Total mensal</td><td /><td className="num">{v(totalProposta(proposta))}</td></tr>
+                  {!!proposta.implantacao && <tr><td><strong>Implantação</strong><div className="mini">Paga uma vez, para montar, testar e colocar no ar</div></td><td /><td className="num">{v(proposta.implantacao)}</td></tr>}
                 </tbody>
               </table>
+              {proposta.piloto && <p><strong>Piloto de {proposta.piloto.dias} dias.</strong> Meta: {proposta.piloto.meta}. No fim, decidimos juntos se continua.</p>}
               <p className="mini">Excedente acima da franquia: R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O código dos agentes é da LN; os dados são do cliente. Condições completas no contrato-mestre.</p>
             </div>
             {acesso.pode('propostas', 'editar', proposta) && (
@@ -272,20 +264,21 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
                 {proposta.status === 'enviada' && <button className="perigo" onClick={() => mudar(proposta, 'recusada', 'Proposta recusada')}>Cliente recusou</button>}
               </div>
             )}
-            {proposta.status === 'enviada' && <p className="mini">Ao marcar como aceita: a oportunidade vira Ganha, a conta é criada se ainda não existir, os anexos de contrato vão para assinatura e uma implantação é aberta para o Técnico de IA.</p>}
+            {proposta.status === 'enviada' && <p className="mini">Ao marcar como aceita: a oportunidade vira Ganha, a conta é criada se ainda não existir, os anexos de contrato vão para assinatura e cada agente é copiado do modelo, com a implantação aberta para o Técnico de IA.</p>}
           </>
         )}
       </Gaveta>
 
       <Gaveta aberta={nova} titulo="Nova proposta" onFechar={() => setNova(false)} largura={560}>
         <div className="form-coluna">
-          <label className="campo">Oportunidade<select value={f.oportunidadeId} onChange={(e) => setF({ ...f, oportunidadeId: e.target.value })}>{ops.length === 0 && <option value="">Nenhuma oportunidade em aberto</option>}{ops.map((o) => <option key={o.id} value={o.id}>{o.empresa} — {o.titulo}</option>)}</select></label>
+          <label className="campo">Oportunidade<select value={f.oportunidadeId} onChange={(e) => escolherOportunidade(e.target.value)}>{ops.length === 0 && <option value="">Nenhuma oportunidade em aberto</option>}{ops.map((o) => <option key={o.id} value={o.id}>{o.empresa} — {o.titulo}</option>)}</select></label>
           <div className="campo">Itens
             {f.itens.map((it, i) => (
               <div key={i} className="form-linha">
-                <select value={it.planoId} onChange={(e) => setF({ ...f, itens: f.itens.map((x, j) => (j === i ? { ...x, planoId: e.target.value } : x)) })} aria-label="Plano">{PLANOS.map((p) => <option key={p.id} value={p.id}>{p.nome} — {reais(p.preco_mensal)}</option>)}</select>
+                <select value={it.planoId} onChange={(e) => trocarItens(f.itens.map((x, j) => (j === i ? { ...x, planoId: e.target.value, modeloId: ehAgente({ planoId: e.target.value }) ? x.modeloId : undefined } : x)))} aria-label="Plano">{PLANOS.map((p) => <option key={p.id} value={p.id}>{p.nome} — {reais(p.preco_mensal)}</option>)}</select>
+                {ehAgente(it) && <select value={it.modeloId ?? ''} aria-label="Agente" onChange={(e) => trocarItens(f.itens.map((x, j) => (j === i ? { ...x, modeloId: e.target.value || undefined } : x)))}><option value="">Qual agente?</option>{banco.modelosagente.filter((m) => !m.interno).map((m) => <option key={m.id} value={m.id}>{m.nome}{m.situacao === 'pronto' ? '' : m.situacao === 'construindo' ? ' (em construção)' : ' (planejado)'}</option>)}</select>}
                 <input type="number" min={1} value={it.qtd} onChange={(e) => setF({ ...f, itens: f.itens.map((x, j) => (j === i ? { ...x, qtd: Math.max(1, Number(e.target.value)) } : x)) })} aria-label="Quantidade" className="curto" />
-                <button className="texto" onClick={() => setF({ ...f, itens: f.itens.filter((_, j) => j !== i) })}>Tirar</button>
+                <button className="texto" onClick={() => trocarItens(f.itens.filter((_, j) => j !== i))}>Tirar</button>
               </div>
             ))}
             <button className="secundario" onClick={() => setF({ ...f, itens: [...f.itens, { planoId: 'agente-whatsapp', qtd: 1 }] })}>+ Adicionar item</button>
@@ -293,8 +286,20 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
           <label className="campo">Desconto ({Math.round(maxDesconto * 100)}% no máximo para você)
             <select value={f.desconto} onChange={(e) => setF({ ...f, desconto: Number(e.target.value) })}>{[0, 0.05, 0.1, 0.15, 0.2].filter((d) => d <= maxDesconto).map((d) => <option key={d} value={d}>{Math.round(d * 100)}%</option>)}</select>
           </label>
+          <div className="form-linha">
+            <label className="campo curto">Implantação (R$)<input type="number" min={0} value={f.implantacao} onChange={(e) => setF({ ...f, implantacao: Math.max(0, Number(e.target.value)) })} /></label>
+            <span className="mini">Valor único. A sugestão vem do modelo de cada agente.</span>
+          </div>
+          <label className="check"><input type="checkbox" checked={f.piloto} onChange={(e) => setF({ ...f, piloto: e.target.checked })} />Começar com um piloto curto, com meta combinada</label>
+          {f.piloto && (
+            <div className="form-linha">
+              <label className="campo curto">Dias<input type="number" min={7} max={60} value={f.pilotoDias} onChange={(e) => setF({ ...f, pilotoDias: Number(e.target.value) })} /></label>
+              <label className="campo curto">Meta<input type="number" min={1} value={f.pilotoAlvo} onChange={(e) => setF({ ...f, pilotoAlvo: Number(e.target.value) })} /></label>
+              <label className="campo">O que conta<select value={f.pilotoMedida} onChange={(e) => setF({ ...f, pilotoMedida: e.target.value as MedidaPiloto })}>{(Object.keys(NOME_MEDIDA) as MedidaPiloto[]).map((m) => <option key={m} value={m}>{NOME_MEDIDA[m]}</option>)}</select></label>
+            </div>
+          )}
           <label className="campo">Válida até<input type="date" value={f.validade} onChange={(e) => setF({ ...f, validade: e.target.value })} /></label>
-          <Aviso>Total: <strong>{reais(totalProposta({ itens: f.itens, desconto: f.desconto } as Proposta))}</strong> por mês</Aviso>
+          <Aviso>Total: <strong>{reais(totalProposta(f))}</strong> por mês{f.implantacao > 0 && <>, mais <strong>{reais(f.implantacao)}</strong> uma vez</>}</Aviso>
           <button onClick={criar} disabled={!f.oportunidadeId || f.itens.length === 0}>Criar proposta</button>
         </div>
       </Gaveta>

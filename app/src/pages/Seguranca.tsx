@@ -79,6 +79,7 @@ export function RegrasSeguranca() {
           </div>
         </Painel>
       </div>
+      <RegrasAgentes pode={pode} />
       <Painel titulo="Pedir ajuda">
         <p>Para estas equipes, qualquer colaborador da LN pode abrir ocorrência pela Central de ajuda, mesmo que a equipe dele não tenha outro acesso. As demais dependem do que está em Equipes → Fila e envio.</p>
         <div className="linha-tags">
@@ -96,6 +97,24 @@ export function RegrasSeguranca() {
       </Painel>
       <Aviso>O que já vem pronto na versão real: senhas guardadas pelo Supabase (nunca pela LN), regras do banco que impedem um cliente de ver dados de outro mesmo se o site tiver erro, chaves secretas só no servidor e registro de tudo na auditoria.</Aviso>
     </>
+  )
+}
+
+// Valem para todos os agentes de todos os clientes
+function RegrasAgentes({ pode }: { pode: boolean }) {
+  const { banco, alterar } = useDados()
+  const [f, setF] = useState(banco.config.agentes)
+  const mudou = JSON.stringify(f) !== JSON.stringify(banco.config.agentes)
+  const n = (k: 'limitePadrao' | 'horaSuporte' | 'horasPorChamado', passo = 1) => <input type="number" className="curto" min={0} step={passo} disabled={!pode} value={f[k]} aria-label={k} onChange={(e) => setF({ ...f, [k]: Math.max(0, Number(e.target.value)) })} />
+  return (
+    <Painel titulo="Agentes" acoes={pode && <button className="secundario" disabled={!mudou || !f.avisoIA.trim() || !(f.limitePadrao > 0)} onClick={() => alterar((b) => ({ ...b, config: { ...b.config, agentes: { ...f, guardaDias: b.config.agentes.guardaDias } } }), 'Regras dos agentes alteradas', `avisos em ${f.avisosFranquia.join('% e ')}%, limite padrão R$ ${f.limitePadrao}`, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>}>
+      <div className="lista-regras">
+        <Regra titulo="Como o agente se apresenta" texto="Primeira frase de toda conversa. A pessoa precisa saber que fala com uma máquina e que pode pedir gente. {empresa} vira o nome do cliente."><textarea rows={2} disabled={!pode} value={f.avisoIA} aria-label="Apresentação" onChange={(e) => setF({ ...f, avisoIA: e.target.value })} /></Regra>
+        <Regra titulo="Avisar sobre a franquia em" texto="O cliente e a LN são avisados nestes dois pontos."><span className="acoes-linha">{[0, 1].map((i) => <span key={i} className="acoes-linha"><input type="number" className="curto" min={10} max={200} disabled={!pode} value={f.avisosFranquia[i]} aria-label={`Aviso ${i + 1}`} onChange={(e) => setF({ ...f, avisosFranquia: f.avisosFranquia.map((x, j) => (j === i ? Number(e.target.value) : x)) as [number, number] })} />%</span>)}</span></Regra>
+        <Regra titulo="Limite de gasto de um agente novo (R$ em 30 dias)" texto="Chegou no limite, ele para sozinho e chama uma pessoa. Cada agente pode ter o seu.">{n('limitePadrao', 10)}</Regra>
+        <Regra titulo="Hora de suporte (R$) e horas por chamado" texto="Entram na margem de cada cliente, no Financeiro."><span className="acoes-linha">{n('horaSuporte')}{n('horasPorChamado', 0.25)}</span></Regra>
+      </div>
+    </Painel>
   )
 }
 

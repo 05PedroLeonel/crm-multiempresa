@@ -76,6 +76,7 @@ export function useAcoesRegistro() {
     let destino = c?.abrir?.(r)
     if (!destino) return null
     if (t.id === 'contas' && !acesso.temApp('atendimento')) destino = destino.replace('atendimento/clientes', 'vendas/contas')
+    if (['conversas', 'agendamentos'].includes(t.id) && !acesso.temApp('ia')) destino = destino.replace('ia/', 'atendimento/')
     return acesso.temApp(destino.split('/')[0] as AppId) ? destino : null
   }
   const abrir = (t: TabelaMeta, r: unknown) => { const d = rota(t, r); const id = (r as { id: string }).id; if (d === 'aqui') (COMPORTAMENTO[t.id].abrirAqui === 'problema' ? abrirProblema : abrirChamado)(id); else if (d) irPara(d) }

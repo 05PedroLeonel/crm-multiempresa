@@ -13,6 +13,7 @@ import { EMPRESA_PRINCIPAL, dia } from '../data/seed'
 import { EntregaAcesso } from './EntregaAcesso'
 import { NovoProblema } from './Problemas'
 import { irPara } from './Clientes'
+import { criarDoModelo } from '../lib/operacao'
 import type { Banco, Chamado } from '../types'
 
 export const NOME_CANAL = { portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' } as const
@@ -86,21 +87,22 @@ export function DetalheChamado({ chamado: c, fechar }: { chamado: Chamado; fecha
   const cadastroNovo = entrega && recebe.status === 'pendente' // só fecha liberando ou recusando a pessoa
 
   function mudar(m: Partial<Chamado>, acao: string, detalhe = '') {
-    // Projeto sob medida entregue vira anexo de contrato e agente no ar, sozinho
+    // Projeto sob medida entregue vira anexo de contrato, agente em rascunho e implantação. No ar, só depois que o cliente aprovar
     const vira = m.status === 'entregue' && c.tipo === 'sob_medida'
     alterar((b) => {
       let nb = mudarChamado(b, c.id, m)
       if (vira) {
         const contratoId = novoId('ct')
         const conta = b.contas.find((x) => x.id === c.contaId)
+        const novo = criarDoModelo(b, { contaId: c.contaId, contratoId, planoId: 'sob-medida', nome: c.titulo.slice(0, 48), autor: usuario?.nome ?? 'Sistema' })
         nb = {
           ...nb,
-          contratos: [...nb.contratos, { id: contratoId, contaId: c.contaId, tipo: 'anexo', planoId: 'sob-medida', titulo: `Anexo: ${c.titulo}`, status: 'assinado', inicio: dia(0), valorMensal: c.valorMensal ?? 497, desconto: conta?.desconto ?? 0 }],
-          agentes: [...nb.agentes, { id: novoId('ag'), contaId: c.contaId, contratoId, planoId: 'sob-medida', nome: c.titulo, canal: 'crm+whatsapp', status: 'ativo', chave: 'agt_live_' + Math.random().toString(16).slice(2, 12), modelo: 'Claude Sonnet 5.5', promptVersao: 1 }],
+          contratos: [...nb.contratos, { id: contratoId, contaId: c.contaId, tipo: 'anexo', planoId: 'sob-medida', titulo: `Anexo: ${c.titulo}`, status: 'assinado', inicio: dia(0), valorMensal: c.valorMensal ?? 497, desconto: conta?.desconto ?? 0, implantacao: c.valorProjeto || undefined }],
+          agentes: [...nb.agentes, novo.agente], versoes: [...nb.versoes, novo.versao], testes: [...nb.testes, ...novo.testes], implantacoes: [...nb.implantacoes, novo.implantacao],
         }
       }
       return nb
-    }, acao, `${c.numero} ${c.titulo} — ${nomeConta}${detalhe ? ' · ' + detalhe : ''}`, c.contaId, 'dados', vira ? ['contratos', 'agentes'] : undefined)
+    }, acao, `${c.numero} ${c.titulo} — ${nomeConta}${detalhe ? ' · ' + detalhe : ''}`, c.contaId, 'dados', vira ? ['contratos', 'agentes', 'versoes', 'testes', 'implantacoes'] : undefined)
   }
 
   function enviar(aguardar = false) {

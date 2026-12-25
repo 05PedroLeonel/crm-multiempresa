@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
-import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
+import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, META, planoPorId, dia } from '../data/seed'
 import { mes } from '../lib/datas'
 import { medir, noPeriodo } from '../lib/marketing'
+import { faltaFaturar, gerarFaturas, margemPorAgente, suporteDaConta } from '../lib/cobranca'
 import { TagTipo } from './Vendas'
 import { irPara } from './Clientes'
 import type { Custo, Fatura } from '../types'
@@ -28,11 +29,13 @@ export function Resultado() {
   const { banco } = useDados()
   const acesso = useAcesso()
   const { v, c, vValor, vCusto } = useValores()
+  const [visao, setVisao] = useState<'conta' | 'agente'>('conta')
   const contas = acesso.filtrar('contas', banco.contas.filter((x) => x.id !== EMPRESA_PRINCIPAL))
   const linhas = contas.map((x) => {
     const receita = receitaConta(banco, x.id)
     const custo = custoConta(banco, x)
-    return { x, receita, cheio: precoCheioConta(banco, x.id), custo, margem: receita - custo.total }
+    const suporte = suporteDaConta(banco, x.id, dia(30)).custo
+    return { x, receita, cheio: precoCheioConta(banco, x.id), custo, suporte, margem: receita - custo.total - suporte }
   }).sort((a, b) => b.receita - a.receita)
   const receita = linhas.reduce((s, l) => s + l.receita, 0)
   const variaveis = linhas.reduce((s, l) => s + l.custo.ia + l.custo.whats + l.custo.impostos, 0)
@@ -60,23 +63,40 @@ export function Resultado() {
       </div>
       {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho. O que mais pesa: {pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}. Cada novo cliente no Agente WhatsApp melhora o resultado em cerca de {reais((planoPorId('agente-whatsapp')?.margem_mes ?? 0) + (planoPorId('crm-start')?.margem_mes ?? 0))} por mês.</Aviso>}
       {vCusto >= 2 && <Painel titulo="Custo diário de IA e WhatsApp (30 dias)"><Barras valores={custoDia} rotulos={dias.map(data)} formatar={reais} /></Painel>}
-      <Painel titulo="Por conta" className="sem-padding-tabela">
-        <table>
-          <thead><tr><th>Conta</th><th>Tipo</th><th className="num">Preço cheio</th><th className="num">Cobrado</th><th className="num">IA</th><th className="num">WhatsApp</th><th className="num">Margem</th></tr></thead>
-          <tbody>
-            {linhas.map((l) => (
-              <tr key={l.x.id} className="clicavel" onClick={() => irPara(`atendimento/clientes/${l.x.id}`)}>
-                <td><strong>{l.x.nome}</strong>{l.x.desconto === 1 && <div className="mini">Parceiro fundador: não paga, mas o custo aparece</div>}</td>
-                <td><TagTipo tipo={l.x.tipo} /></td>
-                <td className="num">{v(l.cheio)}</td>
-                <td className="num">{v(l.receita)}</td>
-                <td className="num">{c(l.custo.ia)}</td>
-                <td className="num">{c(l.custo.whats)}</td>
-                <td className={`num ${l.margem < 0 ? 'neg' : 'pos'}`}>{ver ? reais(l.margem) : <span className="restrito">Restrito</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <Painel titulo="Margem" className="sem-padding-tabela" acoes={<Segmentado rotulo="Margem" opcoes={[{ valor: 'conta', nome: 'Por cliente' }, { valor: 'agente', nome: 'Por agente' }]} valor={visao} onChange={setVisao} />}>
+        {visao === 'conta' ? (
+          <table>
+            <thead><tr><th>Conta</th><th>Tipo</th><th className="num">Preço cheio</th><th className="num">Cobrado</th><th className="num">IA</th><th className="num">WhatsApp</th><th className="num">Suporte</th><th className="num">Margem</th></tr></thead>
+            <tbody>
+              {linhas.map((l) => (
+                <tr key={l.x.id} className="clicavel" onClick={() => irPara(`atendimento/clientes/${l.x.id}`)}>
+                  <td><strong>{l.x.nome}</strong>{l.x.desconto === 1 && <div className="mini">Parceiro fundador: não paga, mas o custo aparece</div>}</td>
+                  <td><TagTipo tipo={l.x.tipo} /></td>
+                  <td className="num">{v(l.cheio)}</td>
+                  <td className="num">{v(l.receita)}</td>
+                  <td className="num">{c(l.custo.ia)}</td>
+                  <td className="num">{c(l.custo.whats)}</td>
+                  <td className="num">{c(l.suporte)}</td>
+                  <td className={`num ${l.margem < 0 ? 'neg' : 'pos'}`}>{ver ? reais(l.margem) : <span className="restrito">Restrito</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <table>
+            <thead><tr><th>Agente</th><th className="num">Cobrado</th><th className="num">IA</th><th className="num">WhatsApp</th><th className="num">Servidor</th><th className="num">Impostos</th><th className="num">Margem</th></tr></thead>
+            <tbody>
+              {margemPorAgente(banco).map((l) => (
+                <tr key={l.a.id}>
+                  <td><strong>{l.a.nome}</strong><div className="mini">{banco.contas.find((x) => x.id === l.a.contaId)?.nome}</div></td>
+                  <td className="num">{v(l.receita)}</td><td className="num">{c(l.ia)}</td><td className="num">{c(l.whats)}</td><td className="num">{c(l.servidor)}</td><td className="num">{c(l.impostos)}</td>
+                  <td className={`num ${l.margem < 0 ? 'neg' : 'pos'}`}>{ver ? reais(l.margem) : <span className="restrito">Restrito</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="mini nota-tabela">Suporte é estimado: {banco.config.agentes.horasPorChamado.toLocaleString('pt-BR')} hora por chamado, a {reais(banco.config.agentes.horaSuporte)} a hora. Dá para mudar em Regras de segurança.</p>
       </Painel>
     </>
   )
@@ -131,26 +151,20 @@ export function ReceitaRecorrente() {
 export function Faturas() {
   const { banco, alterar } = useDados()
   const acesso = useAcesso()
-  const { v } = useValores()
+  const { v, vValor } = useValores()
   const faturas = acesso.filtrar('faturas', banco.faturas)
   const [status, setStatus] = useState<'todas' | Fatura['status']>('todas')
   const nomeConta = (id: string) => banco.contas.find((c) => c.id === id)?.nome ?? id
   const compAtual = mes(0)
 
-  function gerarMes() {
-    const contas = banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL && c.status === 'ativa' && !banco.faturas.some((f) => f.contaId === c.id && f.competencia === compAtual))
-    if (!contas.length) return
-    alterar((b) => ({
-      ...b,
-      faturas: [...b.faturas, ...contas.map((c) => ({ id: novoId('fat'), contaId: c.id, competencia: compAtual, valor: receitaConta(b, c.id), status: 'aberta' as const, vencimento: dia(-10), itens: b.contratos.filter((x) => x.contaId === c.id && x.status === 'assinado' && x.tipo === 'anexo').map((x) => x.titulo.replace('Anexo: ', '')) }))],
-    }), 'Faturas geradas', `${contas.length} contas · ${mesAno(compAtual)}`, EMPRESA_PRINCIPAL)
-  }
+  const faltam = faltaFaturar(banco, compAtual)
+  const gerarMes = () => alterar((b) => gerarFaturas(b, compAtual, dia(-10)), 'Faturas geradas', `${faltam.length} contas · ${mesAno(compAtual)}`, EMPRESA_PRINCIPAL, 'dados', ['contratos'])
 
   const lista = faturas.filter((f) => status === 'todas' || f.status === status).sort((a, b) => b.competencia.localeCompare(a.competencia) || a.contaId.localeCompare(b.contaId))
   const somar = (st: Fatura['status']) => faturas.filter((f) => f.status === st).reduce((s, f) => s + f.valor, 0)
   return (
     <>
-      <Cabecalho titulo="Faturas" sub="Uma fatura por conta por mês, a partir dos contratos assinados" acoes={acesso.pode('faturas', 'criar') && <button onClick={gerarMes}>Gerar faturas de {mesAno(compAtual)}</button>} />
+      <Cabecalho titulo="Faturas" sub="Mensalidade, implantação e excedente. O valor sai do contrato e do consumo medido, nunca digitado." acoes={acesso.pode('faturas', 'criar') && <button disabled={!faltam.length} onClick={gerarMes}>{faltam.length ? `Gerar faturas de ${mesAno(compAtual)}` : `Faturas de ${mesAno(compAtual)} já geradas`}</button>} />
       <div className="grade-indicadores">
         <Indicador rotulo="Recebido" valor={v(somar('paga'))} tom="bom" />
         <Indicador rotulo="A receber" valor={v(somar('aberta'))} />
@@ -166,11 +180,11 @@ export function Faturas() {
                 <tr key={f.id}>
                   <td>{nomeConta(f.contaId)}</td>
                   <td className="nowrap">{mesAno(f.competencia)}</td>
-                  <td className="mini">{f.itens.join(', ')}</td>
+                  <td className="mini"><details><summary>{f.itens.length} {f.itens.length === 1 ? 'item' : 'itens'}{f.itens.some((i) => i.nome.startsWith('Excedente')) && <> <Tag cor="ambar">com excedente</Tag></>}</summary><ul className="simples itens-fatura">{f.itens.map((i) => <li key={i.nome}><span>{i.nome}</span><span className="num">{v(i.valor)}</span></li>)}</ul></details></td>
                   <td>{data(f.vencimento)}</td>
                   <td className="num">{v(f.valor)}</td>
-                  <td><Tag cor={f.status === 'paga' ? 'verde' : f.status === 'vencida' ? 'vermelho' : 'ambar'}>{f.status}</Tag></td>
-                  <td>{f.status !== 'paga' && acesso.pode('faturas', 'editar', f) && <button className="secundario pequeno" onClick={() => alterar((b) => ({ ...b, faturas: b.faturas.map((x) => (x.id === f.id ? { ...x, status: 'paga' } : x)) }), 'Fatura marcada como paga', `${nomeConta(f.contaId)} · ${mesAno(f.competencia)}`, f.contaId)}>Marcar paga</button>}</td>
+                  <td><TagFatura f={f} semValor={vValor < 2} /></td>
+                  <td>{f.status !== 'paga' && f.valor > 0 && acesso.pode('faturas', 'editar', f) && <button className="secundario pequeno" onClick={() => alterar((b) => ({ ...b, faturas: b.faturas.map((x) => (x.id === f.id ? { ...x, status: 'paga' } : x)) }), 'Fatura marcada como paga', `${nomeConta(f.contaId)} · ${mesAno(f.competencia)}`, f.contaId)}>Marcar paga</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -229,7 +243,7 @@ export function Inadimplencia() {
           </ul>
         )}
       </Painel>
-      <Aviso>Regra sugerida: lembrete automático no vencimento, aos 7 e aos 15 dias; com 30 dias o agente é pausado e o atendimento avisa o cliente. Configurável quando o sistema sair da maquete.</Aviso>
+      <Aviso>Regra sugerida: lembrete automático no vencimento, aos 7 e aos 15 dias; com 30 dias o agente é pausado e o atendimento avisa o cliente. Sempre com respeito: sem ameaça e sem falar da dívida com outra pessoa. Configurável quando o sistema sair da maquete.</Aviso>
     </>
   )
 }

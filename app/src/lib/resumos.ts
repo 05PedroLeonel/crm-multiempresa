@@ -8,12 +8,14 @@
 import type { Banco } from '../types'
 import type { AcessoCampo, AppId, CampoId, Privilegio, TabelaId } from './acessos'
 import type { Ponto } from '../components/graficos'
-import { EMPRESA_PRINCIPAL, planoPorId } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { dia, diasAte } from './datas'
 import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, custoConta, numero, reais, receitaConta, somaConsumo } from './formato'
 import { analisar, caminho, leadsNoPeriodo, medir, noPeriodo, verbaDoMes } from './marketing'
 import { chaveData } from './exibicoes'
 import { emAberto, passouDoPrazo, sla } from './chamados'
+import { atrasada, franquiaDe, gastoDe, somaUso } from './operacao'
+import { riscoDe } from './risco'
 import { appDaFila, equipeDeAcesso } from './areas'
 
 export interface Leitor {
@@ -73,6 +75,7 @@ function vendas(b: Banco, L: Leitor): ResumoArea {
   const enviadas = L.ve('propostas') ? L.lista('propostas', b.propostas).filter((p) => p.status === 'enviada') : []
   const vencendo = enviadas.filter((p) => (diasAte(p.validade) ?? 99) <= 3)
   const maior = [...abertas].sort((x, y) => y.valorMensal - x.valorMensal)[0]
+  const saindo = L.ve('contas') ? L.lista('contas', b.contas).filter((x) => riscoDe(b, x)?.nivel === 'alto') : []
   const origens = { cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual', anuncio: 'Anúncio no Meta' } as Record<string, string>
   return fechar({
     app: 'vendas',
@@ -90,6 +93,7 @@ function vendas(b: Banco, L: Leitor): ResumoArea {
       { titulo: 'De onde vêm os negócios', tipo: 'barras', dados: contar(ops, (o) => o.origem, (k) => origens[k] ?? k) },
     ],
     atencao: [
+      ...(saindo.length ? [{ id: 'v-risco', app: 'vendas' as const, texto: `${pl(saindo.length, 'cliente pode', 'clientes podem')} sair`, detalhe: L.nomes('contas') ? saindo.map((x) => x.nome).join(', ') : 'uso caindo, reclamação ou atraso', tom: 'vermelho' as const, ir: 'vendas/contas' }] : []),
       ...(semDono.length ? [{ id: 'v-semdono', app: 'vendas' as const, texto: `${pl(semDono.length, 'lead espera', 'leads esperam')} alguém assumir`, detalhe: L.nomes('oportunidades') ? semDono.map((o) => o.empresa).slice(0, 3).join(', ') : 'sem responsável', tom: 'ambar' as const, ir: 'vendas/paineis' }] : []),
       ...vencendo.map((p) => ({ id: `v-${p.id}`, app: 'vendas' as const, texto: `Proposta ${p.numero} ${(diasAte(p.validade) ?? 0) < 0 ? 'venceu' : 'vence em breve'}`, detalhe: L.nomes('propostas') ? p.empresa : 'sem resposta do cliente', tom: 'ambar' as const, ir: `vendas/propostas/${p.id}` })),
     ],
@@ -216,15 +220,20 @@ function ia(b: Banco, L: Leitor): ResumoArea {
   const inc = L.ve('incidentes') ? b.incidentes.filter((i) => !i.resolvido && ag.some((a) => a.id === i.agenteId)) : []
   const incSemDono = inc.filter((i) => !i.responsavelId)
   const impl = L.ve('implantacoes') ? b.implantacoes.filter((i) => i.etapa !== 'publicado') : []
-  const noLimite = ativos.filter((a) => { const f = planoPorId(a.planoId)?.respostas_incluidas ?? 0; return f > 0 && somaConsumo(b.consumo.filter((c) => c.agenteId === a.id)).respostas / f >= 0.8 })
+  const noLimite = ativos.filter((a) => franquiaDe(b, a).aviso > 0), passou = noLimite.filter((a) => franquiaDe(b, a).aviso === 2)
+  const gastando = ativos.filter((a) => gastoDe(b, a).pct >= 80)
+  const uso = somaUso(b, (c) => ag.some((a) => a.id === c.agenteId))
+  const parados = L.ve('execucoes') ? b.eventos.filter((e) => e.situacao === 'parado') : []
+  const atrasadas = impl.filter(atrasada)
+  const sugestoes = L.ve('avaliacoes') ? b.avaliacoes.filter((a) => a.situacao === 'nova' && a.sugestao) : []
   return fechar({
     app: 'ia',
     frase: `${pl(ativos.length, 'agente no ar deu', 'agentes no ar deram')} ${pl(respostas, 'resposta', 'respostas')} em 30 dias.${L.ve('incidentes') ? (inc.length ? ` ${pl(inc.length, 'incidente em aberto', 'incidentes em aberto')}.` : ' Nenhum incidente em aberto.') : ''}`,
     numeros: [
-      { rotulo: 'Agentes no ar', valor: String(ativos.length), detalhe: `${ag.length - ativos.length} parados ou ativando` },
-      { rotulo: 'Respostas em 30 dias', valor: numero(respostas) },
+      { rotulo: 'Agentes no ar', valor: String(ativos.length), detalhe: `${ag.length - ativos.length} fora do ar ou em preparação` },
+      { rotulo: 'Resolvido sem pessoa', valor: uso.conversas ? `${Math.round(uso.pctResolvidas)}%` : '—', detalhe: `${numero(uso.conversas)} conversas em 30 dias` },
       { rotulo: 'Incidentes abertos', valor: L.ve('incidentes') ? String(inc.length) : RESTRITO, detalhe: L.ve('incidentes') ? `${incSemDono.length} sem responsável` : undefined, tom: inc.length ? 'ruim' : 'bom' },
-      { rotulo: 'Implantações andando', valor: L.ve('implantacoes') ? String(impl.length) : RESTRITO },
+      { rotulo: 'Implantações andando', valor: L.ve('implantacoes') ? String(impl.length) : RESTRITO, detalhe: L.ve('implantacoes') && atrasadas.length ? `${atrasadas.length} fora do prazo` : undefined },
     ],
     graficos: [
       { titulo: 'Respostas por dia', tipo: 'linha', dados: porDia(consumo, (c) => c.data, (c) => c.respostas) },
@@ -232,7 +241,11 @@ function ia(b: Banco, L: Leitor): ResumoArea {
     ],
     atencao: [
       ...(incSemDono.length ? [{ id: 'i-inc', app: 'ia' as const, texto: `${pl(incSemDono.length, 'incidente', 'incidentes')} sem ninguém olhando`, detalhe: L.nomes('incidentes') ? incSemDono[0].descricao : 'falha em agente de cliente', tom: 'vermelho' as const, ir: 'ia/paineis' }] : []),
-      ...(noLimite.length ? [{ id: 'i-franquia', app: 'ia' as const, texto: `${pl(noLimite.length, 'agente perto', 'agentes perto')} do limite do plano`, detalhe: 'dá para oferecer o plano acima', tom: 'ambar' as const, ir: 'ia/saude' }] : []),
+      ...(parados.length ? [{ id: 'i-erros', app: 'ia' as const, texto: `${pl(parados.length, 'erro parado', 'erros parados')} na fila`, detalhe: L.nomes('execucoes') ? parados[0].erro : 'tentou várias vezes e não foi', tom: 'vermelho' as const, ir: 'ia/execucoes' }] : []),
+      ...(atrasadas.length ? [{ id: 'i-atraso', app: 'ia' as const, texto: `${pl(atrasadas.length, 'implantação atrasada', 'implantações atrasadas')}`, detalhe: L.nomes('implantacoes') ? atrasadas.map((i) => i.titulo).slice(0, 2).join(' · ') : 'passou do prazo combinado', tom: 'ambar' as const, ir: 'ia/implantacoes' }] : []),
+      ...(gastando.length ? [{ id: 'i-gasto', app: 'ia' as const, texto: `${pl(gastando.length, 'agente perto', 'agentes perto')} do limite de gasto`, detalhe: 'em 100% ele para sozinho', tom: 'ambar' as const, ir: 'ia/saude' }] : []),
+      ...(sugestoes.length ? [{ id: 'i-auditor', app: 'ia' as const, texto: `${pl(sugestoes.length, 'sugestão do auditor espera', 'sugestões do auditor esperam')} revisão`, detalhe: 'o que faltou na base dos agentes', tom: 'ambar' as const, ir: 'ia/auditor' }] : []),
+      ...(noLimite.length ? [{ id: 'i-franquia', app: 'ia' as const, texto: passou.length ? `${pl(passou.length, 'agente passou', 'agentes passaram')} da franquia do plano` : `${pl(noLimite.length, 'agente perto', 'agentes perto')} da franquia do plano`, detalhe: 'dá para oferecer o plano acima', tom: 'ambar' as const, ir: 'ia/saude' }] : []),
     ],
   })
 }

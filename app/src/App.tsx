@@ -5,6 +5,7 @@ import { podePortal, NOME_PAPEL, type AcaoPortal } from './lib/permissoes'
 import { NOME_EMPRESA } from './data/seed'
 import { COR_EQUIPE_HEX } from './lib/formato'
 import { Avatar, Tag } from './components/ui'
+import type { Banco } from './types'
 import { Entrada } from './pages/Entrada'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
 import { RegrasSeguranca } from './pages/Seguranca'
@@ -19,7 +20,16 @@ import { JanelaProblema, Problemas } from './pages/Problemas'
 import { CentralAjuda } from './pages/Ajuda'
 import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './pages/Juridico'
 import { Resultado, ReceitaRecorrente, Faturas, Inadimplencia, CustosFixos } from './pages/Financeiro'
-import { SaudeAgentes, AgentesIA, Implantacoes, Incidentes } from './pages/IA'
+import { SaudeAgentes, Incidentes } from './pages/IA'
+import { AgentesIA } from './pages/Agentes'
+import { ModelosAgente } from './pages/ModelosAgente'
+import { Implantacoes } from './pages/Implantacoes'
+import { ConversasLN } from './pages/Conversas'
+import { Auditor } from './pages/Auditor'
+import { AgendasLN } from './pages/Agenda'
+import { Execucoes } from './pages/Execucoes'
+import { Fornecedores } from './pages/Fornecedores'
+import { AgendaPortal, AprovarPortal, ConversasPortal, PrivacidadePortal, ResultadosPortal } from './pages/PortalOperacao'
 import { Inicio } from './pages/Inicio'
 import { BuscaGlobal, Sino } from './pages/Topo'
 import { ConexaoMeta, ProjetosMkt, PublicosMkt, ResumoCampanhas, VerbaMkt, VisaoMeta } from './pages/Marketing'
@@ -63,6 +73,7 @@ const PAGINAS: Record<string, Pagina> = {
   'vendas/propostas': (id) => <Propostas key={id ?? 'lista'} abrirId={id} />,
   'vendas/contas': (id) => <ListaContas key={id ?? 'lista'} base="vendas/contas" abrirId={id} modo="vendas" />,
   'vendas/metas': () => <Metas />,
+  'vendas/modelos': (id) => <ModelosAgente key={id ?? 'lista'} abrirId={id} />,
   'vendas/catalogo': () => <CatalogoInterno />,
   'marketing/paineis': (id) => <PaineisDoApp app="marketing" abrirId={id} />,
   'marketing/resumo': () => <ResumoCampanhas />,
@@ -82,10 +93,13 @@ const PAGINAS: Record<string, Pagina> = {
   'atendimento/conhecimento': () => <BaseConhecimento />,
   'atendimento/sla': () => <PrazosSla />,
   'atendimento/dados': () => <DadosClientes />,
+  'atendimento/conversas': (id) => <ConversasLN key={id ?? 'lista'} abrirId={id} />,
+  'atendimento/agendas': (id) => <AgendasLN key={id ?? 'lista'} abrirId={id} base="atendimento/agendas" />,
   'contratos/painel': () => <PainelJuridico />,
   'contratos/contratos': (id) => <ContratosJuridico key={id ?? 'lista'} abrirId={id} />,
   'contratos/renovacoes': () => <Renovacoes />,
   'contratos/lgpd': () => <Lgpd />,
+  'contratos/fornecedores': () => <Fornecedores />,
   'contratos/modelos': () => <Modelos />,
   'financeiro/resultado': () => <Resultado />,
   'financeiro/recorrente': () => <ReceitaRecorrente />,
@@ -95,8 +109,13 @@ const PAGINAS: Record<string, Pagina> = {
   'financeiro/consumo': () => <ConsumoInterno />,
   'ia/saude': () => <SaudeAgentes />,
   'ia/agentes': (id) => <AgentesIA key={id ?? 'lista'} abrirId={id} />,
+  'ia/modelos': (id) => <ModelosAgente key={id ?? 'lista'} abrirId={id} />,
+  'ia/conversas': (id) => <ConversasLN key={id ?? 'lista'} abrirId={id} />,
+  'ia/auditor': (id) => <Auditor key={id ?? 'lista'} abrirId={id} />,
+  'ia/agendas': (id) => <AgendasLN key={id ?? 'lista'} abrirId={id} base="ia/agendas" />,
+  'ia/execucoes': (id) => <Execucoes key={id ?? 'lista'} abrirId={id} />,
   'ia/implantacoes': (id) => <Implantacoes key={id ?? 'quadro'} abrirId={id} />,
-  'ia/incidentes': () => <Incidentes />,
+  'ia/incidentes': (id) => <Incidentes key={id ?? 'lista'} abrirId={id} />,
   'ia/consumo': () => <ConsumoInterno />,
   'ia/catalogo': () => <CatalogoInterno />,
   'acessos/usuarios': (id) => <Usuarios key={id ?? 'lista'} abrirId={id} />,
@@ -196,26 +215,37 @@ function Interno({ partes }: { partes: string[] }) {
 }
 
 // ---------------- Portal do cliente ----------------
-const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal }[] = [
+const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal; se?: (b: Banco) => boolean }[] = [
   { id: 'inicio', nome: 'Início' },
+  { id: 'aprovar', nome: 'Aprovar agente', acao: 'homologar', se: (b) => b.implantacoes.some((i) => i.etapa === 'homologar') },
+  { id: 'conversas', nome: 'Conversas', acao: 'ver_conversas' },
+  { id: 'agenda', nome: 'Agenda', acao: 'ver_agenda', se: (b) => b.agendas.length > 0 },
   { id: 'crm', nome: 'CRM', acao: 'usar_crm' },
+  { id: 'resultados', nome: 'Resultados', acao: 'ver_resultados' },
   { id: 'agentes', nome: 'Meus agentes', acao: 'ver_agentes' },
   { id: 'consumo', nome: 'Consumo', acao: 'ver_consumo' },
   { id: 'contratar', nome: 'Contratar', acao: 'contratar' },
   { id: 'chamados', nome: 'Chamados', acao: 'abrir_chamado' },
-  { id: 'contratos', nome: 'Contratos', acao: 'ver_contratos' },
+  { id: 'contratos', nome: 'Contratos e faturas', acao: 'ver_contratos' },
   { id: 'membros', nome: 'Membros', acao: 'gerir_membros' },
+  { id: 'privacidade', nome: 'Dados e privacidade', acao: 'privacidade' },
 ]
 
 function Portal({ partes }: { partes: string[] }) {
   const { usuario, visivel, sair, espiando, pararDeVer, usuarioReal } = useDados()
-  const areas = AREAS_PORTAL.filter((a) => !a.acao || podePortal(usuario?.papel, a.acao))
+  const areas = AREAS_PORTAL.filter((a) => (!a.acao || podePortal(usuario?.papel, a.acao)) && (!a.se || a.se(visivel)))
   const area = areas.find((a) => a.id === partes[0]) ?? areas[0]
   const conta = visivel.contas[0]
   const pendentes = visivel.membros.filter((m) => m.status === 'pendente').length
+  const esperando = visivel.conversas.filter((c) => c.situacao === 'esperando').length
   const irPara = (r: string) => ir(r)
   const paginas: Record<string, ReactElement> = {
     inicio: <InicioPortal irPara={irPara} />,
+    aprovar: <AprovarPortal />,
+    conversas: <ConversasPortal key={partes[1] ?? 'lista'} abrirId={partes[1]} />,
+    agenda: <AgendaPortal />,
+    resultados: <ResultadosPortal />,
+    privacidade: <PrivacidadePortal />,
     crm: <CrmPortal />,
     agentes: <AgentesPortal />,
     consumo: <ConsumoPortal />,
@@ -246,6 +276,7 @@ function Portal({ partes }: { partes: string[] }) {
             <a key={a.id} href={`#/${a.id}`} className={a.id === area.id ? 'ativo' : ''}>
               {a.nome}
               {a.id === 'membros' && pendentes > 0 && <span className="bolinha">{pendentes}</span>}
+              {a.id === 'conversas' && esperando > 0 && podePortal(usuario?.papel, 'atender_conversas') && <span className="bolinha">{esperando}</span>}
             </a>
           ))}
         </nav>

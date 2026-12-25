@@ -16,7 +16,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # O banco de verdade é testado num Postgres vazio, criado só para isto. Se falhar, nada é publicado.
+  banco:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: teste
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regras de acesso
+        run: python3 supabase/testes/testar_acessos.py localhost 5432
+      - name: Operação dos agentes
+        run: python3 supabase/testes/testar_operacao.py localhost 5432
+
   publicar:
+    needs: banco
     runs-on: ubuntu-latest
     environment:
       name: github-pages

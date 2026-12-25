@@ -2,6 +2,7 @@ import { useAcesso, useDados } from '../lib/store'
 import { reais, reaisFino, numero, tokensCurto, somaConsumo, data } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Sensivel, Tag } from '../components/ui'
 import { META, PLANOS } from '../data/seed'
+import { DIFICULDADE } from '../data/modelosAgente'
 import type { Plano } from '../types'
 
 // Catálogo visto por dentro da LN. Custo e margem dependem do campo "planos.custo".
@@ -14,7 +15,7 @@ export function CatalogoInterno() {
       <Cabecalho titulo="Catálogo e preços" sub={custo >= 2 ? 'Preço, média de tokens, custo e margem de cada plano' : 'Planos que a LN vende'} />
       {custo >= 2 && (
         <Aviso>
-          Premissas: dólar a {reais(META.dolar)}; WhatsApp a US$ {META.whatsapp_usd} por mensagem; {Math.round(META.imposto_taxas * 100)}% para imposto e taxa de cobrança (confirmar com contador); plataforma de {reais(META.plataforma_brl_mes)}/mês dividida por {META.contas_rateio} contas. Custo com a franquia usada inteira. Excedente: {reais(META.excedente.crm_site)} por resposta no CRM/site e {reais(META.excedente.whatsapp)} no WhatsApp.
+          Premissas: dólar a {reais(META.dolar)}; WhatsApp a {reaisFino(META.whatsapp_brl)} por mensagem; {Math.round(META.imposto_taxas * 100)}% para imposto e taxa de cobrança (confirmar com contador); plataforma de {reais(META.plataforma_brl_mes)}/mês dividida por {META.contas_rateio} contas. Custo com a franquia usada inteira. Excedente: {reais(META.excedente.crm_site)} por resposta no CRM/site e {reais(META.excedente.whatsapp)} no WhatsApp.
         </Aviso>
       )}
       {custo < 2 && <Aviso tom="alerta">Custo e margem dos planos são restritos para o seu acesso.</Aviso>}
@@ -23,6 +24,13 @@ export function CatalogoInterno() {
           <div className="grade-planos">{PLANOS.filter((p) => p.grupo === g).map((p) => <CartaoPlano key={p.id} p={p} mostrarCusto={custo >= 2} />)}</div>
         </Painel>
       ))}
+      <Painel titulo="Implantação, paga uma vez" className="rolagem">
+        <table>
+          <thead><tr><th>Agente</th><th className="num">Prazo de trabalho</th><th className="num">Preço sugerido</th>{custo >= 2 && <th className="num">Custo estimado</th>}</tr></thead>
+          <tbody>{(['simples', 'media', 'alta'] as const).map((d) => <tr key={d}><td>{DIFICULDADE[d]}</td><td className="num">{META.implantacao[d].horas} horas</td><td className="num">{reais(META.implantacao[d].preco)}</td>{custo >= 2 && <td className="num">{reais(META.implantacao[d].horas * META.hora_equipe)}</td>}</tr>)}</tbody>
+        </table>
+        <p className="mini">Sugestão inicial. Cobre a montagem da base, os testes e a primeira semana de acompanhamento.</p>
+      </Painel>
     </>
   )
 }
@@ -51,7 +59,7 @@ export function CartaoPlano({ p, mostrarCusto, acao }: { p: Plano; mostrarCusto:
           )}
           <dt>Plataforma + impostos</dt><dd>{reais(p.rateio_plataforma + p.impostos_e_taxas)}</dd>
           <dt>Custo total/mês</dt><dd>{reais(p.custo_total_mes)}</dd>
-          <dt>Margem</dt><dd className={p.margem_pct < 40 ? 'neg' : 'pos'}>{reais(p.margem_mes)} ({p.margem_pct}%)</dd>
+          <dt>Margem</dt><dd className={p.margem_pct < 40 ? 'neg' : 'pos'}>{reais(p.margem_mes)} ({p.margem_pct.toLocaleString('pt-BR')}%)</dd>
         </dl>
       )}
       {acao}

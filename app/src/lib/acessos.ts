@@ -38,6 +38,12 @@ export type TabelaId =
   | 'custos'
   | 'implantacoes'
   | 'incidentes'
+  | 'modelos'
+  | 'execucoes'
+  | 'conversas'
+  | 'avaliacoes'
+  | 'agendas'
+  | 'fornecedores'
   | 'configuracoes'
   | 'personalizacao'
   | 'campanhas'
@@ -96,7 +102,7 @@ export interface InfoApp {
 export const APPS: InfoApp[] = [
   {
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
-    descricao: 'Atividades, funil, propostas, contas, metas e catálogo.',
+    descricao: 'Atividades, funil, propostas, contas, metas, agentes para vender e preços.',
     areas: [
       { id: 'paineis', nome: 'Painéis', tabela: 'oportunidades' },
       { id: 'resumo', nome: 'Resumo de vendas', tabela: 'oportunidades' },
@@ -105,6 +111,7 @@ export const APPS: InfoApp[] = [
       { id: 'propostas', nome: 'Propostas', tabela: 'propostas' },
       { id: 'contas', nome: 'Contas', tabela: 'contas' },
       { id: 'metas', nome: 'Metas', tabela: 'metas' },
+      { id: 'modelos', nome: 'Agentes e pacotes', tabela: 'modelos' },
       { id: 'catalogo', nome: 'Catálogo e preços', tabela: 'planos' },
     ],
   },
@@ -137,17 +144,20 @@ export const APPS: InfoApp[] = [
       { id: 'conhecimento', nome: 'Base de conhecimento', tabela: 'artigos' },
       { id: 'sla', nome: 'Prazos (SLA)', tabela: 'chamados' },
       { id: 'dados', nome: 'Dados dos clientes', tabela: 'dadosclientes' },
+      { id: 'conversas', nome: 'Conversas dos agentes', tabela: 'conversas' },
+      { id: 'agendas', nome: 'Agendas dos clientes', tabela: 'agendas' },
     ],
   },
   {
     id: 'contratos', nome: 'Contratos e Jurídico', sigla: 'CJ', cor: '#854F0B',
-    descricao: 'Contratos, assinaturas, renovações, modelos e pedidos de LGPD.',
+    descricao: 'Contratos, assinaturas, renovações, pedidos de LGPD e quem recebe os dados.',
     areas: [
       { id: 'paineis', nome: 'Painéis', tabela: 'contratos' },
       { id: 'painel', nome: 'Pendências jurídicas', tabela: 'contratos' },
       { id: 'contratos', nome: 'Contratos', tabela: 'contratos' },
       { id: 'renovacoes', nome: 'Renovações', tabela: 'contratos' },
       { id: 'lgpd', nome: 'LGPD: pedidos de titulares', tabela: 'lgpd' },
+      { id: 'fornecedores', nome: 'Fornecedores e guarda', tabela: 'fornecedores' },
       { id: 'modelos', nome: 'Modelos de documento', tabela: 'contratos' },
     ],
   },
@@ -166,16 +176,21 @@ export const APPS: InfoApp[] = [
   },
   {
     id: 'ia', nome: 'Operação de IA', sigla: 'IA', cor: '#534AB7',
-    descricao: 'Saúde dos agentes, implantações, incidentes, desenvolvimento de exibições e painéis, consumo.',
+    descricao: 'Modelos, versões e testes dos agentes, implantações, conversas, agendas, erros, incidentes e consumo.',
     areas: [
       { id: 'paineis', nome: 'Painéis', tabela: 'agentes' },
       { id: 'saude', nome: 'Saúde dos agentes', tabela: 'agentes' },
       { id: 'agentes', nome: 'Agentes', tabela: 'agentes' },
+      { id: 'modelos', nome: 'Modelos de agente', tabela: 'modelos' },
       { id: 'implantacoes', nome: 'Implantações', tabela: 'implantacoes' },
+      { id: 'conversas', nome: 'Conversas', tabela: 'conversas' },
+      { id: 'auditor', nome: 'Auditor de conversas', tabela: 'avaliacoes' },
+      { id: 'agendas', nome: 'Agendas', tabela: 'agendas' },
+      { id: 'execucoes', nome: 'Execuções e erros', tabela: 'execucoes' },
       { id: 'incidentes', nome: 'Incidentes', tabela: 'incidentes' },
       { id: 'desenvolvimento', nome: 'Desenvolvimento', tabela: 'personalizacao' },
       { id: 'consumo', nome: 'Consumo de tokens', tabela: 'consumo' },
-      { id: 'catalogo', nome: 'Planos e modelos', tabela: 'planos' },
+      { id: 'catalogo', nome: 'Planos e custos', tabela: 'planos' },
     ],
   },
   {
@@ -198,7 +213,7 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'oportunidades', nome: 'Oportunidades', descricao: 'Funil de vendas', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
   { id: 'contratos', nome: 'Contratos', descricao: 'Contrato-mestre e anexos. Nascem sozinhos da venda; quem edita envia, assina, renova e encerra', privilegios: ['ler', 'editar'] },
   { id: 'planos', nome: 'Planos', descricao: 'Catálogo e preços', privilegios: ['ler'] },
-  { id: 'agentes', nome: 'Agentes', descricao: 'Agentes ativos nas contas. Nascem sozinhos do contrato', privilegios: ['ler', 'editar'] },
+  { id: 'agentes', nome: 'Agentes', descricao: 'Agentes das contas, com versões e testes. Nascem sozinhos do contrato. Quem edita muda, publica, volta versão e pausa', privilegios: ['ler', 'editar'] },
   { id: 'consumo', nome: 'Consumo', descricao: 'Tokens e mensagens por agente', privilegios: ['ler'] },
   { id: 'chamados', nome: 'Chamados e ocorrências', descricao: 'Pedidos de clientes e pedidos entre as áreas da LN. Criar e atribuir seguem também a lista de equipes para quem a equipe pode mandar', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'problemas', nome: 'Problemas', descricao: 'Várias ocorrências com a mesma causa', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
@@ -217,6 +232,12 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'apagar'] },
   { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente. Nascem sozinhas da proposta aceita', privilegios: ['ler', 'editar', 'atribuir'] },
   { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
+  { id: 'modelos', nome: 'Modelos de agente', descricao: 'O catálogo que é copiado em cada venda: instruções, ferramentas, checklist e testes', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'execucoes', nome: 'Execuções e erros', descricao: 'Cada resposta dos agentes e a lista do que falhou. Editar = tentar de novo ou descartar', privilegios: ['ler', 'editar'] },
+  { id: 'conversas', nome: 'Conversas dos agentes', descricao: 'O que os clientes dos clientes escreveram (LGPD). Editar = assumir, responder e devolver ao agente', privilegios: ['ler', 'editar'] },
+  { id: 'avaliacoes', nome: 'Auditor de conversas', descricao: 'Notas e sugestões do auditor. Editar = aprovar ou descartar', privilegios: ['ler', 'editar'] },
+  { id: 'agendas', nome: 'Agendas dos clientes', descricao: 'Horários, marcações e lista de espera de cada cliente. Editar = marcar, remarcar e configurar', privilegios: ['ler', 'editar'] },
+  { id: 'fornecedores', nome: 'Fornecedores e guarda de dados', descricao: 'Quem mais recebe os dados dos clientes e por quanto tempo guardamos (LGPD)', privilegios: ['ler', 'editar'] },
   { id: 'personalizacao', nome: 'Personalização do sistema', descricao: 'Exibições e painéis. Próprio = só para si. Equipe = para a equipe dela. Tudo = para todos da LN. Ler abre a área Desenvolvimento', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'campanhas', nome: 'Campanhas', descricao: 'Campanhas, conjuntos, anúncios, públicos e projetos divulgados', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
   { id: 'criativos', nome: 'Criativos', descricao: 'Imagens, vídeos e textos dos anúncios', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
@@ -233,9 +254,9 @@ export const GRUPOS_TABELAS: { nome: string; tabelas: TabelaId[] }[] = [
   { nome: 'Clientes e vendas', tabelas: ['contas', 'oportunidades', 'propostas', 'atividades', 'metas', 'planos'] },
   { nome: 'Marketing', tabelas: ['campanhas', 'criativos', 'leadsmkt', 'verbamkt', 'integracoes'] },
   { nome: 'Atendimento', tabelas: ['chamados', 'problemas', 'membrosclientes', 'dadosclientes', 'vercomo', 'artigos'] },
-  { nome: 'Contratos e jurídico', tabelas: ['contratos', 'lgpd'] },
+  { nome: 'Contratos e jurídico', tabelas: ['contratos', 'lgpd', 'fornecedores'] },
   { nome: 'Financeiro', tabelas: ['faturas', 'custos'] },
-  { nome: 'Operação de IA', tabelas: ['agentes', 'consumo', 'implantacoes', 'incidentes', 'personalizacao'] },
+  { nome: 'Operação de IA', tabelas: ['agentes', 'modelos', 'implantacoes', 'conversas', 'avaliacoes', 'agendas', 'execucoes', 'incidentes', 'consumo', 'personalizacao'] },
   { nome: 'Pessoas e segurança', tabelas: ['usuarios', 'equipes', 'auditoria', 'configuracoes'] },
 ]
 
@@ -274,7 +295,7 @@ export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: stri
   { id: 'consumo.custo', tabela: 'consumo', nome: 'Custo de IA e WhatsApp', porque: 'Custo interno' },
   { id: 'faturas.valor', tabela: 'faturas', nome: 'Valor das faturas', porque: 'Financeiro' },
   { id: 'agentes.chave', tabela: 'agentes', nome: 'Chave do agente', porque: 'Segredo técnico' },
-  { id: 'dadosclientes.telefone', tabela: 'dadosclientes', nome: 'Telefone dos contatos dos clientes', porque: 'Dado pessoal (LGPD)' },
+  { id: 'dadosclientes.telefone', tabela: 'dadosclientes', nome: 'Telefone dos contatos, conversas e agendas dos clientes', porque: 'Dado pessoal (LGPD)' },
   { id: 'membrosclientes.email', tabela: 'membrosclientes', nome: 'E-mail dos usuários dos clientes', porque: 'Dado pessoal' },
   { id: 'usuarios.email', tabela: 'usuarios', nome: 'E-mail dos usuários', porque: 'Dado pessoal' },
   { id: 'campanhas.gasto', tabela: 'campanhas', nome: 'Valor investido em anúncios', porque: 'Custo interno' },

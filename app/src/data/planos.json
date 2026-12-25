@@ -1,7 +1,24 @@
 {
   "meta": {
     "dolar": 5.77,
-    "whatsapp_usd": 0.0068,
+    "whatsapp_brl": 0.035,
+    "whatsapp_marketing_brl": 0.3217,
+    "whatsapp_gratis_mes": 1000,
+    "hora_equipe": 40,
+    "implantacao": {
+      "simples": {
+        "horas": 5,
+        "preco": 390
+      },
+      "media": {
+        "horas": 12,
+        "preco": 890
+      },
+      "alta": {
+        "horas": 25,
+        "preco": 1890
+      }
+    },
     "imposto_taxas": 0.12,
     "plataforma_brl_mes": 259.65,
     "contas_rateio": 20,
@@ -12,18 +29,20 @@
     "modelos": {
       "haiku": {
         "nome": "Claude Haiku 5.5",
+        "api": "claude-haiku-5-5",
         "in": 0.1,
         "out": 0.5,
         "cache": 0.01
       },
       "sonnet": {
-        "nome": "Claude Sonnet 5.5",
+        "nome": "Claude Sonnet 5.6",
+        "api": "claude-sonnet-5-6",
         "in": 2.0,
         "out": 10.0,
         "cache": 0.1
       }
     },
-    "data_precos": "2026-12-21"
+    "data_precos": "2026-12-25"
   },
   "planos": [
     {
@@ -74,7 +93,7 @@
       "whatsapp": false,
       "modelos": [
         "Claude Haiku 5.5",
-        "Claude Sonnet 5.5"
+        "Claude Sonnet 5.6"
       ],
       "tokens_medios_por_resposta": {
         "entrada": 7500,
@@ -125,7 +144,7 @@
       "whatsapp": true,
       "modelos": [
         "Claude Haiku 5.5",
-        "Claude Sonnet 5.5"
+        "Claude Sonnet 5.6"
       ],
       "tokens_medios_por_resposta": {
         "entrada": 4300,
@@ -133,13 +152,13 @@
         "saida": 430
       },
       "custo_ia_por_resposta": 0.0123,
-      "custo_whatsapp_por_resposta": 0.0392,
-      "custo_consumo_franquia_cheia": 51.55,
+      "custo_whatsapp_por_resposta": 0.035,
+      "custo_consumo_franquia_cheia": 47.31,
       "rateio_plataforma": 6.49,
       "impostos_e_taxas": 47.64,
-      "custo_total_mes": 105.68,
-      "margem_mes": 291.32,
-      "margem_pct": 73.4
+      "custo_total_mes": 101.44,
+      "margem_mes": 295.56,
+      "margem_pct": 74.4
     },
     {
       "id": "agente-pro",
@@ -151,7 +170,7 @@
       "whatsapp": true,
       "modelos": [
         "Claude Haiku 5.5",
-        "Claude Sonnet 5.5"
+        "Claude Sonnet 5.6"
       ],
       "tokens_medios_por_resposta": {
         "entrada": 6500,
@@ -159,13 +178,13 @@
         "saida": 600
       },
       "custo_ia_por_resposta": 0.0487,
-      "custo_whatsapp_por_resposta": 0.0392,
-      "custo_consumo_franquia_cheia": 263.84,
+      "custo_whatsapp_por_resposta": 0.035,
+      "custo_consumo_franquia_cheia": 251.13,
       "rateio_plataforma": 12.98,
       "impostos_e_taxas": 119.64,
-      "custo_total_mes": 396.46,
-      "margem_mes": 600.54,
-      "margem_pct": 60.2
+      "custo_total_mes": 383.75,
+      "margem_mes": 613.25,
+      "margem_pct": 61.5
     },
     {
       "id": "sob-medida",

@@ -9,10 +9,14 @@ import { appDaFila } from './areas'
 import { emAberto, ligadosA, passouDoPrazo, prazoDe, sla, NOME_STATUS_PROBLEMA } from './chamados'
 import { receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, NOME_TIPO } from './formato'
 import { PLANOS, planoPorId, EMPRESA_PRINCIPAL } from '../data/seed'
+import { atrasada, falasDe, esperaMin, gastoDe, interessados, janela, NOME_MOTIVO, NOME_STATUS_AGENTE, rascunhoDe, tempoCurto } from './operacao'
+import { MODELOS_IA } from './modelosIA'
+import { nomeProfissional, nomeServico, quandoFalado } from './agenda'
+import { DIFICULDADE, SITUACAO_MODELO } from '../data/modelosAgente'
 import { caminho, medir, DESTINOS, NOME_FORMATO, NOME_STATUS_CAMPANHA, NOME_STATUS_CRIATIVO, NOME_STATUS_LEAD, OBJETIVOS } from './marketing'
 
 export type TipoCampo = 'texto' | 'numero' | 'moeda' | 'data' | 'opcao' | 'booleano' | 'referencia'
-export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas' | 'campanhas' | 'projetos' | 'anuncios' | 'criativos' | 'publicos' | 'problemas'
+export type TabelaRef = 'contas' | 'usuarios' | 'equipes' | 'agentes' | 'planos' | 'oportunidades' | 'pessoas' | 'modelosagente' | 'campanhas' | 'projetos' | 'anuncios' | 'criativos' | 'publicos' | 'problemas'
 
 export interface Opcao { valor: string; nome: string }
 
@@ -63,10 +67,17 @@ const APP_FILA = APPS.filter((a) => a.id !== 'acessos').map((a) => ({ valor: a.i
 const PRIORIDADE = op({ alta: 'Alta', media: 'Média', baixa: 'Baixa' })
 const CANAL_CHAMADO = op({ portal: 'Portal', whatsapp: 'WhatsApp', email: 'E-mail', telefone: 'Telefone', interno: 'Interno' })
 const SITUACAO_SLA = op({ ok: 'No prazo', risco: 'Perto de vencer', estourado: 'Estourado', cumprido: 'Cumprido', perdido: 'Cumprido com atraso' })
-const STATUS_AGENTE = op({ ativo: 'Ativo', ativando: 'Ativando', pausado: 'Pausado' })
+const STATUS_AGENTE = op(NOME_STATUS_AGENTE)
 const CANAL_AGENTE = op({ whatsapp: 'WhatsApp', crm: 'CRM', site: 'Site', 'crm+whatsapp': 'CRM + WhatsApp' })
 const ETAPA_IMPL = op({ configurar: 'Configurar', testar: 'Testar', homologar: 'Cliente homologa', publicado: 'No ar' })
 const TIPO_INCIDENTE = op({ erro: 'Erro', lentidao: 'Lentidão', fora_do_ar: 'Fora do ar', resposta_ruim: 'Resposta ruim' })
+const SITUACAO_CONVERSA = op({ agente: 'Com o agente', esperando: 'Esperando uma pessoa', pessoa: 'Com uma pessoa', encerrada: 'Encerrada' })
+const MOTIVO_CONVERSA = op(NOME_MOTIVO)
+const SITUACAO_EVENTO = op({ tentando: 'Tentando de novo', parado: 'Parado', resolvido: 'Resolvido', descartado: 'Descartado' })
+const TIPO_EVENTO = op({ mensagem_recebida: 'Mensagem recebida', enviar_mensagem: 'Enviar mensagem', consultar_agenda: 'Consultar agenda', lembrete: 'Lembrete', cobranca: 'Cobrança' })
+const RESULTADO_EXEC = op({ respondida: 'Respondida', transferida: 'Passou para pessoa', recusada: 'Recusada', erro: 'Erro' })
+const STATUS_AGENDAMENTO = op({ reservado: 'Segurado', marcado: 'Marcado', confirmado: 'Confirmado', atendido: 'Atendido', faltou: 'Faltou', cancelado: 'Cancelado' })
+const SITUACAO_AVAL = op({ nova: 'Para revisar', aprovada: 'Aprovada', descartada: 'Descartada' })
 const TIPO_LGPD = op({ acesso: 'Acesso aos dados', correcao: 'Correção', exclusao: 'Exclusão', portabilidade: 'Portabilidade' })
 const STATUS_LGPD = op({ aberta: 'Aberto', em_analise: 'Em análise', concluida: 'Concluído', negada: 'Negado' })
 const CATEGORIA_CUSTO = op({ infra: 'Infraestrutura', ferramenta: 'Ferramentas', pessoal: 'Pessoal', outros: 'Outros' })
@@ -116,6 +127,7 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'valorPonderado', nome: 'Valor ponderado (× chance)', tipo: 'moeda', calculado: true, sensivel: 'oportunidades.valor', ler: (r) => r.valorMensal * (ETAPAS_OPORTUNIDADE.find((e) => e.id === r.etapa)?.chance ?? 0) },
       { id: 'chance', nome: 'Chance de fechar (%)', tipo: 'numero', calculado: true, ler: (r) => Math.round((ETAPAS_OPORTUNIDADE.find((e) => e.id === r.etapa)?.chance ?? 0) * 100) },
       ref('planoId', 'Plano de interesse', 'planos', (r) => r.planoId),
+      ref('modeloId', 'Agente que a empresa quer', 'modelosagente', (r) => r.modeloId),
       { id: 'origem', nome: 'Origem', tipo: 'opcao', opcoes: ORIGEM_OP, ler: (r) => r.origem },
       ref('campanhaId', 'Campanha de origem', 'campanhas', (r) => r.campanhaId),
       ref('donoId', 'Responsável', 'usuarios', (r) => r.donoId),
@@ -372,7 +384,7 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_FATURA, ler: (r) => r.status },
       { id: 'vencimento', nome: 'Vencimento', tipo: 'data', ler: (r) => r.vencimento },
       { id: 'diasAtraso', nome: 'Dias de atraso', tipo: 'numero', calculado: true, ler: (r) => (r.status === 'paga' ? 0 : Math.max(0, -(diasEntre(r.vencimento) ?? 0))) },
-      { id: 'itens', nome: 'Itens', tipo: 'texto', ler: (r) => r.itens.join(', ') },
+      { id: 'itens', nome: 'Itens', tipo: 'texto', ler: (r) => r.itens.map((i: { nome: string }) => i.nome).join(', ') },
       { id: 'tipoConta', nome: 'Tipo da conta', tipo: 'opcao', opcoes: TIPO_CONTA, calculado: true, ler: (r, b) => b.contas.find((c) => c.id === r.contaId)?.tipo },
     ],
   },
@@ -400,6 +412,10 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'custoIA', nome: 'Custo de IA', tipo: 'moeda', sensivel: 'consumo.custo', ler: (r) => r.custoIA },
       { id: 'custoWhats', nome: 'Custo de WhatsApp', tipo: 'moeda', sensivel: 'consumo.custo', ler: (r) => r.custoWhats },
       { id: 'custoTotal', nome: 'Custo total', tipo: 'moeda', calculado: true, sensivel: 'consumo.custo', ler: (r) => r.custoIA + r.custoWhats },
+      { id: 'conversas', nome: 'Conversas', tipo: 'numero', ler: (r) => r.conversas },
+      { id: 'resolvidas', nome: 'Resolvidas sem pessoa', tipo: 'numero', ler: (r) => r.resolvidas },
+      { id: 'transferidas', nome: 'Passaram para pessoa', tipo: 'numero', calculado: true, ler: (r) => r.conversas - r.resolvidas },
+      { id: 'erros', nome: 'Erros', tipo: 'numero', ler: (r) => r.erros },
     ],
   },
   {
@@ -411,8 +427,12 @@ export const TABELAS_META: TabelaMeta[] = [
       ref('planoId', 'Plano', 'planos', (r) => r.planoId),
       { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: CANAL_AGENTE, ler: (r) => r.canal },
       { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_AGENTE, ler: (r) => r.status },
-      { id: 'modelo', nome: 'Modelo', tipo: 'opcao', opcoes: op({ 'Claude Haiku 5.5': 'Claude Haiku 5.5', 'Claude Sonnet 5.5': 'Claude Sonnet 5.5', 'Claude Haiku 5.5 + Sonnet 5.5': 'Haiku 5.5 + Sonnet 5.5' }), ler: (r) => r.modelo ?? 'Claude Haiku 5.5' },
-      { id: 'promptVersao', nome: 'Versão do prompt', tipo: 'numero', ler: (r) => r.promptVersao ?? 1 },
+      ref('modeloId', 'Copiado do modelo', 'modelosagente', (r) => r.modeloId),
+      { id: 'modelo', nome: 'Modelo de IA', tipo: 'opcao', opcoes: MODELOS_IA.map((m) => ({ valor: m.id, nome: m.nome })), ler: (r) => r.modelo },
+      { id: 'versao', nome: 'Versão no ar', tipo: 'numero', ler: (r) => r.versao },
+      { id: 'temRascunho', nome: 'Tem versão esperando publicar', tipo: 'booleano', calculado: true, ler: (r, b) => r.versao > 0 && !!rascunhoDe(b, r) },
+      { id: 'externo', nome: 'Roda em outro sistema', tipo: 'booleano', ler: (r) => !!r.externo },
+      { id: 'usoLimite', nome: 'Uso do limite de gasto (%)', tipo: 'numero', calculado: true, ler: (r, b) => Math.round(gastoDe(b, r).pct) },
       { id: 'chave', nome: 'Chave', tipo: 'texto', sensivel: 'agentes.chave', ler: (r) => r.chave },
       { id: 'respostas30', nome: 'Respostas (30 dias)', tipo: 'numero', calculado: true, ler: (r, b) => somaConsumo(b.consumo.filter((c) => c.agenteId === r.id)).respostas },
       { id: 'usoFranquia', nome: 'Uso da franquia (%)', tipo: 'numero', calculado: true, ler: (r, b) => { const f = planoPorId(r.planoId)?.respostas_incluidas ?? 0; return f ? Math.round((somaConsumo(b.consumo.filter((c) => c.agenteId === r.id)).respostas / f) * 100) : 0 } },
@@ -430,7 +450,98 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'etapa', nome: 'Etapa', tipo: 'opcao', opcoes: ETAPA_IMPL, ler: (r) => r.etapa },
       ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
       { id: 'progresso', nome: 'Checklist concluído (%)', tipo: 'numero', calculado: true, ler: (r) => (r.checklist.length ? Math.round((r.checklist.filter((c: { feito: boolean }) => c.feito).length / r.checklist.length) * 100) : 0) },
+      { id: 'prazo', nome: 'Prazo', tipo: 'data', ler: (r) => r.prazo },
+      { id: 'atrasada', nome: 'Atrasada', tipo: 'booleano', calculado: true, ler: (r) => atrasada(r) },
+      { id: 'homologacao', nome: 'Aprovação do cliente', tipo: 'opcao', opcoes: op({ pedida: 'Esperando o cliente', aprovada: 'Aprovada', ajustes: 'Pediu ajustes' }), ler: (r) => r.homologacao?.situacao },
+      { id: 'emPiloto', nome: 'Em piloto', tipo: 'booleano', calculado: true, ler: (r) => !!r.piloto && !r.piloto.resultado },
       criadoEm('criadaEm', 'Aberta em'),
+    ],
+  },
+  {
+    id: 'modelosagente', nome: 'Modelo de agente', plural: 'Modelos de agente', app: 'ia', acesso: 'modelos', descricao: 'O catálogo de agentes que é copiado em cada venda',
+    linhas: (b) => b.modelosagente, titulo: (r) => r.nome,
+    campos: [
+      { id: 'nome', nome: 'Nome', tipo: 'texto', ler: (r) => r.nome },
+      { id: 'paraQuem', nome: 'Para quem', tipo: 'texto', ler: (r) => r.paraQuem },
+      { id: 'situacao', nome: 'Situação', tipo: 'opcao', opcoes: op(SITUACAO_MODELO), ler: (r) => r.situacao },
+      { id: 'dificuldade', nome: 'Dificuldade', tipo: 'opcao', opcoes: op(DIFICULDADE), ler: (r) => r.dificuldade },
+      { id: 'interno', nome: 'Trabalha para a LN', tipo: 'booleano', ler: (r) => r.interno },
+      { id: 'interessados', nome: 'Empresas interessadas', tipo: 'numero', calculado: true, ler: (r, b) => interessados(b, r.id).length },
+      { id: 'emUso', nome: 'Agentes copiados dele', tipo: 'numero', calculado: true, ler: (r, b) => b.agentes.filter((a) => a.modeloId === r.id).length },
+      { id: 'implantacao', nome: 'Implantação (valor único)', tipo: 'moeda', ler: (r) => r.implantacao },
+    ],
+  },
+  {
+    id: 'conversas', nome: 'Conversa', plural: 'Conversas dos agentes', app: 'ia', acesso: 'conversas', descricao: 'O que os clientes dos clientes escreveram para os agentes',
+    linhas: (b) => b.conversas, titulo: (r) => r.pessoa,
+    alerta: (r) => (r.situacao === 'esperando' && esperaMin(r) > 30 ? `Esperando há ${tempoCurto(esperaMin(r))}` : null),
+    campos: [
+      { id: 'pessoa', nome: 'Pessoa', tipo: 'texto', ler: (r) => r.pessoa },
+      { id: 'telefone', nome: 'Telefone', tipo: 'texto', sensivel: 'dadosclientes.telefone', ler: (r) => r.telefone },
+      conta(),
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
+      { id: 'situacao', nome: 'Situação', tipo: 'opcao', opcoes: SITUACAO_CONVERSA, ler: (r) => r.situacao },
+      { id: 'motivo', nome: 'Por que saiu do agente', tipo: 'opcao', opcoes: MOTIVO_CONVERSA, ler: (r) => r.motivo },
+      ref('assumidaPor', 'Com quem está', 'pessoas', (r) => r.assumidaPor),
+      { id: 'canal', nome: 'Canal', tipo: 'opcao', opcoes: op({ whatsapp: 'WhatsApp', site: 'Site', crm: 'CRM' }), ler: (r) => r.canal },
+      { id: 'nota', nome: 'Nota da pessoa (1 a 5)', tipo: 'numero', ler: (r) => r.nota },
+      { id: 'mensagens', nome: 'Mensagens', tipo: 'numero', calculado: true, ler: (r, b) => falasDe(b, r.id).length },
+      { id: 'espera', nome: 'Minutos esperando', tipo: 'numero', calculado: true, ler: (r) => esperaMin(r) },
+      { id: 'janela', nome: 'Dá para responder livre (24 h)', tipo: 'booleano', calculado: true, ler: (r) => janela(r).aberta },
+      criadoEm('iniciadaEm', 'Começou em'), criadoEm('ultimaEm', 'Última mensagem'),
+    ],
+  },
+  {
+    id: 'avaliacoes', nome: 'Avaliação do auditor', plural: 'Avaliações do auditor', app: 'ia', acesso: 'avaliacoes', descricao: 'Nota e sugestão do auditor para cada conversa encerrada',
+    linhas: (b) => b.avaliacoes, titulo: (r) => r.sugestao?.titulo ?? r.achados[0],
+    campos: [
+      { id: 'achado', nome: 'O que achou', tipo: 'texto', ler: (r) => r.achados.join('. ') },
+      { id: 'nota', nome: 'Nota (1 a 5)', tipo: 'numero', ler: (r) => r.nota },
+      { id: 'situacao', nome: 'Situação', tipo: 'opcao', opcoes: SITUACAO_AVAL, ler: (r) => r.situacao },
+      { id: 'temSugestao', nome: 'Tem sugestão para a base', tipo: 'booleano', calculado: true, ler: (r) => !!r.sugestao },
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId), conta(), criadoEm('criadaEm', 'Avaliada em'),
+      { id: 'revisadaPor', nome: 'Revisada por', tipo: 'texto', ler: (r) => r.revisadaPor },
+    ],
+  },
+  {
+    id: 'eventos', nome: 'Erro da fila', plural: 'Fila de erros', app: 'ia', acesso: 'execucoes', descricao: 'O que falhou, quantas vezes tentou e o que parou',
+    linhas: (b) => b.eventos, titulo: (r) => r.detalhe,
+    campos: [
+      { id: 'detalhe', nome: 'O que era', tipo: 'texto', ler: (r) => r.detalhe },
+      { id: 'erro', nome: 'Erro', tipo: 'texto', ler: (r) => r.erro },
+      { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_EVENTO, ler: (r) => r.tipo },
+      { id: 'situacao', nome: 'Situação', tipo: 'opcao', opcoes: SITUACAO_EVENTO, ler: (r) => r.situacao },
+      { id: 'tentativas', nome: 'Tentativas', tipo: 'numero', ler: (r) => r.tentativas },
+      { id: 'repetidos', nome: 'Avisos repetidos ignorados', tipo: 'numero', ler: (r) => r.repetidos },
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId), conta(), criadoEm('criadoEm', 'Quando'),
+    ],
+  },
+  {
+    id: 'execucoes', nome: 'Execução', plural: 'Execuções dos agentes', app: 'ia', acesso: 'execucoes', descricao: 'Cada resposta que um agente deu, com versão, custo e tempo',
+    linhas: (b) => b.execucoes, titulo: (r, b) => `${b.agentes.find((a) => a.id === r.agenteId)?.nome} · v${r.versao}`,
+    campos: [
+      ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId), conta(), criadoEm('quando', 'Quando'),
+      { id: 'resultado', nome: 'Resultado', tipo: 'opcao', opcoes: RESULTADO_EXEC, ler: (r) => r.resultado },
+      { id: 'versao', nome: 'Versão', tipo: 'numero', ler: (r) => r.versao },
+      { id: 'modelo', nome: 'Modelo de IA', tipo: 'opcao', opcoes: MODELOS_IA.map((m) => ({ valor: m.id, nome: m.nome })), ler: (r) => r.modelo },
+      { id: 'custo', nome: 'Custo', tipo: 'moeda', sensivel: 'consumo.custo', ler: (r) => r.custo },
+      { id: 'segundos', nome: 'Tempo (segundos)', tipo: 'numero', ler: (r) => Math.round(r.duracaoMs / 100) / 10 },
+      { id: 'mensagensWhats', nome: 'Mensagens cobradas no WhatsApp', tipo: 'numero', ler: (r) => r.mensagensWhats },
+    ],
+  },
+  {
+    id: 'agendamentos', nome: 'Horário marcado', plural: 'Horários marcados', app: 'ia', acesso: 'agendas', descricao: 'Marcações das agendas dos clientes',
+    linhas: (b) => b.agendamentos.filter((a) => a.status !== 'reservado'), titulo: (r, b) => { const ag = b.agendas.find((a) => a.contaId === r.contaId); return ag ? `${nomeServico(ag, r.servicoId)}: ${r.pessoa}` : r.pessoa },
+    campos: [
+      { id: 'pessoa', nome: 'Pessoa', tipo: 'texto', ler: (r) => r.pessoa },
+      { id: 'inicio', nome: 'Dia', tipo: 'data', ler: (r) => r.inicio },
+      { id: 'quando', nome: 'Dia e hora', tipo: 'texto', calculado: true, ler: (r) => quandoFalado(r.inicio) },
+      { id: 'servico', nome: 'Serviço', tipo: 'texto', calculado: true, ler: (r, b) => { const ag = b.agendas.find((a) => a.contaId === r.contaId); return ag && nomeServico(ag, r.servicoId) } },
+      { id: 'profissional', nome: 'Com quem', tipo: 'texto', calculado: true, ler: (r, b) => { const ag = b.agendas.find((a) => a.contaId === r.contaId); return ag && nomeProfissional(ag, r.profissionalId) } },
+      { id: 'status', nome: 'Situação', tipo: 'opcao', opcoes: STATUS_AGENDAMENTO, ler: (r) => r.status },
+      { id: 'origem', nome: 'Quem marcou', tipo: 'opcao', opcoes: op({ agente: 'Agente', pessoa: 'Pessoa' }), ler: (r) => r.origem },
+      { id: 'telefone', nome: 'Telefone', tipo: 'texto', sensivel: 'dadosclientes.telefone', ler: (r) => r.telefone },
+      conta(),
     ],
   },
   {
@@ -441,6 +552,9 @@ export const TABELAS_META: TabelaMeta[] = [
       { id: 'descricao', nome: 'Descrição', tipo: 'texto', ler: (r) => r.descricao },
       { id: 'tipo', nome: 'Tipo', tipo: 'opcao', opcoes: TIPO_INCIDENTE, ler: (r) => r.tipo },
       { id: 'resolvido', nome: 'Resolvido', tipo: 'booleano', ler: (r) => r.resolvido },
+      { id: 'vezes', nome: 'Vezes', tipo: 'numero', ler: (r) => r.vezes ?? 1 },
+      { id: 'avisado', nome: 'Cliente avisado', tipo: 'booleano', ler: (r) => !!r.aviso },
+      { id: 'correcao', nome: 'Correção', tipo: 'texto', ler: (r) => r.correcao },
       ref('responsavelId', 'Responsável', 'usuarios', (r) => r.responsavelId),
       ref('agenteId', 'Agente', 'agentes', (r) => r.agenteId),
       conta(),
@@ -514,6 +628,7 @@ export function opcoesRef(b: Banco, ref: TabelaRef): Opcao[] {
     case 'equipes': return b.equipes.map((e) => ({ valor: e.id, nome: e.nome }))
     case 'agentes': return b.agentes.map((a) => ({ valor: a.id, nome: `${a.nome} (${b.contas.find((c) => c.id === a.contaId)?.nome ?? ''})` }))
     case 'planos': return PLANOS.map((p) => ({ valor: p.id, nome: p.nome }))
+    case 'modelosagente': return b.modelosagente.map((m) => ({ valor: m.id, nome: m.nome }))
     case 'campanhas': return b.campanhas.map((c) => ({ valor: c.id, nome: c.nome }))
     case 'projetos': return b.projetos.map((c) => ({ valor: c.id, nome: c.nome }))
     case 'anuncios': return b.anuncios.map((c) => ({ valor: c.id, nome: c.nome }))

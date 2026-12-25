@@ -8,7 +8,8 @@ import { DA_AREA, NOME_AREA, resumirArea, resumirEmpresa, type AtencaoResumo, ty
 import { executar } from '../lib/exibicoes'
 import { pedidosDeAcesso } from '../lib/chamados'
 import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
-import { Painel, Tag } from '../components/ui'
+import { indicadores } from '../lib/indicadores'
+import { Indicador, Painel, Tag } from '../components/ui'
 import { GraficoBarras, GraficoColunas, GraficoLinha } from '../components/graficos'
 import { TONS } from '../components/anuncio'
 import { useContexto } from './Exibicoes'
@@ -31,7 +32,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
   const apps = acesso.appsDisponiveis()
   const geral = acesso.pode('iniciogeral', 'ler')
   const abas: { id: string; nome: string; app?: AppId }[] = [
-    ...(geral ? [{ id: 'geral', nome: 'Geral da empresa' }] : apps.length > 1 ? [{ id: 'minhas', nome: 'Minhas áreas' }] : []),
+    ...(geral ? [{ id: 'geral', nome: 'Geral da empresa' }, { id: 'indicadores', nome: 'Indicadores' }] : apps.length > 1 ? [{ id: 'minhas', nome: 'Minhas áreas' }] : []),
     ...ORDEM.filter((id) => apps.some((a) => a.id === id)).map((id) => ({ id, nome: NOME_AREA[id], app: id })),
   ]
   const atual = abas.find((a) => a.id === exibicao) ?? abas[0]
@@ -79,6 +80,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
 
       {!atual ? <p className="vazio">Você ainda não tem acesso a nenhum aplicativo. {meuPedido ? `O seu pedido (${meuPedido.numero}) está com ${nomeEquipe(banco, meuPedido.equipeId)}: assim que escolherem as suas equipes, eles aparecem aqui.` : 'Peça na Central de ajuda, no assunto “Acesso a sistema”.'}</p>
         : atual.id === 'geral' ? <GeralEmpresa leitor={tudo} />
+          : atual.id === 'indicadores' ? <Indicadores />
           : atual.id === 'minhas' ? <MinhasAreas leitor={meu} apps={ORDEM.filter((id) => apps.some((a) => a.id === id))} />
             : <VisaoArea r={resumirArea(banco, meu, atual.app!)} />}
 
@@ -124,6 +126,22 @@ function GeralEmpresa({ leitor }: { leitor: Leitor }) {
           <ListaAtencao itens={g.atencao} limite={8} vazio="Nada pedindo atenção hoje." />
         </section>
       </div>
+    </>
+  )
+}
+
+// Só números somados: não mostra nome de cliente nem de pessoa
+function Indicadores() {
+  const { banco } = useDados()
+  return (
+    <>
+      {indicadores(banco).map((g) => (
+        <section key={g.grupo}>
+          <h2 className="titulo-secao">{g.grupo}</h2>
+          <div className="grade-indicadores">{g.itens.map((i) => <Indicador key={i.nome} rotulo={i.nome} valor={i.valor} detalhe={i.detalhe} tom={i.tom} />)}</div>
+        </section>
+      ))}
+      <p className="mini">Últimos 30 dias, calculado do que está no CRM. Onde ainda não há dado, aparece um traço.</p>
     </>
   )
 }

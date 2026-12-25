@@ -5,17 +5,20 @@
 //    montar as listas ("para quem posso passar?").
 //  • O guarda (conferir) usa as mesmas funções para recusar a gravação se
 //    alguma tela deixar passar. Nada é salvo sem passar por ele.
-//  • No sistema real o banco repete as mesmas regras (supabase/schema.sql).
+//  • No sistema real o banco repete as mesmas regras (supabase/schema.sql e operacao.sql).
 //
 // Funções puras: recebem o banco e a pessoa, não dependem do React.
 // =====================================================================
-import type { Banco, Campanha, Chamado, Configuracoes, Equipe, Membro, Mensagem } from '../types'
+import type { Agendamento, Agente, Banco, Campanha, Chamado, Configuracoes, Conversa, Equipe, EventoFila, Fala, Implantacao, Incidente, Membro, Mensagem, ModeloAgente, VersaoAgente } from '../types'
 import {
   ACESSO_TOTAL, ACESSO_VAZIO, TABELAS, campoDe, nivelDe, passaDoTeto, somar,
   type Acessos, type AppId, type CampoId, type Nivel, type Origem, type Privilegio, type TabelaId,
 } from './acessos'
 import { podePortal, type AcaoPortal } from './permissoes'
 import { EQUIPE_N1 } from './areas'
+import { agoraEm, ocupa, porqueNaoMarca } from './agenda'
+import { configDe, ehVolta, interessados, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr } from './operacao'
+import { META_INTERESSADOS } from '../data/modelosAgente'
 
 // ---------------------------------------------------------------------
 // Quem é a pessoa e quanto ela tem
@@ -234,7 +237,11 @@ const TABELA_DA_LISTA: Partial<Record<ListaBanco, TabelaId>> = {
   faturas: 'faturas', atividades: 'atividades', propostas: 'propostas', artigos: 'artigos', lgpd: 'lgpd', custos: 'custos',
   implantacoes: 'implantacoes', incidentes: 'incidentes', projetos: 'campanhas', campanhas: 'campanhas', conjuntos: 'campanhas', anuncios: 'campanhas',
   publicos: 'campanhas', criativos: 'criativos', leadsmkt: 'leadsmkt',
+  modelosagente: 'modelos', versoes: 'agentes', testes: 'agentes', eventos: 'execucoes', conversas: 'conversas', modelosmsg: 'conversas', prontas: 'conversas',
+  avaliacoes: 'avaliacoes', agendas: 'agendas', agendamentos: 'agendas', esperas: 'agendas', fornecedores: 'fornecedores',
 }
+// Fazem parte de outro registro: criar uma versão ou um horário é "editar" o agente ou a agenda
+const PARTES = new Set<string>(['versoes', 'testes', 'modelosmsg', 'prontas', 'agendamentos', 'esperas', 'fornecedores'])
 const DE_DESTINO = ['responsavelId', 'donoId', 'equipeId']
 // Mudam junto quando alguém assume ou passa adiante
 const JUNTO_DO_DESTINO: Partial<Record<TabelaId, string[]>> = { chamados: ['status', 'nivel', 'passouPor', 'pausadoEm', 'pausaMs', 'categoria', 'primeiraRespostaEm'], problemas: ['passouPor'], criativos: ['status'], leadsmkt: ['status'] }
@@ -279,6 +286,8 @@ function conferirLinha(q: Quem, t: TabelaId, a?: Linha, d?: Linha): string | nul
 
   let campos = mudados(a, d)
   if (!campos.length) return null
+  // Prazo de guarda das conversas é decisão de quem cuida da LGPD, não de quem vende
+  if (t === 'contas' && campos.length === 1 && campos[0] === 'guardaDias') return nivelQ(q, 'fornecedores', 'editar') > 0 ? null : 'Só quem cuida da guarda dos dados muda esse prazo.'
 
   if (t === 'chamados' && campos.includes('avaliacao') && (a as unknown as Chamado).solicitanteId !== q.eu.id) return 'Só quem pediu dá a nota do atendimento.'
   // Quem pediu a ocorrência pode responder (o que tira da pausa) e dar a nota, sem mexer no resto
@@ -349,6 +358,9 @@ function conferirEquipe(q: Quem, a?: Equipe, d?: Equipe): string | null {
 
 function conferirConfig(q: Quem, a: Configuracoes, d: Configuracoes): string | null {
   if (!igual(a.sla, d.sla) || !igual(a.politicas, d.politicas)) if (nivelQ(q, 'configuracoes', 'editar') === 0) return 'Você não pode mudar as regras de segurança nem os prazos.'
+  const ag = mudados(a.agentes, d.agentes)
+  if (ag.includes('guardaDias') && nivelQ(q, 'fornecedores', 'editar') === 0) return 'Só quem cuida da guarda dos dados muda esse prazo.'
+  if (ag.some((c) => c !== 'guardaDias') && nivelQ(q, 'configuracoes', 'editar') === 0) return 'Você não pode mudar as regras dos agentes.'
   const mk = mudados(a.marketing, d.marketing)
   if (mk.some((c) => ['etapas', 'conectado'].includes(c)) && nivelQ(q, 'integracoes', 'editar') === 0) return 'Você não pode mudar as conexões externas.'
   if (mk.includes('encaminharSozinho') && nivelQ(q, 'leadsmkt', 'editar') === 0) return 'Você não pode mudar a regra dos leads.'
@@ -366,7 +378,10 @@ function conferirMensagem(q: Quem, a: Mensagem | undefined, d: Mensagem | undefi
 
 export function conferir(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyof Banco)[] = []): string | null {
   if (antes === depois) return null
-  if (eu.tipo === 'cliente') return conferirCliente(antes, depois, eu)
+  return (eu.tipo === 'cliente' ? conferirCliente(antes, depois, eu, efeitos) : conferirInterno(antes, depois, eu, efeitos)) ?? conferirConsequencias(antes, depois, eu, efeitos)
+}
+
+function conferirInterno(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyof Banco)[]): string | null {
   const q = quemE(antes, eu)
   const automatica = new Set<string>(efeitos)
   for (const chave of Object.keys(depois) as (keyof Banco)[]) {
@@ -385,12 +400,81 @@ export function conferir(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyo
         const acao = !a ? 'criar' : !d ? 'apagar' : 'editar'
         // Mudar quem vê também precisa caber no nível de quem muda
         nao = podePersonalizar(q, acao, x) && (!a || podePersonalizar(q, acao, a as unknown as Personalizavel)) ? null : `Você não pode ${acao} ${oque}${x.sistema ? ' para todos da LN' : x.equipeId ? ' para essa equipe' : ''}.`
-      } else if (t) nao = conferirLinha(q, t, a, d)
+      } else if (chave === 'falas') nao = nivelQ(q, 'conversas', 'editar') > 0 ? null : 'Você não atende conversas, então não pode escrever nelas.'
+      else if (t && PARTES.has(chave)) nao = pode(q, t, 'editar', (a ?? d)!) ? null : `Você não pode mudar ${nomeTabela(t)}.`
+      else if (t) nao = conferirLinha(q, t, a, d)
       else nao = `Ninguém mexe em ${chave} por aqui.` // consumo, desempenho, contatos e vendas dos clientes: só o sistema
       if (nao) return nao
     }
   }
   return null
+}
+
+// ---------------------------------------------------------------------
+// Ação com consequência é validada pelo código, seja quem for: colaborador,
+// cliente, administrador ou o próprio agente. Nenhum nível de acesso passa por cima.
+// ---------------------------------------------------------------------
+function conferirConsequencias(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyof Banco)[]): string | null {
+  const cada = <T,>(chave: keyof Banco, f: (a: T | undefined, d: T | undefined) => string | null): string | null => {
+    if (antes[chave] === depois[chave]) return null
+    for (const { a, d } of diferencas(antes[chave] as { id: string }[], depois[chave] as { id: string }[])) { const nao = f(a as unknown as T, d as unknown as T); if (nao) return nao }
+    return null
+  }
+  const agenteDe = (b: Banco, id: string) => b.agentes.find((x) => x.id === id)
+
+  return cada<VersaoAgente>('versoes', (a, d) => {
+    if (!d) return a!.situacao === 'rascunho' ? null : 'Versão que já foi ao ar não é apagada.'
+    if (a && a.situacao !== 'rascunho' && !igual(configDe(a), configDe(d))) return 'Versão que já foi ao ar não muda. Crie outra.'
+    if (d.situacao !== 'publicada' || a?.situacao === 'publicada') return null
+    if (!a) return ehVolta(antes, d) ? (d.motivo.replace(/^Volta para a v\d+:/, '').trim() ? null : 'Escreva o motivo para voltar.') : 'Versão nova começa como rascunho.'
+    const ag = agenteDe(antes, d.agenteId)
+    return ag ? porqueNaoPublica(antes, ag, { ...d, situacao: a.situacao }) : null
+  })
+  ?? cada<Agente>('agentes', (a, d) => {
+    if (!d) return 'Agente não é apagado, só pausado.'
+    if (!(d.limiteGasto > 0)) return 'Todo agente precisa de um limite de gasto.'
+    if (!a) return d.status === 'rascunho' ? null : 'Agente novo começa como rascunho.'
+    if (d.status === 'ativo' && ['rascunho', 'teste'].includes(a.status) && !depois.implantacoes.some((i) => i.agenteId === d.id && i.etapa === 'publicado')) return 'O agente só entra no ar quando a implantação termina.'
+    if (d.versao !== a.versao && !depois.versoes.some((v) => v.agenteId === d.id && v.situacao === 'publicada' && v.numero === d.versao)) return 'A versão no ar só muda publicando.'
+    return null
+  })
+  ?? cada<Implantacao>('implantacoes', (a, d) => {
+    if (!d) return 'Implantação não é apagada.'
+    const decidiu = ['aprovada', 'ajustes'].includes(d.homologacao?.situacao ?? '') && !igual(a?.homologacao, d.homologacao)
+    if (decidiu && eu.tipo !== 'cliente') return 'Só o cliente aprova o agente, pelo portal dele.'
+    return a && d.etapa === 'publicado' && a.etapa !== 'publicado' ? porqueNaoVaiAoAr(antes, a) : null
+  })
+  ?? cada<Incidente>('incidentes', (a, d) => {
+    if (!d) return 'Incidente não é apagado.'
+    if (a?.aviso && !igual(a.aviso, d.aviso)) return 'O aviso que o cliente já leu não muda.'
+    if (a?.resolvido && !igual(a, d)) return 'Incidente resolvido não muda. Se voltou, registre outro.'
+    return d.resolvido && !d.correcao?.trim() ? 'Escreva o que foi corrigido antes de resolver.' : null
+  })
+  ?? cada<Agendamento>('agendamentos', (a, d) => {
+    if (!d) return 'Horário não é apagado, só cancelado.'
+    const ag = depois.agendas.find((x) => x.contaId === d.contaId)
+    if (!ag) return 'Essa empresa não tem agenda.'
+    const agora = agoraEm(ag.fuso)
+    if (!ocupa(d, agora) || (a && ocupa(a, agora) && a.inicio === d.inicio && a.fim === d.fim && a.profissionalId === d.profissionalId)) return null
+    return porqueNaoMarca(ag, depois.agendamentos, d, agora, d.origem === 'pessoa' || !efeitos.includes('agendamentos'))
+  })
+  ?? cada<Conversa>('conversas', (a, d) => {
+    if (!d) return 'Conversa não é apagada na mão. Ela sai sozinha no prazo de guarda.'
+    if (a && a.pediuParar && !d.pediuParar) return 'Só a própria pessoa volta a aceitar mensagem.'
+    return a && d.situacao === 'pessoa' && d.assumidaPor !== a.assumidaPor && d.assumidaPor !== eu.id ? 'Cada um assume a conversa para si.' : null
+  })
+  ?? cada<Fala>('falas', (a, d) => {
+    if (a || !d) return 'Mensagem enviada não muda nem some.'
+    if (efeitos.includes('falas')) return null
+    if (d.de === 'sistema') return null
+    if (!['pessoa', 'nota'].includes(d.de) || d.autor !== eu.nome) return 'Ninguém escreve em nome de outra pessoa.'
+    const c = antes.conversas.find((x) => x.id === d.conversaId)
+    if (!c || d.de === 'nota') return null
+    if (depois.conversas.find((x) => x.id === c.id)?.assumidaPor !== eu.id) return 'Assuma a conversa antes de responder.'
+    return porqueNaoEnvia(c, d.modeloMsgId ? antes.modelosmsg.find((m) => m.id === d.modeloMsgId) : undefined)
+  })
+  ?? cada<EventoFila>('eventos', (a, d) => (a && d ? (mudados(a, d).every((c) => ['situacao', 'tentativas', 'proximaEm', 'resolvidoPor', 'erro'].includes(c)) ? null : 'O que falhou não é reescrito, só tentado de novo ou descartado.') : efeitos.includes('eventos') ? null : 'A lista de erros é escrita pelo sistema.'))
+  ?? cada<ModeloAgente>('modelosagente', (a, d) => (!d ? 'Modelo não é apagado: já pode ter sido vendido.' : a?.situacao === 'planejado' && d.situacao === 'construindo' && !d.interno && interessados(antes, d.id).length < META_INTERESSADOS ? `Antes de construir, confirme com ${META_INTERESSADOS} empresas que pagariam. Hoje são ${interessados(antes, d.id).length}.` : null))
 }
 
 // O que o cliente pode gravar em cada tabela, já dentro da própria conta
@@ -408,19 +492,40 @@ function linhaDoPortal(chave: keyof Banco, eu: Membro, a: Linha | undefined, d: 
     return campos.every((c) => ['papel', 'status', 'nome', 'telefone'].includes(c)) ? null : 'Isso é mudado pela LN.'
   }
   if (chave === 'contratos') return !a && d.tipo === 'anexo' && d.status === 'enviado' ? null : 'Isso é mudado pela LN.'
-  if (chave === 'agentes') return !a && d.status === 'ativando' ? null : 'Isso é mudado pela LN.'
+  if (chave === 'agentes') {
+    if (!a) return d.status === 'rascunho' ? null : 'Isso é mudado pela LN.'
+    if (!campos.every((c) => ['status', 'pausadoPor'].includes(c))) return 'Isso é mudado pela LN.'
+    if (a.status === 'ativo' && d.status === 'pausado') return d.pausadoPor === 'cliente' ? null : 'Isso é mudado pela LN.'
+    return a.status === 'pausado' && d.status === 'ativo' && a.pausadoPor === 'cliente' ? null : 'Quem pausou foi a LN. Abra um chamado.'
+  }
+  if (chave === 'implantacoes') {
+    const h = (d as unknown as Implantacao).homologacao
+    return a && a.etapa === 'homologar' && campos.length === 1 && campos[0] === 'homologacao' && h?.por === eu.nome && ['aprovada', 'ajustes'].includes(h.situacao) ? null : 'Quem cuida da implantação é a LN.'
+  }
+  if (chave === 'conversas') return a && campos.every((c) => ['situacao', 'assumidaPor', 'ultimaEm'].includes(c)) ? null : 'Isso é escrito pelo sistema.'
+  if (chave === 'agendas') return a && !campos.some((c) => ['contaId', 'agenteId', 'foraDoAr'].includes(c)) ? null : 'Isso é mudado pela LN.'
+  if (chave === 'lgpd') return !a && d.status === 'aberta' && !d.responsavelId ? null : 'Quem responde o pedido é a LN.'
   return null
 }
 
 // Portal do cliente: só a própria conta, e só o que o perfil da pessoa deixa
-const ACAO_DO_PORTAL: Partial<Record<keyof Banco, AcaoPortal>> = { contatos: 'editar_crm', vendas: 'editar_crm', chamados: 'abrir_chamado', mensagens: 'abrir_chamado', contratos: 'contratar', agentes: 'contratar', membros: 'gerir_membros' }
+const ACAO_DO_PORTAL: Partial<Record<keyof Banco, AcaoPortal>> = {
+  contatos: 'editar_crm', vendas: 'editar_crm', chamados: 'abrir_chamado', mensagens: 'abrir_chamado', contratos: 'contratar', agentes: 'contratar', membros: 'gerir_membros',
+  conversas: 'atender_conversas', falas: 'atender_conversas', prontas: 'atender_conversas', agendamentos: 'usar_agenda', esperas: 'usar_agenda', agendas: 'configurar_agenda', implantacoes: 'homologar', lgpd: 'privacidade',
+}
 
-function conferirCliente(antes: Banco, depois: Banco, eu: Membro): string | null {
+function conferirCliente(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyof Banco)[]): string | null {
   for (const chave of Object.keys(depois) as (keyof Banco)[]) {
     if (antes[chave] === depois[chave] || chave === 'auditoria') continue
-    const acao = ACAO_DO_PORTAL[chave]
-    if (!acao || !podePortal(eu.papel, acao)) return 'O seu perfil não permite isso. Fale com o administrador da sua empresa.'
+    if (!Array.isArray(depois[chave])) return 'As regras são da LN.'
+    // O que o sistema grava sozinho também fica preso à conta de quem agiu
+    if (efeitos.includes(chave)) {
+      if (diferencas(antes[chave] as { id: string }[], depois[chave] as { id: string }[]).some(({ a, d }) => (d ?? a)!.contaId !== eu.contaId || (a && a.contaId !== eu.contaId))) return 'Isso é de outra empresa.'
+      continue
+    }
     for (const { a, d } of diferencas(antes[chave] as { id: string }[], depois[chave] as { id: string }[])) {
+      const acao = chave === 'agentes' && a ? 'pausar_agente' : ACAO_DO_PORTAL[chave]
+      if (!acao || !podePortal(eu.papel, acao)) return 'O seu perfil não permite isso. Fale com o administrador da sua empresa.'
       const conta = (x?: Linha) => (chave === 'mensagens' ? antes.chamados.find((c) => c.id === x?.chamadoId)?.contaId : x?.contaId)
       if ((a && conta(a) !== eu.contaId) || (d && conta(d) !== eu.contaId)) return 'Isso é de outra empresa.'
       if (!d) return 'Aqui nada é apagado.'

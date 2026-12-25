@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { AcessoCampo, Nivel } from '../lib/acessos'
-import type { CorEquipe } from '../types'
+import type { CorEquipe, Fatura } from '../types'
 
 export function Cabecalho({ titulo, sub, acoes }: { titulo: string; sub?: string; acoes?: ReactNode }) {
   return (
@@ -28,6 +28,12 @@ export type CorTag = 'roxo' | 'verde' | 'ambar' | 'vermelho' | 'cinza' | 'azul' 
 
 export function Tag({ children, cor, title }: { children: ReactNode; cor?: CorTag; title?: string }) {
   return <span className={`tag ${cor ?? 'cinza'}`} title={title}>{children}</span>
+}
+
+// Parceiro que não paga também tem fatura, zerada: ela mostra o que ele usou. Quem não vê valores não descobre por aqui
+export function TagFatura({ f, semValor }: { f: Fatura; semValor?: boolean }) {
+  if (f.valor === 0 && !semValor) return <Tag>não cobrada</Tag>
+  return <Tag cor={f.status === 'paga' ? 'verde' : f.status === 'vencida' ? 'vermelho' : 'ambar'}>{f.status}</Tag>
 }
 
 export const corDaEquipe = (c: CorEquipe): CorTag => c

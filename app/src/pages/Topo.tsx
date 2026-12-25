@@ -7,6 +7,8 @@ import type { AppId } from '../lib/acessos'
 import { abrirChamado, abrirProblema, equipeDeAcesso, nomeEquipe } from '../lib/areas'
 import { emAberto, passouDoPrazo, pertoDoPrazo, solicitanteRespondeu, NOME_STATUS_PROBLEMA } from '../lib/chamados'
 import { verbaDoMes } from '../lib/marketing'
+import { atrasada, esperaMin } from '../lib/operacao'
+import { riscoDe } from '../lib/risco'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
 import { irPara } from './Clientes'
 
@@ -59,6 +61,11 @@ export function usePendencias(): Pendencia[] {
       const atrasadas = minhas.filter((a) => a.quando < dia(0))
       if (minhas.length) p.push({ id: 'atividades', titulo: `${minhas.length} atividade${minhas.length > 1 ? 's' : ''} para hoje`, detalhe: atrasadas.length ? `${atrasadas.length} atrasada${atrasadas.length > 1 ? 's' : ''}` : minhas.map((a) => a.titulo).slice(0, 2).join(' · '), tom: atrasadas.length ? 'vermelho' : 'azul', ir: 'vendas/atividades', app: 'vendas' })
     }
+    // Quem cuida da conta fica sabendo antes de virar cancelamento
+    if (acesso.temApp('vendas') && acesso.pode('contas', 'ler')) for (const c of banco.contas.filter((x) => x.donoId === usuario.id)) {
+      const r = riscoDe(banco, c)
+      if (r?.nivel === 'alto') p.push({ id: `risco-${c.id}`, titulo: `${c.nome} pode sair`, detalhe: r.sinais.join(', '), tom: 'vermelho', ir: `vendas/contas/${c.id}`, app: 'vendas' })
+    }
     if (acesso.pode('propostas', 'ler')) {
       const vencendo = acesso.filtrar('propostas', banco.propostas).filter((x) => x.status === 'enviada' && x.validade <= dia(-3))
       for (const x of vencendo) p.push({ id: x.id, titulo: `Proposta ${x.numero} ${x.validade < dia(0) ? 'venceu' : 'vence em breve'}`, detalhe: `${x.empresa} · validade ${data(x.validade)}`, tom: 'ambar', ir: `vendas/propostas/${x.id}`, app: 'vendas' })
@@ -78,9 +85,22 @@ export function usePendencias(): Pendencia[] {
       const inc = banco.incidentes.filter((i) => !i.resolvido)
       if (inc.length) p.push({ id: 'incidentes', titulo: `${inc.length} incidente${inc.length > 1 ? 's' : ''} aberto${inc.length > 1 ? 's' : ''} em agentes`, detalhe: inc.map((i) => i.descricao).slice(0, 2).join(' · '), tom: 'vermelho', ir: 'ia/incidentes', app: 'ia' })
     }
+    // Operação dos agentes. Conversa de cliente é a empresa dele que responde; aqui só o que passou de meia hora
+    if (acesso.temApp('ia') && acesso.pode('conversas', 'editar') && !usuario.admin) {
+      const cv = banco.conversas.filter((c) => c.situacao === 'esperando' && esperaMin(c) > 30)
+      if (cv.length) p.push({ id: 'conversas', titulo: `${cv.length} ${cv.length === 1 ? 'conversa espera' : 'conversas esperam'} gente há mais de meia hora`, detalhe: [...new Set(cv.map((c) => nomeConta(c.contaId)))].join(', '), tom: 'ambar', ir: 'ia/conversas', app: 'ia' })
+    }
+    if (acesso.temApp('ia') && acesso.pode('execucoes', 'editar')) {
+      const ev = banco.eventos.filter((e) => e.situacao === 'parado')
+      if (ev.length) p.push({ id: 'erros', titulo: `${ev.length} erro${ev.length > 1 ? 's' : ''} parado${ev.length > 1 ? 's' : ''} na fila`, detalhe: ev.map((e) => e.detalhe).slice(0, 2).join(' · '), tom: 'vermelho', ir: 'ia/execucoes', app: 'ia' })
+    }
+    if (acesso.temApp('ia') && acesso.pode('avaliacoes', 'editar')) {
+      const av = banco.avaliacoes.filter((a) => a.situacao === 'nova' && a.sugestao)
+      if (av.length) p.push({ id: 'auditor', titulo: `${av.length} ${av.length === 1 ? 'sugestão' : 'sugestões'} do auditor para revisar`, detalhe: av.map((a) => a.sugestao!.titulo).slice(0, 2).join(' · '), tom: 'azul', ir: 'ia/auditor', app: 'ia' })
+    }
     if (acesso.pode('implantacoes', 'editar')) {
       const minhas = banco.implantacoes.filter((i) => i.etapa !== 'publicado' && (i.responsavelId === usuario.id || !i.responsavelId))
-      for (const i of minhas) p.push({ id: i.id, titulo: i.titulo, detalhe: `${i.responsavelId ? 'com você' : 'sem responsável'} · ${i.checklist.filter((c) => c.feito).length}/${i.checklist.length} itens`, tom: i.responsavelId ? 'azul' : 'ambar', ir: `ia/implantacoes/${i.id}`, app: 'ia' })
+      for (const i of minhas) p.push({ id: i.id, titulo: i.titulo, detalhe: i.homologacao?.situacao === 'aprovada' ? 'o cliente aprovou: falta colocar no ar' : i.homologacao?.situacao === 'ajustes' ? 'o cliente pediu ajustes' : `${i.responsavelId ? 'com você' : 'sem responsável'} · ${i.checklist.filter((c) => c.feito).length}/${i.checklist.length} itens${atrasada(i) ? ' · passou do prazo' : ''}`, tom: atrasada(i) || i.homologacao?.situacao === 'ajustes' ? 'vermelho' : i.responsavelId && i.homologacao?.situacao !== 'aprovada' ? 'azul' : 'ambar', ir: `ia/implantacoes/${i.id}`, app: 'ia' })
     }
     // Marketing: verba para aprovar, criativo para aprovar, contato esperando, teto do mês
     if (acesso.temApp('marketing')) {
@@ -140,6 +160,8 @@ export function BuscaGlobal() {
     if (acesso.temApp('atendimento') && acesso.pode('membrosclientes', 'ler')) for (const m of banco.membros.filter((m) => m.tipo === 'cliente' && tem(m.nome, acesso.campo('membrosclientes.email') >= 2 ? m.email : ''))) r.push({ tipo: 'Usuário de cliente', titulo: m.nome, detalhe: banco.contas.find((c) => c.id === m.contaId)?.nome ?? '', ir: `atendimento/clientes/${m.contaId}` })
     if (acesso.temApp('acessos')) for (const m of banco.membros.filter((m) => m.tipo === 'interno' && tem(m.nome, m.email, m.cargo))) r.push({ tipo: 'Pessoa da LN', titulo: m.nome, detalhe: m.cargo ?? '', ir: m.status === 'pendente' ? 'acessos/solicitacoes' : `acessos/usuarios/${m.id}` })
     if (acesso.temApp('ia')) for (const a of acesso.filtrar('agentes', banco.agentes).filter((a) => tem(a.nome))) r.push({ tipo: 'Agente', titulo: a.nome, detalhe: banco.contas.find((c) => c.id === a.contaId)?.nome ?? '', ir: `ia/agentes/${a.id}` })
+    if (acesso.pode('modelos', 'ler')) for (const m of banco.modelosagente.filter((m) => tem(m.nome, m.resumo))) r.push({ tipo: 'Modelo de agente', titulo: m.nome, detalhe: m.resumo, ir: `${acesso.temApp('ia') ? 'ia' : 'vendas'}/modelos/${m.id}` })
+    if (acesso.temApp('ia') || acesso.temApp('atendimento')) for (const c of acesso.filtrar('conversas', banco.conversas).filter((c) => tem(c.pessoa))) r.push({ tipo: 'Conversa', titulo: c.pessoa, detalhe: banco.contas.find((x) => x.id === c.contaId)?.nome ?? '', ir: `${acesso.temApp('ia') ? 'ia' : 'atendimento'}/conversas/${c.id}` })
     if (acesso.temApp('contratos')) for (const c of acesso.filtrar('contratos', banco.contratos).filter((c) => tem(c.titulo))) r.push({ tipo: 'Contrato', titulo: c.titulo, detalhe: banco.contas.find((x) => x.id === c.contaId)?.nome ?? '', ir: `contratos/contratos/${c.id}` })
     if (acesso.temApp('marketing')) {
       for (const c of banco.campanhas.filter((c) => tem(c.nome))) r.push({ tipo: 'Campanha', titulo: c.nome, detalhe: banco.projetos.find((p) => p.id === c.projetoId)?.nome ?? '', ir: `marketing/campanhas/${c.id}` })

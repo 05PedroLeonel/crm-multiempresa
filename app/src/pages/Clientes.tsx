@@ -3,12 +3,17 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
 import { NOME_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
 import {
-  reais, data, dataHora, numero, somaConsumo, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
+  reais, data, dataHora, numero, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
 } from '../lib/formato'
-import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
+import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
 import { emAberto, novoChamado } from '../lib/chamados'
 import { abrirChamado, nomeEquipe, EQUIPE_N1 } from '../lib/areas'
+import { franquiaDe, resultadosDe } from '../lib/operacao'
+import { COR_RISCO, NOME_RISCO, riscoDe } from '../lib/risco'
+import { TagAgente } from './Agentes'
+import { ListaConversas } from './Conversas'
+import { AgendaDaConta } from './Agenda'
 import { TagTipo } from './Vendas'
 import { TagStatusChamado } from './Chamado'
 import type { Conta, Membro, PapelCliente, TipoConta } from '../types'
@@ -69,12 +74,13 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
           const dono = internos.find((m) => m.id === c.donoId)
           const abertos = banco.chamados.filter((x) => x.contaId === c.id && emAberto(x)).length
           const pendentes = banco.membros.filter((m) => m.contaId === c.id && m.status === 'pendente').length
+          const risco = modo === 'vendas' ? riscoDe(banco, c) : null
           return (
             <button key={c.id} className="linha-item" onClick={() => irPara(`${base}/${c.id}`)}>
               <Avatar nome={c.nome} cor="#185FA5" />
               <span className="linha-principal">
                 <strong>{c.nome}</strong>
-                <span className="linha-tags"><TagTipo tipo={c.tipo} /><TagStatusConta status={c.status} />{pendentes > 0 && <Tag cor="ambar">{pendentes} usuário{pendentes > 1 ? 's' : ''} esperando</Tag>}</span>
+                <span className="linha-tags"><TagTipo tipo={c.tipo} /><TagStatusConta status={c.status} />{risco && <Tag cor={COR_RISCO[risco.nivel]}>{NOME_RISCO[risco.nivel]}</Tag>}{pendentes > 0 && <Tag cor="ambar">{pendentes} usuário{pendentes > 1 ? 's' : ''} esperando</Tag>}</span>
               </span>
               <span className="mini">{banco.agentes.filter((a) => a.contaId === c.id).length} agentes · {banco.membros.filter((m) => m.contaId === c.id && m.status === 'ativo').length} usuários · {abertos} chamados abertos</span>
               <span className="mini ultimo">Responsável: {dono?.nome ?? '—'}</span>
@@ -101,7 +107,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
   )
 }
 
-type Aba = 'resumo' | 'usuarios' | 'agentes' | 'financeiro' | 'chamados' | 'crm'
+type Aba = 'resumo' | 'usuarios' | 'agentes' | 'conversas' | 'agenda' | 'financeiro' | 'chamados' | 'crm'
 
 export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar: () => void; modo: 'vendas' | 'atendimento' }) {
   const { banco, alterar, verComo } = useDados()
@@ -116,8 +122,8 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
   const chamados = banco.chamados.filter((c) => c.contaId === conta.id)
   const contratos = banco.contratos.filter((c) => c.contaId === conta.id)
   const faturas = banco.faturas.filter((f) => f.contaId === conta.id).sort((a, b) => b.competencia.localeCompare(a.competencia))
-  const consumo = somaConsumo(banco.consumo.filter((c) => c.contaId === conta.id))
-  const franquia = agentes.reduce((s, a) => s + (planoPorId(a.planoId)?.respostas_incluidas ?? 0), 0)
+  const uso = agentes.filter((a) => a.versao > 0).map((a) => franquiaDe(banco, a))
+  const usadas = uso.reduce((s, f) => s + f.usadas, 0), franquia = uso.reduce((s, f) => s + f.incluidas, 0)
 
   const vUsuarios = acesso.pode('membrosclientes', 'ler', reg)
   const vAgentes = acesso.pode('agentes', 'ler', reg)
@@ -129,11 +135,17 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
   const donosPossiveis = acesso.pessoasPara('contas', reg)
   const vCrm = acesso.pode('dadosclientes', 'ler', reg)
   const podeVerComo = acesso.pode('vercomo', 'ler', reg)
+  const conversas = acesso.pode('conversas', 'ler', reg) ? banco.conversas.filter((c) => c.contaId === conta.id) : []
+  const agenda = acesso.pode('agendas', 'ler', reg) ? banco.agendas.find((a) => a.contaId === conta.id) : undefined
+  const r = resultadosDe(banco, conta.id)
+  const risco = modo === 'vendas' ? riscoDe(banco, conta) : null
 
   const abas: { id: Aba; nome: string; n?: number; mostrar: boolean }[] = [
     { id: 'resumo', nome: 'Resumo', mostrar: true },
     { id: 'usuarios', nome: 'Usuários', n: membros.length, mostrar: vUsuarios },
     { id: 'agentes', nome: 'Agentes', n: agentes.length, mostrar: vAgentes },
+    { id: 'conversas', nome: 'Conversas', n: conversas.length, mostrar: conversas.length > 0 },
+    { id: 'agenda', nome: 'Agenda', mostrar: !!agenda },
     { id: 'financeiro', nome: 'Contratos e faturas', mostrar: vFinanceiro },
     { id: 'chamados', nome: 'Chamados', n: chamadosVisiveis.length, mostrar: vChamados },
     { id: 'crm', nome: 'Dados do CRM', mostrar: vCrm },
@@ -154,6 +166,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
         </div>
       </div>
       {conta.observacao && <Aviso>{conta.observacao}</Aviso>}
+      {risco && <Aviso tom="alerta"><strong>{NOME_RISCO[risco.nivel]}:</strong> {risco.sinais.join('; ')}. Vale uma conversa antes que vire cancelamento.</Aviso>}
 
       <div className="abas grandes" role="tablist">
         {abas.filter((a) => a.mostrar).map((a) => (
@@ -168,7 +181,8 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
           <div className="grade-indicadores">
             <Indicador rotulo="Usuários no portal" valor={String(membros.filter((m) => m.status === 'ativo').length)} detalhe={membros.some((m) => m.status === 'pendente') ? `${membros.filter((m) => m.status === 'pendente').length} esperando aprovação` : undefined} />
             <Indicador rotulo="Agentes ativos" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.length} no total`} />
-            <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((consumo.respostas / franquia) * 100)}%` : '—'} detalhe={`${numero(consumo.respostas)} respostas em 30 dias`} tom={franquia && consumo.respostas / franquia > 0.9 ? 'ruim' : undefined} />
+            {vAgentes && r.conversas > 0 && <Indicador rotulo="Resolvido sem pessoa" valor={`${Math.round(r.pctResolvidas)}%`} detalhe={`${numero(r.conversas)} conversas em 30 dias`} />}
+            <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((usadas / franquia) * 100)}%` : '—'} detalhe={`${numero(usadas)} respostas neste mês`} tom={franquia && usadas / franquia > 0.9 ? 'ruim' : undefined} />
             <Indicador rotulo="Chamados abertos" valor={String(chamados.filter(emAberto).length)} />
             <Indicador rotulo="Faturas" valor={faturas.some((f) => f.status === 'vencida') ? 'Em atraso' : 'Em dia'} tom={faturas.some((f) => f.status === 'vencida') ? 'ruim' : 'bom'} />
           </div>
@@ -215,29 +229,30 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
           {agentes.length === 0 && <Vazio>Este cliente ainda não tem agentes.</Vazio>}
           {agentes.map((a) => {
             const plano = planoPorId(a.planoId)
-            const c = somaConsumo(banco.consumo.filter((x) => x.agenteId === a.id))
-            const f = plano?.respostas_incluidas ?? 0
-            const uso = f ? Math.min(100, (c.respostas / f) * 100) : 0
+            const f = franquiaDe(banco, a)
             return (
               <article key={a.id} className="cartao">
                 <div className="cartao-topo estatico">
                   <div>
                     <strong>{a.nome}</strong>
-                    <div className="linha-tags"><Tag>{plano?.nome}</Tag><Tag cor={a.status === 'ativo' ? 'verde' : 'ambar'}>{a.status}</Tag></div>
+                    <div className="linha-tags"><Tag>{plano?.nome}</Tag><TagAgente a={a} /></div>
                   </div>
-                  {acesso.pode('agentes', 'editar', reg) && a.status !== 'ativando' && (
-                    <button className="secundario" onClick={() => alterar((b) => ({ ...b, agentes: b.agentes.map((y) => (y.id === a.id ? { ...y, status: y.status === 'ativo' ? 'pausado' : 'ativo' } : y)) }), a.status === 'ativo' ? 'Agente pausado' : 'Agente reativado', `${a.nome} — ${conta.nome}`, conta.id)}>{a.status === 'ativo' ? 'Pausar' : 'Reativar'}</button>
+                  {acesso.pode('agentes', 'editar', reg) && ['ativo', 'pausado'].includes(a.status) && (
+                    <button className="secundario" onClick={() => alterar((b) => ({ ...b, agentes: b.agentes.map((y) => (y.id === a.id ? { ...y, status: y.status === 'ativo' ? 'pausado' : 'ativo', pausadoPor: y.status === 'ativo' ? 'ln' : undefined } : y)) }), a.status === 'ativo' ? 'Agente pausado' : 'Agente reativado', `${a.nome} — ${conta.nome}`, conta.id)}>{a.status === 'ativo' ? 'Pausar' : 'Reativar'}</button>
                   )}
                 </div>
                 <div className="cartao-corpo">
-                  <div className="uso-texto"><span>{numero(c.respostas)} de {numero(f)} respostas (30 dias)</span><span className="mini">chave: <Sensivel acesso={acesso.campo('agentes.chave')} mascara={mascarar(a.chave)}><code>{a.chave}</code></Sensivel></span></div>
-                  <div className="uso-barra"><div style={{ width: `${uso}%` }} className={uso > 90 ? 'alto' : ''} /></div>
+                  <div className="uso-texto"><span>{numero(f.usadas)} de {numero(f.incluidas)} respostas neste mês</span><span className="mini">chave: <Sensivel acesso={acesso.campo('agentes.chave')} mascara={mascarar(a.chave)}><code>{a.chave}</code></Sensivel></span></div>
+                  <div className="uso-barra"><div style={{ width: `${Math.min(100, f.pct)}%` }} className={f.pct >= 100 ? 'estourado' : f.pct >= 80 ? 'alto' : ''} /></div>
                 </div>
               </article>
             )
           })}
         </div>
       )}
+
+      {aba === 'conversas' && <><Aviso tom="alerta">Conversas dos clientes deste cliente (LGPD). Abra só para resolver um problema.</Aviso><ListaConversas banco={banco} lista={conversas} podeAtender={acesso.pode('conversas', 'editar', reg)} telefone={acesso.campo('dadosclientes.telefone')} /></>}
+      {aba === 'agenda' && agenda && <AgendaDaConta ag={agenda} podeMarcar={acesso.pode('agendas', 'editar', reg)} podeConfigurar={acesso.pode('agendas', 'editar', reg)} daLN telefone={acesso.campo('dadosclientes.telefone')} />}
 
       {aba === 'financeiro' && (
         <>
@@ -254,7 +269,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
               {faturas.length === 0 ? <Vazio>Nenhuma fatura ainda.</Vazio> : (
                 <table>
                   <thead><tr><th>Mês</th><th>Itens</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th></tr></thead>
-                  <tbody>{faturas.map((f) => <tr key={f.id}><td className="nowrap">{mesAno(f.competencia)}</td><td className="mini">{f.itens.join(', ')}</td><td>{data(f.vencimento)}</td><td className="num"><Sensivel acesso={acesso.campo('faturas.valor')} mascara="R$ ••••">{reais(f.valor)}</Sensivel></td><td><Tag cor={f.status === 'paga' ? 'verde' : f.status === 'vencida' ? 'vermelho' : 'ambar'}>{f.status}</Tag></td></tr>)}</tbody>
+                  <tbody>{faturas.map((f) => <tr key={f.id}><td className="nowrap">{mesAno(f.competencia)}</td><td className="mini">{f.itens.map((i) => i.nome).join(', ')}</td><td>{data(f.vencimento)}</td><td className="num"><Sensivel acesso={acesso.campo('faturas.valor')} mascara="R$ ••••">{reais(f.valor)}</Sensivel></td><td><TagFatura f={f} semValor={acesso.campo('faturas.valor') < 2} /></td></tr>)}</tbody>
                 </table>
               )}
             </Painel>

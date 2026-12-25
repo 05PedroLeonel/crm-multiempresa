@@ -144,7 +144,7 @@ function gerarLeads(desempenho: DesempenhoAnuncio[]): LeadMkt[] {
 
 // Contatos que viraram negócio no Hub de Vendas: [oportunidade, nome, e-mail, chegou há pelo menos N dias]
 const VIRARAM: { oportunidadeId: string; nome: string; email: string; cidade: string; minimo: number; mensagem: string }[] = [
-  { oportunidadeId: 'op-2', nome: 'Dra. Paula', email: 'paula@clinica.exemplo', cidade: 'Belo Horizonte', minimo: 15, mensagem: 'Oi! Queria um agente para a recepção da clínica.' },
+  { oportunidadeId: 'op-2', nome: 'Dra. Paula', email: 'paula@clinica.exemplo', cidade: 'Belo Horizonte', minimo: 21, mensagem: 'Oi! Queria um agente para a recepção da clínica.' },
   { oportunidadeId: 'op-8', nome: 'Renata Prado', email: 'renata@odontoserra.exemplo', cidade: 'Nova Lima', minimo: 9, mensagem: 'Vi o vídeo. Ele consegue confirmar consulta?' },
   { oportunidadeId: 'op-9', nome: 'Marcelo Dutra', email: 'marcelo@pilatesviva.exemplo', cidade: 'Contagem', minimo: 6, mensagem: 'Quanto fica para um estúdio pequeno?' },
   { oportunidadeId: 'op-3', nome: 'Sérgio', email: 'sergio@horizonte.exemplo', cidade: 'Belo Horizonte', minimo: 2, mensagem: 'Atende escritório de contabilidade também?' },

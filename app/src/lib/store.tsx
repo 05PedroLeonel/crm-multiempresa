@@ -9,6 +9,7 @@ import {
 import { novoChamado } from './chamados'
 import { ASSUNTO_ACESSO, equipeDeAcesso } from './areas'
 import { novoId } from './datas'
+import { visivelPara } from './visivel'
 
 export { novoId } from './datas'
 export { efetivoDe, fontesDe } from './regras'
@@ -77,9 +78,6 @@ interface Contexto {
   reiniciar: () => void
 }
 
-// Tabelas internas: o portal do cliente nem recebe
-const SO_DA_LN = { problemas: [], atividades: [], propostas: [], metas: [], custos: [], implantacoes: [], incidentes: [], lgpd: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [] } satisfies Partial<Banco>
-
 const Ctx = createContext<Contexto | null>(null)
 
 function auditar(b: Banco, quem: string, contaId: string, acao: string, detalhe: string, categoria: 'acesso' | 'dados' = 'dados'): Banco {
@@ -115,29 +113,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       ? { ...usuarioReal, tipo: 'cliente', contaId: espiando, papel: 'admin_cliente', equipes: [], admin: false }
       : usuarioReal
 
-  const visivel = useMemo<Banco>(() => {
-    if (!usuario) return { ...banco, contas: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], problemas: [], mensagens: [], faturas: [], contatos: [], vendas: [], auditoria: [] }
-    if (usuario.tipo === 'interno') return banco
-    // Cliente: só enxerga a própria conta. Não existe "as outras" pra ele.
-    const c = usuario.contaId
-    return {
-      ...banco,
-      equipes: [],
-      contas: banco.contas.filter((x) => x.id === c),
-      membros: banco.membros.filter((x) => x.contaId === c),
-      oportunidades: [],
-      contratos: banco.contratos.filter((x) => x.contaId === c),
-      agentes: banco.agentes.filter((x) => x.contaId === c),
-      consumo: banco.consumo.filter((x) => x.contaId === c),
-      chamados: banco.chamados.filter((x) => x.contaId === c),
-      mensagens: banco.mensagens.filter((m) => m.tipo !== 'nota' && banco.chamados.some((x) => x.id === m.chamadoId && x.contaId === c)),
-      faturas: banco.faturas.filter((x) => x.contaId === c),
-      contatos: banco.contatos.filter((x) => x.contaId === c),
-      vendas: banco.vendas.filter((x) => x.contaId === c),
-      auditoria: banco.auditoria.filter((x) => x.contaId === c),
-      ...SO_DA_LN,
-    }
-  }, [banco, usuario])
+  const visivel = useMemo<Banco>(() => visivelPara(banco, usuario), [banco, usuario])
 
   function registrarAcesso(m: Membro) {
     setBanco((b) => auditar({ ...b, membros: b.membros.map((x) => (x.id === m.id ? { ...x, ultimoAcesso: new Date().toISOString() } : x)) }, m.nome, m.contaId, 'Entrou no sistema', m.email, 'acesso'))
@@ -146,7 +122,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   }
 
   const valor: Contexto = {
-    banco,
+    banco: usuario?.tipo === 'cliente' ? visivel : banco, // a tela do cliente não tem nem como pedir o resto
     usuario,
     visivel,
     espiando,
@@ -290,6 +266,8 @@ export function useAcesso() {
       podeEntregarEquipe: (e: Equipe) => !!q && podeEntregarEquipe(q, e),
       porqueNaoMexe: (m: Membro, p?: 'atribuir' | 'editar') => (q ? porqueNaoMexe(q, m, p) : 'Entre no sistema.'),
       tetoDeEntrega: () => (q ? tetoDeEntrega(q) : ACESSO_VAZIO),
+      // Regra que depende dos dados, e não do nível da pessoa (ex.: checklist completo)
+      semImpedimento: (f: (b: Banco) => string | null) => f(banco) === null,
       // Exibições e painéis
       vePersonalizado: (x: Personalizavel) => !!q && vePersonalizado(q, x),
       podePersonalizar: (p: 'criar' | 'editar' | 'apagar', x: Personalizavel) => !!q && podePersonalizar(q, p, x),

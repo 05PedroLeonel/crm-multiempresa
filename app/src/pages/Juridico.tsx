@@ -5,6 +5,7 @@ import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensive
 import { EMPRESA_PRINCIPAL, NOME_EMPRESA, dia } from '../data/seed'
 import { isoLocal } from '../lib/datas'
 import { irPara } from './Clientes'
+import { EFEITOS_ASSINATURA, mudarContrato } from '../lib/vendas'
 import type { Contrato, SolicitacaoLgpd } from '../types'
 
 const DIA = 86400000
@@ -120,19 +121,7 @@ function DetalheContrato({ contrato: c, fechar }: { contrato: Contrato; fechar: 
   const assinouCliente = ass.some((a) => a.papel !== NOME_EMPRESA)
   const admCliente = banco.membros.find((m) => m.contaId === c.contaId && m.papel === 'admin_cliente')
 
-  function mudar(m: Partial<Contrato>, acao: string) {
-    alterar((b) => {
-      const atual = { ...c, ...m }
-      const assinado = (atual.assinaturas?.length ?? 0) >= 2 && atual.status !== 'encerrado'
-      const final = assinado ? { ...atual, status: 'assinado' as const } : atual
-      return {
-        ...b,
-        contratos: b.contratos.map((x) => (x.id === c.id ? final : x)),
-        agentes: assinado ? b.agentes.map((a) => (a.contratoId === c.id && a.status === 'ativando' ? { ...a, status: 'ativo' } : a)) : b.agentes,
-        contas: assinado && c.tipo === 'mestre' ? b.contas.map((x) => (x.id === c.contaId && x.status === 'negociacao' ? { ...x, status: 'ativa' } : x)) : b.contas,
-      }
-    }, acao, `${c.titulo} — ${conta?.nome}`, c.contaId, 'dados', ['agentes', 'contas']) // assinado: liga o agente e ativa a conta sozinho
-  }
+  const mudar = (m: Partial<Contrato>, acao: string) => alterar((b) => mudarContrato(b, c, m), acao, `${c.titulo} — ${conta?.nome}`, c.contaId, 'dados', EFEITOS_ASSINATURA)
 
   return (
     <Gaveta aberta titulo={c.titulo} sub={conta?.nome} onFechar={fechar} largura={580}>
@@ -279,19 +268,27 @@ const MODELOS = [
     '3. DADOS. Os dados inseridos pelo CONTRATANTE ou por seus clientes pertencem ao CONTRATANTE, que poderá exportá-los ao fim do contrato.',
     '4. PROTEÇÃO DE DADOS. O CONTRATANTE é controlador e a CONTRATADA é operadora, nos termos da LGPD (ver Termo de Tratamento de Dados).',
     '5. NÍVEL DE SERVIÇO. Prazos de resposta e solução conforme a prioridade do chamado: alta {{sla.alta}}, média {{sla.media}}, baixa {{sla.baixa}}.',
-    '6. VIGÊNCIA. 12 meses a partir da assinatura, com renovação automática se nenhuma parte se manifestar com 30 dias de antecedência.',
+    '6. AGENTES. O agente se apresenta como assistente virtual e sempre oferece uma pessoa. Ele não dá diagnóstico, parecer jurídico nem recomendação de investimento.',
+    '7. PAUSA. O CONTRATANTE pode pausar o agente a qualquer momento pelo portal. A CONTRATADA pausa em caso de falha ou de limite de gasto.',
+    '8. VIGÊNCIA. 12 meses a partir da assinatura, com renovação automática se nenhuma parte se manifestar com 30 dias de antecedência.',
   ] },
   { nome: 'Anexo de plano ou agente', uso: 'Um por plano contratado', texto: [
     'ANEXO {{anexo.numero}} ao Contrato-mestre de {{cliente.nome}}.',
     'PLANO: {{plano.nome}} — {{plano.inclui}}.',
     'VALOR MENSAL: {{plano.preco}}, com desconto de {{conta.desconto}}.',
     'FRANQUIA: {{plano.respostas}} respostas por mês. Excedente: R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp.',
+    'IMPLANTAÇÃO: {{anexo.implantacao}}, paga uma vez. O agente só entra no ar depois que o CONTRATANTE experimentar e aprovar no portal.',
+    'AVISOS: o CONTRATANTE é avisado ao chegar em 80% e em 100% da franquia.',
+    'PILOTO: {{anexo.piloto}}, quando houver, com meta e prazo definidos.',
     'CANAL: {{agente.canal}}.',
   ] },
   { nome: 'Termo de tratamento de dados (LGPD)', uso: 'Junto com o contrato-mestre', texto: [
     'A OPERADORA tratará dados pessoais somente conforme instruções documentadas do CONTROLADOR.',
     'Finalidade: atendimento, vendas e relacionamento do CONTROLADOR com os clientes dele.',
-    'Suboperadores: provedor de nuvem, provedor de IA e provedor de WhatsApp, listados no portal.',
+    'Suboperadores: {{fornecedores}}. A lista atualizada fica no portal, em Dados e privacidade.',
+    'Guarda: conversas e registros por {{conta.guarda}} dias. Depois disso, são apagados.',
+    'As conversas não são usadas para treinar modelos de inteligência artificial.',
+    'Mensagem iniciada pelo CONTROLADOR só vai para quem autorizou. Pedido de parar é respeitado na hora.',
     'Incidentes de segurança serão comunicados ao CONTROLADOR em até 48 horas.',
     'Pedidos de titulares recebidos pela OPERADORA serão repassados ao CONTROLADOR.',
   ] },
