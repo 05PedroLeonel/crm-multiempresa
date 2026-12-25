@@ -3,13 +3,15 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync } from 'node:fs'
 import { build } from 'rolldown'
 
+// Os testes nunca enxergam a chave de verdade da IA: assim é impossível gastar sem querer
+const limpo = { ...Object.fromEntries(Object.entries(process.env).filter(([nome]) => !nome.startsWith('ANTHROPIC'))), TZ: 'America/Sao_Paulo' }
 const [pedidos, extra] = [process.argv.slice(2).filter((x) => !x.startsWith('--')), process.argv.slice(2).filter((x) => x.startsWith('--'))]
 for (const p of pedidos) {
   const [nome, vezes] = p.split(':'), pasta = `node_modules/.tmp/t-${nome}`
   await build({ input: `testes/${nome}.ts`, platform: 'node', external: ['pg-native'], logLevel: 'silent', output: { dir: pasta, format: 'esm', entryFileNames: 'teste.mjs', cleanDir: true } })
   if (nome === 'servidor' || nome === 'agentes') for (const f of ['pglite.wasm', 'pglite.data', 'initdb.wasm']) if (existsSync(`node_modules/@electric-sql/pglite/dist/${f}`)) cpSync(`node_modules/@electric-sql/pglite/dist/${f}`, `${pasta}/${f}`)
   for (const ed of vezes === '2' ? ['ln', 'uai'] : ['ln']) {
-    const r = spawnSync(process.execPath, ['--import', `data:text/javascript,globalThis.__EDICAO__='${ed}'`, `${pasta}/teste.mjs`, ...extra], { stdio: 'inherit', env: { ...process.env, TZ: 'America/Sao_Paulo' } })
+    const r = spawnSync(process.execPath, ['--import', `data:text/javascript,globalThis.__EDICAO__='${ed}'`, `${pasta}/teste.mjs`, ...extra], { stdio: 'inherit', env: limpo })
     if (r.status) process.exit(r.status)
   }
 }

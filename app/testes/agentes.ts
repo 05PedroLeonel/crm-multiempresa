@@ -68,7 +68,7 @@ const fala = (ia: Simulada, texto: string, o: Partial<Parameters<typeof pensar>[
 {
   const pedidos: { url: string; chave: string; corpo: Record<string, unknown> }[] = []
   let responde: [number, object] = [200, {}]
-  const s = createServer((q, r) => { let t = ''; q.on('data', (p: Buffer) => { t += p.toString() }).on('end', () => { pedidos.push({ url: q.url!, chave: String(q.headers['x-api-key']), corpo: t ? JSON.parse(t) as Record<string, unknown> : {} }); r.writeHead(responde[0], { 'content-type': 'application/json' }); r.end(JSON.stringify(responde[1])) }) })
+  const s = createServer((q, r) => { let t = ''; q.on('data', (p: Buffer) => { t += p.toString() }).on('end', () => { pedidos.push({ url: q.url!, chave: String(q.headers.authorization).replace('Bearer ', ''), corpo: t ? JSON.parse(t) as Record<string, unknown> : {} }); r.writeHead(responde[0], { 'content-type': 'application/json' }); r.end(JSON.stringify(responde[1])) }) })
   await new Promise<void>((ok) => s.listen(4913, '127.0.0.1', ok))
   const c = new Claude('sk-ant-teste', 'http://127.0.0.1:4913'), ok = (content: object[], stop = 'end_turn'): [number, object] => [200, { id: 'm', type: 'message', role: 'assistant', model: 'x', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 100, cache_read_input_tokens: 900, cache_creation_input_tokens: 50, output_tokens: 20 } }]
   const porque = async (f: () => Promise<unknown>) => f().then(() => 'não falhou', (e: Error) => (e instanceof SemIA ? e.message : `outro erro: ${e.message}`))

@@ -28,7 +28,7 @@ export const formato = (campos: Record<string, unknown>) => ({ type: 'object', p
 
 export class Claude implements IA {
   private cliente: Anthropic
-  constructor(chave: string, endereco?: string) { this.cliente = new Anthropic({ apiKey: chave, maxRetries: 2, timeout: 60_000, logLevel: 'off', ...(endereco ? { baseURL: endereco } : {}) }) }
+  constructor(chave: string, endereco?: string) { this.cliente = new Anthropic({ apiKey: chave, authToken: null, maxRetries: 2, timeout: 60_000, logLevel: 'off', ...(endereco ? { baseURL: endereco } : {}) }) }
 
   /** Confere se a chave vale, sem gastar nada: só pede a lista de modelos. */
   async conferir(): Promise<string[]> {
