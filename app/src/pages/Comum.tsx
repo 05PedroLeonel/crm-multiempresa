@@ -2,13 +2,15 @@ import { useAcesso, useDados } from '../lib/store'
 import { reais, reaisFino, numero, tokensCurto, somaConsumo, data } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Sensivel, Tag } from '../components/ui'
 import { META, PLANOS } from '../data/seed'
+import { UAI } from '../data/edicao'
 import { DIFICULDADE } from '../data/modelosAgente'
 import type { Plano } from '../types'
 
 // Catálogo visto por dentro da LN. Custo e margem dependem do campo "planos.custo".
 export function CatalogoInterno() {
   const acesso = useAcesso()
-  const custo = acesso.campo('planos.custo')
+  // Na uAIInvest os três agentes atendem todos os assinantes: não dá para dizer o custo de um plano sozinho
+  const custo = UAI ? 0 : acesso.campo('planos.custo')
   const grupos = [...new Set(PLANOS.map((p) => p.grupo))]
   return (
     <>
@@ -18,19 +20,19 @@ export function CatalogoInterno() {
           Premissas: dólar a {reais(META.dolar)}; WhatsApp a {reaisFino(META.whatsapp_brl)} por mensagem; {Math.round(META.imposto_taxas * 100)}% para imposto e taxa de cobrança (confirmar com contador); plataforma de {reais(META.plataforma_brl_mes)}/mês dividida por {META.contas_rateio} contas. Custo com a franquia usada inteira. Excedente: {reais(META.excedente.crm_site)} por resposta no CRM/site e {reais(META.excedente.whatsapp)} no WhatsApp.
         </Aviso>
       )}
-      {custo < 2 && <Aviso tom="alerta">Custo e margem dos planos são restritos para o seu acesso.</Aviso>}
+      {UAI ? <Aviso>Preços de exemplo, para ver as contas funcionando. O custo de IA é dos três agentes juntos e está em Financeiro → Resultado.</Aviso> : custo < 2 && <Aviso tom="alerta">Custo e margem dos planos são restritos para o seu acesso.</Aviso>}
       {grupos.map((g) => (
         <Painel key={g} titulo={g}>
           <div className="grade-planos">{PLANOS.filter((p) => p.grupo === g).map((p) => <CartaoPlano key={p.id} p={p} mostrarCusto={custo >= 2} />)}</div>
         </Painel>
       ))}
-      <Painel titulo="Implantação, paga uma vez" className="rolagem">
+      {!UAI && <Painel titulo="Implantação, paga uma vez" className="rolagem">
         <table>
           <thead><tr><th>Agente</th><th className="num">Prazo de trabalho</th><th className="num">Preço sugerido</th>{custo >= 2 && <th className="num">Custo estimado</th>}</tr></thead>
           <tbody>{(['simples', 'media', 'alta'] as const).map((d) => <tr key={d}><td>{DIFICULDADE[d]}</td><td className="num">{META.implantacao[d].horas} horas</td><td className="num">{reais(META.implantacao[d].preco)}</td>{custo >= 2 && <td className="num">{reais(META.implantacao[d].horas * META.hora_equipe)}</td>}</tr>)}</tbody>
         </table>
         <p className="mini">Sugestão inicial. Cobre a montagem da base, os testes e a primeira semana de acompanhamento.</p>
-      </Painel>
+      </Painel>}
     </>
   )
 }
@@ -41,6 +43,7 @@ export function CartaoPlano({ p, mostrarCusto, acao }: { p: Plano; mostrarCusto:
       <div className="plano-topo">
         <h3>{p.nome}</h3>
         {p.whatsapp && <Tag cor="verde">WhatsApp</Tag>}
+        {UAI && <Tag cor="ambar">Exemplo</Tag>}
       </div>
       <div className="preco">{p.id === 'sob-medida' && <small>a partir de </small>}{reais(p.preco_mensal)}<span>/mês</span></div>
       <p>{p.inclui}</p>

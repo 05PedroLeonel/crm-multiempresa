@@ -3,6 +3,7 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, ETAPAS_OPORTUNIDADE, NOME_TIPO, data } from '../lib/formato'
 import { Busca, Cabecalho, Gaveta, Sensivel, Tag, Aviso } from '../components/ui'
 import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { TIPO_PADRAO, TITULO_MESTRE } from '../data/edicao'
 import type { EtapaOportunidade, Oportunidade, TipoConta } from '../types'
 
 function useInternos() {
@@ -44,8 +45,8 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
         const contaId = novoId('conta')
         nb = {
           ...nb,
-          contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: 'cliente', status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
-          contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
+          contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: TIPO_PADRAO, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
+          contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
           oportunidades: nb.oportunidades.map((o) => (o.id === op.id ? { ...o, contaId } : o)),
         }
       }
@@ -114,12 +115,12 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
                   {PLANOS.map((p) => <option key={p.id} value={p.id}>{p.nome} ({reais(p.preco_mensal)})</option>)}
                 </select>
               ) : planoPorId(aberta.planoId ?? '')?.nome ?? '—'}</dd>
-              <dt>Agente que quer</dt><dd>{acesso.pode('oportunidades', 'editar', aberta) ? (
+              {agentes.length > 0 && <><dt>Agente que quer</dt><dd>{acesso.pode('oportunidades', 'editar', aberta) ? (
                 <select value={aberta.modeloId ?? ''} aria-label="Agente que a empresa quer" onChange={(e) => ajustar(aberta, { modeloId: e.target.value || undefined }, `quer ${banco.modelosagente.find((m) => m.id === e.target.value)?.nome ?? 'a definir'}`)}>
                   <option value="">Ainda não sei</option>
                   {agentes.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
                 </select>
-              ) : banco.modelosagente.find((m) => m.id === aberta.modeloId)?.nome ?? '—'}</dd>
+              ) : banco.modelosagente.find((m) => m.id === aberta.modeloId)?.nome ?? '—'}</dd></>}
               <dt>Valor mensal</dt><dd><Sensivel acesso={valor} mascara="R$ ••••">{aberta.valorMensal ? reais(aberta.valorMensal) : 'a definir'}</Sensivel></dd>
               <dt>Origem</dt><dd>{{ cadastro: 'Cadastro no portal', indicacao: 'Indicação', site: 'Site', manual: 'Manual', anuncio: 'Anúncio no Meta' }[aberta.origem]}{aberta.campanhaId && ` · ${banco.campanhas.find((c) => c.id === aberta.campanhaId)?.nome ?? ''}`}</dd>
               {lead?.mensagem && <><dt>O que a pessoa disse</dt><dd>“{lead.mensagem}”</dd></>}
@@ -158,7 +159,7 @@ export function Oportunidades({ abrirId }: { abrirId?: string } = {}) {
             <option value="">Ainda não sei</option>
             {PLANOS.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select></label>
-          <label className="campo">Agente que a empresa quer<select value={f.modeloId} onChange={(e) => { const m = banco.modelosagente.find((x) => x.id === e.target.value); setF({ ...f, modeloId: e.target.value, ...(m && !f.planoId ? { planoId: m.planoId, valor: String(planoPorId(m.planoId)?.preco_mensal ?? '') } : {}) }) }}><option value="">Ainda não sei</option>{agentes.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
+          {agentes.length > 0 && <label className="campo">Agente que a empresa quer<select value={f.modeloId} onChange={(e) => { const m = banco.modelosagente.find((x) => x.id === e.target.value); setF({ ...f, modeloId: e.target.value, ...(m && !f.planoId ? { planoId: m.planoId, valor: String(planoPorId(m.planoId)?.preco_mensal ?? '') } : {}) }) }}><option value="">Ainda não sei</option>{agentes.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>}
           {valor >= 3 && <label className="campo">Valor mensal (R$)<input inputMode="decimal" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></label>}
           <button onClick={criar} disabled={!f.titulo.trim() || !f.empresa.trim()}>Criar oportunidade</button>
         </div>

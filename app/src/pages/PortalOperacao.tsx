@@ -118,8 +118,8 @@ function Aprovar({ i }: { i: Implantacao }) {
 // ---------------------------------------------------------------------
 // Dados pessoais (LGPD): quem recebe, por quanto tempo, exportar e pedidos
 // ---------------------------------------------------------------------
-const PEDIDO: Record<SolicitacaoLgpd['tipo'], string> = { acesso: 'Ver os dados', correcao: 'Corrigir', exclusao: 'Apagar', portabilidade: 'Levar os dados' }
-const SITUACAO: Record<SolicitacaoLgpd['status'], string> = { aberta: 'Aberto', em_analise: 'Em análise', concluida: 'Concluído', negada: 'Negado' }
+export const PEDIDO: Record<SolicitacaoLgpd['tipo'], string> = { acesso: 'Ver os dados', correcao: 'Corrigir', exclusao: 'Apagar', portabilidade: 'Levar os dados' }
+export const SITUACAO: Record<SolicitacaoLgpd['status'], string> = { aberta: 'Aberto', em_analise: 'Em análise', concluida: 'Concluído', negada: 'Negado' }
 
 export function PrivacidadePortal() {
   const { visivel: b, usuario, alterar, espiando } = useDados()
@@ -159,11 +159,18 @@ export function PrivacidadePortal() {
           )}
           {b.lgpd.length === 0 ? <Vazio>Nenhum pedido.</Vazio> : <ul className="lista-pessoas">{b.lgpd.map((l) => <li key={l.id}><span className="linha-principal"><strong>{l.titular}</strong><span className="mini">{PEDIDO[l.tipo]} · até {data(l.prazo)}</span></span><Tag cor={l.status === 'concluida' ? 'verde' : l.status === 'negada' ? 'cinza' : 'ambar'}>{SITUACAO[l.status]}</Tag></li>)}</ul>}
         </Painel>
-        <Painel titulo="Quem mais recebe os dados">
-          <ul className="lista-pessoas">{b.fornecedores.map((x) => <li key={x.id}><span className="linha-principal"><strong>{x.nome}</strong><span className="mini">{x.paraQue}. Recebe: {x.dados.charAt(0).toLowerCase() + x.dados.slice(1)}. Fica em: {x.onde}.</span></span>{x.situacao === 'previsto' && <Tag>Ainda não usado</Tag>}</li>)}</ul>
-          <p className="mini">As conversas não são usadas para treinar inteligência artificial. Lista atualizada em {dataHora(new Date().toISOString()).slice(0, 5)}.</p>
-        </Painel>
+        <QuemRecebe />
       </div>
     </>
+  )
+}
+
+export function QuemRecebe() {
+  const { visivel: b } = useDados()
+  return (
+    <Painel titulo="Quem mais recebe os dados">
+      <ul className="lista-pessoas">{b.fornecedores.map((x) => <li key={x.id}><span className="linha-principal"><strong>{x.nome}</strong><span className="mini">{x.paraQue}. Recebe: {x.dados.charAt(0).toLowerCase() + x.dados.slice(1)}. Fica em: {x.onde}.</span></span>{x.situacao === 'previsto' && <Tag>Ainda não usado</Tag>}</li>)}</ul>
+      <p className="mini">As conversas não são usadas para treinar inteligência artificial. Lista atualizada em {dataHora(new Date().toISOString()).slice(0, 5)}.</p>
+    </Painel>
   )
 }

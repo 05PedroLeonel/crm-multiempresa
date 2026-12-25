@@ -15,6 +15,7 @@ export interface Conta {
   codigoConvite: string
   documento?: string
   observacao?: string
+  outroCrm?: string // endereço, quando a empresa tem um CRM igual a este só para ela
   segmento?: Segmento // muda os cuidados do agente (saúde, jurídico, investimento…)
   guardaDias?: number // por quanto tempo guardamos as conversas. Vazio = o padrão da LN
 }
@@ -103,7 +104,7 @@ export type StatusAgente = 'rascunho' | 'teste' | 'ativo' | 'pausado'
 
 export interface Agente {
   id: string
-  contaId: string
+  contaId: string // da própria empresa = uso próprio, sem contrato nem plano
   contratoId: string
   planoId: string
   nome: string
@@ -122,7 +123,7 @@ export interface Agente {
 }
 
 // ---------------- Motor de agentes ----------------
-export type FerramentaId = 'consultar_agenda' | 'marcar_horario' | 'buscar_produto' | 'montar_orcamento' | 'gerar_cobranca' | 'abrir_chamado' | 'chamar_pessoa'
+export type FerramentaId = 'consultar_agenda' | 'marcar_horario' | 'buscar_produto' | 'montar_orcamento' | 'gerar_cobranca' | 'lancar_financeiro' | 'pesquisar_fontes' | 'abrir_chamado' | 'chamar_pessoa'
 
 export interface ItemBase { id: string; titulo: string; texto: string }
 

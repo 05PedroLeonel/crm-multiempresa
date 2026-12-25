@@ -2,6 +2,7 @@
 // Tudo calculado do que já está no CRM. Quando falta dado, mostra "—" em vez de chutar.
 import type { Banco } from '../types'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { escondida } from '../data/edicao'
 import { margemDaConta } from './cobranca'
 import { sla } from './chamados'
 import { dia, diasAte } from './datas'
@@ -14,6 +15,7 @@ const media = (l: number[]) => (l.length ? l.reduce((s, x) => s + x, 0) / l.leng
 const casas = (v: number, n = 1) => v.toLocaleString('pt-BR', { maximumFractionDigits: n })
 
 export function indicadores(b: Banco): { grupo: string; itens: IndicadorCalc[] }[] {
+  const implanta = !escondida('implantacoes')
   const desde = dia(30)
   const contas = b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL)
   const margens = contas.map((c) => ({ c, m: margemDaConta(b, c, desde) })).filter((x) => x.m.receita > 0)
@@ -38,7 +40,7 @@ export function indicadores(b: Banco): { grupo: string; itens: IndicadorCalc[] }
       { nome: 'Margem dos clientes', valor: receita ? `${Math.round((margem / receita) * 100)}%` : '—', detalhe: `${reais(margem)} antes dos custos fixos${negativas ? `, ${negativas} no prejuízo` : ''}`, tom: margem < 0 ? 'ruim' : 'bom' },
       { nome: 'Cancelamento', valor: ficou + saiu ? `${Math.round((saiu / (ficou + saiu)) * 100)}%` : '—', detalhe: `${saiu} de ${ficou + saiu} saíram`, tom: saiu ? 'ruim' : 'bom' },
       { nome: 'Custo para conquistar cliente', valor: vendasAnuncio ? reais(anuncios / vendasAnuncio) : '—', detalhe: `anúncios em 30 dias ÷ ${numero(vendasAnuncio)} ${vendasAnuncio === 1 ? 'venda' : 'vendas'} deles` },
-      { nome: 'Da venda até o agente no ar', valor: noAr === null ? '—' : `${casas(noAr, 0)} dias`, detalhe: 'média das implantações terminadas' },
+      ...(implanta ? [{ nome: 'Da venda até o agente no ar', valor: noAr === null ? '—' : `${casas(noAr, 0)} dias`, detalhe: 'média das implantações terminadas' }] : []),
     ] },
     { grupo: 'Agentes', itens: [
       { nome: 'Resolvido sem pessoa', valor: uso.conversas ? `${Math.round(uso.pctResolvidas)}%` : '—', detalhe: `${numero(uso.resolvidas)} de ${numero(uso.conversas)} conversas` },
@@ -50,8 +52,10 @@ export function indicadores(b: Banco): { grupo: string; itens: IndicadorCalc[] }
     ] },
     { grupo: 'Equipe', itens: [
       { nome: 'Chamados no prazo', valor: resolvidos.length ? `${Math.round((noPrazo / resolvidos.length) * 100)}%` : '—', detalhe: `${noPrazo} de ${resolvidos.length}` },
-      { nome: 'Implantações atrasadas', valor: String(atrasadas), detalhe: `de ${andando.length} em andamento`, tom: atrasadas ? 'ruim' : 'bom' },
-      { nome: 'Retrabalho', valor: String(voltas + ajustes), detalhe: 'versões que voltaram e ajustes pedidos pelo cliente', tom: voltas + ajustes ? undefined : 'bom' },
+      ...(implanta ? [
+        { nome: 'Implantações atrasadas', valor: String(atrasadas), detalhe: `de ${andando.length} em andamento`, tom: atrasadas ? 'ruim' as const : 'bom' as const },
+        { nome: 'Retrabalho', valor: String(voltas + ajustes), detalhe: 'versões que voltaram e ajustes pedidos pelo cliente', tom: voltas + ajustes ? undefined : 'bom' as const },
+      ] : []),
     ] },
   ]
 }

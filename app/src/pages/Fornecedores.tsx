@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { Aviso, Cabecalho, Gaveta, Painel, Segmentado, Tag } from '../components/ui'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { UAI } from '../data/edicao'
 import { dia } from '../lib/datas'
 import type { Fornecedor } from '../types'
 
@@ -16,7 +17,7 @@ export function Fornecedores() {
   const [aberto, setAberto] = useState<string | null>(null)
   const [f, setF] = useState(VAZIO)
   const guarda = banco.config.agentes.guardaDias
-  const contas = banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL && banco.agentes.some((a) => a.contaId === c.id))
+  const contas = banco.contas.filter((c) => (UAI || c.id !== EMPRESA_PRINCIPAL) && banco.agentes.some((a) => a.contaId === c.id))
   const vencidas = (contaId: string, dias: number) => banco.conversas.filter((c) => c.contaId === contaId && c.ultimaEm.slice(0, 10) < dia(dias)).length
   const abrir = (x?: Fornecedor) => { setF(x ? { nome: x.nome, paraQue: x.paraQue, dados: x.dados, onde: x.onde, situacao: x.situacao } : VAZIO); setAberto(x?.id ?? 'novo') }
   const salvar = () => {
@@ -26,7 +27,7 @@ export function Fornecedores() {
   return (
     <>
       <Cabecalho titulo="Fornecedores e guarda de dados" sub="Quem recebe os dados dos clientes, o que recebe e por quanto tempo tudo fica guardado" acoes={pode && <button onClick={() => abrir()}>Incluir fornecedor</button>} />
-      <Aviso>O cliente decide sobre os dados dele, e a LN trata em nome dele. Esta lista vai no Termo de tratamento de dados e aparece no portal. Nada foi contratado ainda: por isso tudo está como previsto.</Aviso>
+      <Aviso>{UAI ? 'A LN decide sobre os dados dos assinantes (controladora) e responde por quem mais recebe. Esta lista vai na Política de privacidade e aparece no portal. É um exemplo: confira com o que a empresa usa de verdade.' : 'O cliente decide sobre os dados dele, e a LN trata em nome dele. Esta lista vai no Termo de tratamento de dados e aparece no portal. Nada foi contratado ainda: por isso tudo está como previsto.'}</Aviso>
       <Painel className="sem-padding rolagem">
         <table>
           <thead><tr><th>Fornecedor</th><th>Para quê</th><th>O que recebe</th><th>Onde fica</th><th>Situação</th></tr></thead>

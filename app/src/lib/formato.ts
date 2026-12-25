@@ -1,5 +1,6 @@
 import type { Banco, Conta, StatusChamado, TipoConta } from '../types'
 import { META, planoPorId } from '../data/seed'
+import { UAI } from '../data/edicao'
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const brlFino = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 4, maximumFractionDigits: 4 })
@@ -8,6 +9,7 @@ const num = new Intl.NumberFormat('pt-BR')
 export const reais = (v: number) => brl.format(v)
 export const reaisFino = (v: number) => brlFino.format(v)
 export const numero = (v: number) => num.format(Math.round(v))
+export const plural = (n: number, um: string, varios: string) => `${numero(n)} ${n === 1 ? um : varios}`
 const umaCasa = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 export const tokensCurto = (v: number) =>
   v >= 1e9 ? `${umaCasa(v / 1e9)} bi` : v >= 1e6 ? `${umaCasa(v / 1e6)} mi` : v >= 1e3 ? `${umaCasa(v / 1e3)} mil` : `${v}`
@@ -19,7 +21,7 @@ export const NOME_TIPO: Record<TipoConta, string> = {
   principal: 'LN (empresa principal)',
   parceiro: 'Parceiro',
   cliente: 'Cliente',
-  direto: 'Usuário final direto',
+  direto: UAI ? 'Assinante' : 'Usuário final direto',
 }
 
 export const NOME_STATUS_CHAMADO: Record<StatusChamado, string> = {
@@ -38,6 +40,9 @@ export function receitaConta(b: Banco, contaId: string) {
     .filter((c) => c.contaId === contaId && c.status === 'assinado')
     .reduce((s, c) => s + c.valorMensal * (1 - c.desconto), 0)
 }
+
+// O que a conta assina hoje, para mostrar em uma linha
+export const assinaturaDe = (b: Banco, contaId: string) => b.contratos.filter((c) => c.contaId === contaId && c.tipo === 'anexo' && c.status === 'assinado').map((c) => planoPorId(c.planoId ?? '')?.nome ?? c.titulo).join(' + ')
 
 export function precoCheioConta(b: Banco, contaId: string) {
   return b.contratos.filter((c) => c.contaId === contaId && c.status === 'assinado').reduce((s, c) => s + c.valorMensal, 0)

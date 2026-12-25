@@ -3,6 +3,7 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, numero, dataHora, somaConsumo } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { atrasada, franquiaDe, gastoDe, nomeConta, somaUso } from '../lib/operacao'
+import { escondida } from '../data/edicao'
 import { nomeCanal, TagAgente } from './Agentes'
 import type { Incidente } from '../types'
 
@@ -23,7 +24,7 @@ export function SaudeAgentes() {
   const linhas = agentes.map((a) => {
     const abertos = banco.incidentes.filter((i) => i.agenteId === a.id && !i.resolvido).length
     const f = franquiaDe(banco, a), g = gastoDe(banco, a)
-    return { a, abertos, f, g, saude: a.status !== 'ativo' || g.parou ? 'parado' : abertos > 0 || g.pct >= 80 ? 'atencao' : 'ok' }
+    return { a, abertos, f, g, uso: f.incluidas ? f.pct : g.pct, saude: a.status !== 'ativo' || g.parou ? 'parado' : abertos > 0 || g.pct >= 80 ? 'atencao' : 'ok' }
   })
   const total = somaConsumo(banco.consumo.filter((c) => agentes.some((a) => a.id === c.agenteId)))
   const uso = somaUso(banco, (c) => agentes.some((a) => a.id === c.agenteId))
@@ -33,18 +34,18 @@ export function SaudeAgentes() {
 
   return (
     <>
-      <Cabecalho titulo="Saúde dos agentes" sub="Tudo que está rodando nos clientes, em um olhar" />
+      <Cabecalho titulo="Saúde dos agentes" sub="Tudo que está rodando, em um olhar" />
       <div className="grade-indicadores">
         <Indicador rotulo="Agentes no ar" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.filter((a) => ['rascunho', 'teste'].includes(a.status)).length} em preparação, ${agentes.filter((a) => a.status === 'pausado').length} pausados`} />
         <Indicador rotulo="Conversas sem pessoa (30 dias)" valor={uso.conversas ? `${Math.round(uso.pctResolvidas)}%` : '—'} detalhe={`${numero(uso.resolvidas)} de ${numero(uso.conversas)}`} />
         <Indicador rotulo="Incidentes abertos" valor={String(incAbertos.length)} tom={incAbertos.length ? 'ruim' : 'bom'} />
-        <Indicador rotulo="Implantações" valor={String(implantando.length)} detalhe={`${implantando.filter(atrasada).length} fora do prazo`} />
+        {!escondida('implantacoes') && <Indicador rotulo="Implantações" valor={String(implantando.length)} detalhe={`${implantando.filter(atrasada).length} fora do prazo`} />}
         <Indicador rotulo="Custo de IA e WhatsApp (30 dias)" valor={<Sensivel acesso={custo} mascara="R$ ••••">{reais(total.ia + total.whats)}</Sensivel>} detalhe={`${numero(total.respostas)} respostas`} />
       </div>
       {limite.length > 0 && <Aviso tom="alerta">Perto do limite de gasto: {limite.map((l) => `${l.a.nome}, de ${nomeConta(banco, l.a.contaId)}: ${Math.round(l.g.pct)}%`).join('; ')}. Em 100% o agente para sozinho e chama uma pessoa.</Aviso>}
       {franquia.length > 0 && <Aviso tom="alerta">Franquia: {franquia.map((l) => `${l.a.nome}, de ${nomeConta(banco, l.a.contaId)}, usou ${Math.round(l.f.pct)}%`).join('; ')}. O cliente vê o aviso no portal. Vale o comercial oferecer o plano acima.</Aviso>}
       <div className="grade-saude">
-        {linhas.map(({ a, abertos, f, g, saude }) => (
+        {linhas.map(({ a, abertos, f, g, uso, saude }) => (
           <a key={a.id} className={`cartao-saude ${saude}`} href={`#/ia/agentes/${a.id}`}>
             <div className="cartao-saude-topo">
               <span className={`semaforo ${saude}`} aria-hidden="true" />
@@ -52,8 +53,8 @@ export function SaudeAgentes() {
               <TagAgente a={a} />
             </div>
             <span className="mini">{nomeConta(banco, a.contaId)} · {nomeCanal(a.canal)}</span>
-            <div className="uso-barra"><div style={{ width: `${Math.min(100, f.pct)}%` }} className={f.pct >= 100 ? 'estourado' : f.pct >= 80 ? 'alto' : ''} /></div>
-            <span className="mini">{numero(f.usadas)} de {numero(f.incluidas)} respostas · {Math.round(g.pct)}% do limite de gasto{abertos ? ` · ${abertos} incidente${abertos > 1 ? 's' : ''}` : ''}</span>
+            <div className="uso-barra"><div style={{ width: `${Math.min(100, uso)}%` }} className={uso >= 100 ? 'estourado' : uso >= 80 ? 'alto' : ''} /></div>
+            <span className="mini">{f.incluidas ? `${numero(f.usadas)} de ${numero(f.incluidas)} respostas` : `${numero(f.usadas)} respostas no mês, uso próprio`} · {Math.round(g.pct)}% do limite de gasto{abertos ? ` · ${abertos} incidente${abertos > 1 ? 's' : ''}` : ''}</span>
           </a>
         ))}
       </div>

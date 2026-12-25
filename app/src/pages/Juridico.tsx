@@ -3,6 +3,8 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, NOME_EMPRESA, dia } from '../data/seed'
+import { UAI } from '../data/edicao'
+import { DOCUMENTOS_UAI } from '../data/documentosUai'
 import { isoLocal } from '../lib/datas'
 import { irPara } from './Clientes'
 import { EFEITOS_ASSINATURA, mudarContrato } from '../lib/vendas'
@@ -220,7 +222,7 @@ export function Lgpd() {
   return (
     <>
       <Cabecalho titulo="LGPD: pedidos de titulares" sub="Quando uma pessoa pede para ver, corrigir, levar ou apagar os dados dela" acoes={acesso.pode('lgpd', 'criar') && <button onClick={() => setNovo(true)}>Registrar pedido</button>} />
-      <Aviso>A LGPD dá ao titular o direito de pedir acesso, correção, portabilidade e exclusão. Nos dados dos clientes dos clientes, quem decide é o cliente (controlador); a LN executa (operadora). Registre tudo aqui e responda dentro do prazo. O jurídico confirma antes de apagar qualquer coisa.</Aviso>
+      <Aviso>A LGPD dá ao titular o direito de pedir acesso, correção, portabilidade e exclusão. {UAI ? 'Nos dados dos assinantes, quem decide é a LN (controladora).' : 'Nos dados dos clientes dos clientes, quem decide é o cliente (controlador); a LN executa (operadora).'} Registre tudo aqui e responda dentro do prazo. O jurídico confirma antes de apagar qualquer coisa.</Aviso>
       <Painel className="sem-padding">
         {lista.length === 0 ? <div className="vazio-grande">Nenhum pedido.</div> : (
           <table>
@@ -259,7 +261,7 @@ export function Lgpd() {
 }
 
 // ---------------------------------------------------------------------
-const MODELOS = [
+const MODELOS = UAI ? DOCUMENTOS_UAI : [
   { nome: 'Contrato-mestre de prestação de serviços', uso: 'Assinado uma vez por cliente', texto: [
     `CONTRATANTE: {{cliente.nome}}, inscrito sob {{cliente.documento}}.`,
     `CONTRATADA: ${NOME_EMPRESA}.`,

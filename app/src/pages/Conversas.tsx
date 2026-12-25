@@ -8,6 +8,7 @@ import { Aviso, Busca, Cabecalho, Gaveta, Segmentado, Sensivel, Tag } from '../c
 import { Baloes } from '../components/conversa'
 import { responder, type EstadoConversa } from '../lib/motor'
 import { esperaMin, falasDe, janela, mudarConversa, nomeConta, NOME_MOTIVO, novaFala, porqueNaoEnvia, preencherModelo, tempoCurto, versaoNoAr } from '../lib/operacao'
+import { UAI } from '../data/edicao'
 import type { AcessoCampo } from '../lib/acessos'
 import type { Banco, Conversa, Execucao, SituacaoConversa } from '../types'
 
@@ -20,9 +21,9 @@ export function ConversasLN({ abrirId }: { abrirId?: string }) {
   const lista = acesso.filtrar('conversas', banco.conversas)
   return (
     <>
-      <Cabecalho titulo="Conversas dos agentes" sub="O que as pessoas escreveram para os agentes de cada cliente" />
-      <Aviso tom="alerta">Conversas dos clientes dos nossos clientes (LGPD). Abra só para resolver um problema. Quem costuma responder é a empresa do cliente, pelo portal.</Aviso>
-      <ListaConversas banco={banco} lista={lista} abrirId={abrirId} comCliente podeAtender={acesso.pode('conversas', 'editar')} telefone={acesso.campo('dadosclientes.telefone')} />
+      <Cabecalho titulo="Conversas dos agentes" sub={UAI ? 'O que os assinantes escreveram para os agentes' : 'O que as pessoas escreveram para os agentes de cada cliente'} />
+      <Aviso tom="alerta">{UAI ? 'Conversas dos assinantes (LGPD). Abra só para resolver um problema ou para responder quem pediu uma pessoa.' : 'Conversas dos clientes dos nossos clientes (LGPD). Abra só para resolver um problema. Quem costuma responder é a empresa do cliente, pelo portal.'}</Aviso>
+      <ListaConversas banco={banco} lista={lista} abrirId={abrirId} comCliente={!UAI} podeAtender={acesso.pode('conversas', 'editar')} telefone={acesso.campo('dadosclientes.telefone')} />
     </>
   )
 }

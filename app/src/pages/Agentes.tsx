@@ -4,12 +4,11 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, numero, data, dataHora, somaConsumo } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { TesteConversa } from '../components/conversa'
-import { planoPorId } from '../data/seed'
 import { FERRAMENTAS, nomeFerramenta } from '../data/modelosAgente'
 import { MODELOS_IA, nomeModelo } from '../lib/modelosIA'
 import { rodarTestes } from '../lib/motor'
 import {
-  COR_STATUS_AGENTE, NOME_STATUS_AGENTE, configDe, franquiaDe, gastoDe, nomeConta, novaChave, novoRascunho, porqueNaoPublica, publicar, rascunhoDe, somaUso, testesDe, versaoNoAr, versoesDe, voltarPara,
+  COR_STATUS_AGENTE, NOME_STATUS_AGENTE, configDe, franquiaDe, gastoDe, nomeConta, nomePlano, novaChave, novoRascunho, porqueNaoPublica, publicar, rascunhoDe, somaUso, testesDe, versaoNoAr, versoesDe, voltarPara,
 } from '../lib/operacao'
 import { ListaIncidentes } from './IA'
 import type { Agente, CasoTeste, ConfigAgente, StatusAgente, VersaoAgente } from '../types'
@@ -39,16 +38,16 @@ export function AgentesIA({ abrirId }: { abrirId?: string }) {
             <thead><tr><th>Agente</th><th>Cliente</th><th>Canal</th><th>Versão</th><th>Testes</th><th className="num">Franquia</th><th className="num">Limite</th><th>Situação</th></tr></thead>
             <tbody>
               {lista.map((a) => {
-                const v = versaoNoAr(banco, a), r = rascunhoDe(banco, a), t = testesDe(banco, a.id)
+                const v = versaoNoAr(banco, a), r = rascunhoDe(banco, a), t = testesDe(banco, a.id), fr = franquiaDe(banco, a)
                 const placar = (v ?? r) && t.length ? rodarTestes(banco, a, (v ?? r)!, t).filter((x) => x.certo).length : null
                 return (
                   <tr key={a.id} className="clicavel" onClick={() => setAberto(a.id)}>
-                    <td><strong>{a.nome}</strong><div className="mini">{planoPorId(a.planoId)?.nome}{a.externo && ' · roda em outro sistema'}</div></td>
+                    <td><strong>{a.nome}</strong><div className="mini">{nomePlano(a)}{a.externo && ' · roda em outro sistema'}</div></td>
                     <td>{nomeConta(banco, a.contaId)}</td>
                     <td>{nomeCanal(a.canal)}</td>
                     <td className="nowrap">{a.versao ? `v${a.versao}` : '—'}{r && <div className="mini">v{r.numero} em rascunho</div>}</td>
                     <td className="nowrap">{placar === null ? '—' : <span className={placar < t.length ? 'neg' : 'pos'}>{placar} de {t.length}</span>}</td>
-                    <td className="num">{Math.round(franquiaDe(banco, a).pct)}%</td>
+                    <td className="num">{fr.incluidas ? `${Math.round(fr.pct)}%` : '—'}</td>
                     <td className="num">{Math.round(gastoDe(banco, a).pct)}%</td>
                     <td><TagAgente a={a} /></td>
                   </tr>
@@ -78,7 +77,7 @@ function DetalheAgente({ agente: a, fechar }: { agente: Agente; fechar: () => vo
   ]
   const trabalho = rascunho ?? noAr
   return (
-    <Gaveta aberta titulo={a.nome} sub={`${nomeConta(banco, a.contaId)} · ${planoPorId(a.planoId)?.nome}`} onFechar={fechar} largura={760}>
+    <Gaveta aberta titulo={a.nome} sub={`${nomeConta(banco, a.contaId)} · ${nomePlano(a)}`} onFechar={fechar} largura={760}>
       <div className="linha-tags espaco"><TagAgente a={a} /><Tag>{nomeCanal(a.canal)}</Tag>{a.versao > 0 && <Tag>v{a.versao} no ar</Tag>}{rascunho && <Tag cor="azul">v{rascunho.numero} em rascunho</Tag>}{a.modeloId && <Tag cor="roxo">Modelo {banco.modelosagente.find((m) => m.id === a.modeloId)?.nome}</Tag>}</div>
       {a.externo && <Aviso>Este agente já está pronto e roda no código da {nomeConta(banco, a.contaId)}. Aqui ele só é acompanhado: ele avisa o que fez, e o CRM manda pausar ou parar no limite.</Aviso>}
       {a.status === 'pausado' && <Aviso tom="alerta">{a.pausadoPor === 'cliente' ? 'O cliente pausou este agente pelo portal.' : a.pausadoPor === 'limite' ? 'Parou sozinho ao chegar no limite de gasto.' : 'Pausado pela LN.'} Enquanto isso, toda mensagem vai para uma pessoa.</Aviso>}

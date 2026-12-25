@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, data, ETAPAS_OPORTUNIDADE, mesAno } from '../lib/formato'
+import { reais, data, ETAPAS_OPORTUNIDADE, mesAno, plural } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio, Avatar } from '../components/ui'
-import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA, PLANOS, planoPorId, dia } from '../data/seed'
+import { UAI } from '../data/edicao'
 import { mes } from '../lib/datas'
 import { NOME_MEDIDA } from '../lib/operacao'
 import { aceitarProposta, EFEITOS_ACEITE, ehAgente, totalProposta } from '../lib/vendas'
@@ -44,7 +45,7 @@ export function ResumoVendas() {
       <div className="grade-indicadores">
         <Indicador rotulo="Em aberto" valor={String(abertas.length)} detalhe="oportunidades" />
         <Indicador rotulo="Previsão ponderada" valor={<>{v(previsto)}<small>/mês</small></>} detalhe="valor × chance da etapa" />
-        <Indicador rotulo="Ganhas" valor={<>{v(ganhas.reduce((s, o) => s + o.valorMensal, 0))}<small>/mês</small></>} detalhe={`${ganhas.length} negócios`} />
+        <Indicador rotulo="Ganhas" valor={<>{v(ganhas.reduce((s, o) => s + o.valorMensal, 0))}<small>/mês</small></>} detalhe={plural(ganhas.length, 'negócio', 'negócios')} />
         <Indicador rotulo="Conversão" valor={fechadas ? `${Math.round((ganhas.length / fechadas) * 100)}%` : '—'} detalhe="ganhas ÷ fechadas" />
         <Indicador rotulo="Propostas na rua" valor={String(propostas.filter((p) => p.status === 'enviada').length)} detalhe={`${propostas.filter((p) => p.status === 'rascunho').length} em rascunho`} />
       </div>
@@ -169,6 +170,7 @@ export function Atividades() {
 const NOME_STATUS_PROPOSTA: Record<Proposta['status'], string> = { rascunho: 'Rascunho', enviada: 'Enviada', aceita: 'Aceita', recusada: 'Recusada' }
 const COR_STATUS_PROPOSTA = { rascunho: 'cinza', enviada: 'ambar', aceita: 'verde', recusada: 'vermelho' } as const
 
+const PRIMEIRO = UAI ? 'copiloto' : 'crm-start' // o plano que já vem na proposta nova
 export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   const { banco, alterar, usuario } = useDados()
   const acesso = useAcesso()
@@ -181,14 +183,14 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
   const [status, setStatus] = useState<'todas' | Proposta['status']>('todas')
   const [aberta, setAberta] = useState<string | null>(abrirId ?? null)
   const [nova, setNova] = useState(false)
-  const [f, setF] = useState({ oportunidadeId: '', itens: [{ planoId: 'crm-start', qtd: 1 }] as Proposta['itens'], desconto: 0, validade: dia(-15), implantacao: 0, piloto: false, pilotoDias: 30, pilotoAlvo: 40, pilotoMedida: 'marcados' as MedidaPiloto })
+  const [f, setF] = useState({ oportunidadeId: '', itens: [{ planoId: PRIMEIRO, qtd: 1 }] as Proposta['itens'], desconto: 0, validade: dia(-15), implantacao: 0, piloto: false, pilotoDias: 30, pilotoAlvo: 40, pilotoMedida: 'marcados' as MedidaPiloto })
   const trocarItens = (itens: Proposta['itens']) => setF({ ...f, itens, implantacao: itens.reduce((t, i) => t + (banco.modelosagente.find((m) => m.id === i.modeloId)?.implantacao ?? 0) * i.qtd, 0) })
   // Escolher a oportunidade já traz o plano e o agente que a empresa quer
   function escolherOportunidade(id: string) {
     const op = banco.oportunidades.find((o) => o.id === id), m = banco.modelosagente.find((x) => x.id === op?.modeloId)
     const planoId = op?.planoId ?? m?.planoId
-    const itens = [{ planoId: 'crm-start', qtd: 1 }, ...(planoId && planoId !== 'crm-start' ? [{ planoId, modeloId: ehAgente({ planoId }) ? m?.id : undefined, qtd: 1 }] : [])]
-    setF({ ...f, oportunidadeId: id, itens: planoId?.startsWith('crm') ? [{ planoId, qtd: 1 }] : itens, implantacao: m?.implantacao ?? 0 })
+    const itens = [{ planoId: PRIMEIRO, qtd: 1 }, ...(planoId && planoId !== PRIMEIRO ? [{ planoId, modeloId: ehAgente({ planoId }) ? m?.id : undefined, qtd: 1 }] : [])]
+    setF({ ...f, oportunidadeId: id, itens: planoId && (UAI || planoId.startsWith('crm')) ? [{ planoId, qtd: 1 }] : itens, implantacao: m?.implantacao ?? 0 })
   }
   const lista = propostas.filter((p) => (status === 'todas' || p.status === status) && (p.numero + p.empresa).toLowerCase().includes(busca.toLowerCase())).sort((a, b) => b.numero.localeCompare(a.numero))
   const proposta = banco.propostas.find((p) => p.id === aberta)
@@ -207,14 +209,14 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
 
   function aceitar(p: Proposta) {
     const contaId = banco.oportunidades.find((o) => o.id === p.oportunidadeId)?.contaId
-    alterar((b) => aceitarProposta(b, p, usuario?.nome ?? 'Sistema'), 'Proposta aceita', `${p.numero} · ${p.empresa}: contratos enviados para assinatura e implantação criada`, contaId ?? EMPRESA_PRINCIPAL, 'dados', EFEITOS_ACEITE)
+    alterar((b) => aceitarProposta(b, p, usuario?.nome ?? 'Sistema'), 'Proposta aceita', `${p.numero} · ${p.empresa}: ${UAI ? 'assinatura enviada para aceite' : 'contratos enviados para assinatura e implantação criada'}`, contaId ?? EMPRESA_PRINCIPAL, 'dados', EFEITOS_ACEITE)
   }
 
   const mudar = (p: Proposta, st: Proposta['status'], acao: string) => alterar((b) => ({ ...b, propostas: b.propostas.map((x) => (x.id === p.id ? { ...x, status: st } : x)), oportunidades: st === 'recusada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId ? { ...o, etapa: 'perdida' } : o)) : st === 'enviada' ? b.oportunidades.map((o) => (o.id === p.oportunidadeId && ['lead', 'qualificacao'].includes(o.etapa) ? { ...o, etapa: 'proposta' } : o)) : b.oportunidades }), acao, `${p.numero} · ${p.empresa}`, EMPRESA_PRINCIPAL, 'dados', ['oportunidades'])
 
   return (
     <>
-      <Cabecalho titulo="Propostas" sub="Monte a proposta com os planos do catálogo. Aceita, ela vira contrato e implantação sozinha." acoes={acesso.pode('propostas', 'criar') && <button onClick={() => { escolherOportunidade(ops[0]?.id ?? ''); setNova(true) }}>Nova proposta</button>} />
+      <Cabecalho titulo="Propostas" sub={`Monte a proposta com os planos do catálogo. Aceita, ela vira ${UAI ? 'assinatura' : 'contrato e implantação'} sozinha.`} acoes={acesso.pode('propostas', 'criar') && <button onClick={() => { escolherOportunidade(ops[0]?.id ?? ''); setNova(true) }}>Nova proposta</button>} />
       <div className="barra-filtros">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar número ou empresa" />
         <Segmentado rotulo="Situação" opcoes={[{ valor: 'todas', nome: 'Todas' }, { valor: 'rascunho', nome: 'Rascunho' }, { valor: 'enviada', nome: 'Enviadas' }, { valor: 'aceita', nome: 'Aceitas' }, { valor: 'recusada', nome: 'Recusadas' }]} valor={status} onChange={setStatus} />
@@ -243,7 +245,7 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
         {proposta && (
           <>
             <div className="documento">
-              <div className="doc-cabecalho"><strong>LN</strong><span>Proposta comercial {proposta.numero}</span></div>
+              <div className="doc-cabecalho"><strong>{NOME_EMPRESA}</strong><span>Proposta comercial {proposta.numero}</span></div>
               <p>Para <strong>{proposta.empresa}</strong> · emitida em {data(proposta.criadaEm)} · válida até {data(proposta.validade)}</p>
               <table>
                 <thead><tr><th>Item</th><th className="num">Qtd</th><th className="num">Valor/mês</th></tr></thead>
@@ -255,7 +257,7 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
                 </tbody>
               </table>
               {proposta.piloto && <p><strong>Piloto de {proposta.piloto.dias} dias.</strong> Meta: {proposta.piloto.meta}. No fim, decidimos juntos se continua.</p>}
-              <p className="mini">Excedente acima da franquia: R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O código dos agentes é da LN; os dados são do cliente. Condições completas no contrato-mestre.</p>
+              <p className="mini">{UAI ? 'Conteúdo informativo: os agentes não recomendam compra nem venda. Condições completas nos Termos de uso.' : 'Excedente acima da franquia: R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp. O código dos agentes é da LN; os dados são do cliente. Condições completas no contrato-mestre.'}</p>
             </div>
             {acesso.pode('propostas', 'editar', proposta) && (
               <div className="form-linha">
@@ -264,7 +266,7 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
                 {proposta.status === 'enviada' && <button className="perigo" onClick={() => mudar(proposta, 'recusada', 'Proposta recusada')}>Cliente recusou</button>}
               </div>
             )}
-            {proposta.status === 'enviada' && <p className="mini">Ao marcar como aceita: a oportunidade vira Ganha, a conta é criada se ainda não existir, os anexos de contrato vão para assinatura e cada agente é copiado do modelo, com a implantação aberta para o Técnico de IA.</p>}
+            {proposta.status === 'enviada' && <p className="mini">Ao marcar como aceita: a oportunidade vira Ganha, a conta é criada se ainda não existir e {UAI ? 'a assinatura vai para o cliente aceitar.' : 'os anexos de contrato vão para assinatura. Cada agente é copiado do modelo, com a implantação aberta para o Técnico de IA.'}</p>}
           </>
         )}
       </Gaveta>
@@ -281,16 +283,16 @@ export function Propostas({ abrirId }: { abrirId?: string } = {}) {
                 <button className="texto" onClick={() => trocarItens(f.itens.filter((_, j) => j !== i))}>Tirar</button>
               </div>
             ))}
-            <button className="secundario" onClick={() => setF({ ...f, itens: [...f.itens, { planoId: 'agente-whatsapp', qtd: 1 }] })}>+ Adicionar item</button>
+            <button className="secundario" onClick={() => setF({ ...f, itens: [...f.itens, { planoId: UAI ? PRIMEIRO : 'agente-whatsapp', qtd: 1 }] })}>+ Adicionar item</button>
           </div>
           <label className="campo">Desconto ({Math.round(maxDesconto * 100)}% no máximo para você)
             <select value={f.desconto} onChange={(e) => setF({ ...f, desconto: Number(e.target.value) })}>{[0, 0.05, 0.1, 0.15, 0.2].filter((d) => d <= maxDesconto).map((d) => <option key={d} value={d}>{Math.round(d * 100)}%</option>)}</select>
           </label>
-          <div className="form-linha">
+          {!UAI && <div className="form-linha">
             <label className="campo curto">Implantação (R$)<input type="number" min={0} value={f.implantacao} onChange={(e) => setF({ ...f, implantacao: Math.max(0, Number(e.target.value)) })} /></label>
             <span className="mini">Valor único. A sugestão vem do modelo de cada agente.</span>
-          </div>
-          <label className="check"><input type="checkbox" checked={f.piloto} onChange={(e) => setF({ ...f, piloto: e.target.checked })} />Começar com um piloto curto, com meta combinada</label>
+          </div>}
+          {!UAI && <label className="check"><input type="checkbox" checked={f.piloto} onChange={(e) => setF({ ...f, piloto: e.target.checked })} />Começar com um piloto curto, com meta combinada</label>}
           {f.piloto && (
             <div className="form-linha">
               <label className="campo curto">Dias<input type="number" min={7} max={60} value={f.pilotoDias} onChange={(e) => setF({ ...f, pilotoDias: Number(e.target.value) })} /></label>

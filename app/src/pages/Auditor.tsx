@@ -4,7 +4,7 @@ import { useAcesso, useDados } from '../lib/store'
 import { data } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Indicador, Segmentado, Tag } from '../components/ui'
 import { Baloes } from '../components/conversa'
-import { aprovarSugestao, auditar, falasDe, nomeConta } from '../lib/operacao'
+import { aprovarSugestao, auditar, EFEITOS_SUGESTAO, falasDe, nomeConta } from '../lib/operacao'
 import type { Avaliacao } from '../types'
 
 export function Auditor({ abrirId }: { abrirId?: string } = {}) {
@@ -53,7 +53,7 @@ function Detalhe({ av, pode, fechar }: { av: Avaliacao; pode: boolean; fechar: (
   const conversa = banco.conversas.find((c) => c.id === av.conversaId)
   const vazia = !texto.trim() || texto.startsWith('Escreva aqui')
   const decidir = (situacao: 'aprovada' | 'descartada') => {
-    const foi = alterar((b) => (situacao === 'aprovada' ? aprovarSugestao(b, av, texto.trim(), usuario!.nome) : { ...b, avaliacoes: b.avaliacoes.map((x) => (x.id === av.id ? { ...x, situacao, revisadaPor: usuario!.nome } : x)) }), situacao === 'aprovada' ? 'Sugestão do auditor aprovada' : 'Avaliação do auditor revisada', `${agente?.nome}: ${av.sugestao?.titulo ?? av.achados[0]}`, av.contaId, 'dados', ['versoes', 'testes'])
+    const foi = alterar((b) => (situacao === 'aprovada' ? aprovarSugestao(b, av, texto.trim(), usuario!.nome, usuario!.id) : { ...b, avaliacoes: b.avaliacoes.map((x) => (x.id === av.id ? { ...x, situacao, revisadaPor: usuario!.nome } : x)) }), situacao === 'aprovada' ? 'Sugestão do auditor aprovada' : 'Avaliação do auditor revisada', `${agente?.nome}: ${av.sugestao?.titulo ?? av.achados[0]}`, av.contaId, 'dados', EFEITOS_SUGESTAO)
     if (foi) fechar()
   }
   return (
@@ -63,12 +63,12 @@ function Detalhe({ av, pode, fechar }: { av: Avaliacao; pode: boolean; fechar: (
       {av.sugestao && (
         <div className="form-coluna espaco">
           <label className="campo">Assunto novo na base: {av.sugestao.titulo}<textarea rows={3} disabled={!pode || av.situacao !== 'nova'} value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
-          {pode && av.situacao === 'nova' && <p className="mini">Confira a resposta com o cliente. Aprovar leva o texto para o rascunho do agente e cria um teste com a mesma pergunta. Só vai ao ar quando alguém publicar.</p>}
+          {pode && av.situacao === 'nova' && <p className="mini">{agente?.externo ? 'Este agente roda em outro sistema. Aprovar abre uma ocorrência para o Técnico de IA levar a resposta até lá.' : 'Confira a resposta com o cliente. Aprovar leva o texto para o rascunho do agente e cria um teste com a mesma pergunta. Só vai ao ar quando alguém publicar.'}</p>}
         </div>
       )}
       {pode && av.situacao === 'nova' && (
         <div className="form-linha espaco">
-          {av.sugestao && <button disabled={vazia} onClick={() => decidir('aprovada')}>Aprovar e levar para o rascunho</button>}
+          {av.sugestao && <button disabled={vazia} onClick={() => decidir('aprovada')}>{agente?.externo ? 'Aprovar e abrir ocorrência' : 'Aprovar e levar para o rascunho'}</button>}
           <button className="secundario" onClick={() => decidir('descartada')}>{av.sugestao ? 'Descartar' : 'Já revisei'}</button>
           {agente && !agente.externo && acesso.temApp('ia') && <a className="link" href={`#/ia/agentes/${agente.id}`}>Abrir o agente</a>}
         </div>

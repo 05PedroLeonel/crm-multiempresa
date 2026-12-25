@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "rolldown testes/regras.ts --platform node --format esm --file node_modules/.tmp/regras.mjs --logLevel silent && node node_modules/.tmp/regras.mjs && rolldown testes/operacao.ts --platform node --format esm --file node_modules/.tmp/operacao.mjs --logLevel silent && node node_modules/.tmp/operacao.mjs && rolldown testes/equipes.ts --platform node --format esm --file node_modules/.tmp/equipes.mjs --logLevel silent && node node_modules/.tmp/equipes.mjs",
-    "build": "tsc -b && vite build",
+    "dev:uai": "vite --mode uai",
+    "test": "rolldown testes/regras.ts --platform node --format esm --file node_modules/.tmp/regras.mjs --logLevel silent && node node_modules/.tmp/regras.mjs && rolldown testes/operacao.ts --platform node --format esm --file node_modules/.tmp/operacao.mjs --logLevel silent && node node_modules/.tmp/operacao.mjs && rolldown testes/edicoes.ts --platform node --format esm --file node_modules/.tmp/edicoes.mjs --logLevel silent && node node_modules/.tmp/edicoes.mjs && node --import \"data:text/javascript,globalThis.__EDICAO__='uai'\" node_modules/.tmp/edicoes.mjs && rolldown testes/equipes.ts --platform node --format esm --file node_modules/.tmp/equipes.mjs --logLevel silent && node node_modules/.tmp/equipes.mjs",
+    "build": "tsc -b && vite build && vite build --mode uai",
     "lint": "oxlint",
     "preview": "vite preview",
     "equipes": "rolldown testes/equipes.ts --platform node --format esm --file node_modules/.tmp/equipes.mjs --logLevel silent && node node_modules/.tmp/equipes.mjs --gravar"

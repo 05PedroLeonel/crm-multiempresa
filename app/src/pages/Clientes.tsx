@@ -3,10 +3,11 @@ import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
 import { NOME_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
 import {
-  reais, data, dataHora, numero, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
+  assinaturaDe, plural, reais, data, dataHora, numero, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
 } from '../lib/formato'
 import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { TIPO_PADRAO, TITULO_MESTRE, UAI } from '../data/edicao'
 import { emAberto, novoChamado } from '../lib/chamados'
 import { abrirChamado, nomeEquipe, EQUIPE_N1 } from '../lib/areas'
 import { franquiaDe, resultadosDe } from '../lib/operacao'
@@ -39,7 +40,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
   const [tipo, setTipo] = useState<'' | TipoConta>('')
   const [nova, setNova] = useState(false)
   const [nome, setNome] = useState('')
-  const [novoTipo, setNovoTipo] = useState<TipoConta>('cliente')
+  const [novoTipo, setNovoTipo] = useState<TipoConta>(TIPO_PADRAO)
   const internos = banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo')
   const contas = acesso.filtrar('contas', banco.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL))
 
@@ -49,7 +50,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
   function criar() {
     if (!nome.trim()) return
     const c: Conta = { id: novoId('conta'), nome: nome.trim(), tipo: novoTipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), donoId: acesso.usuario?.id, codigoConvite: gerarCodigoConvite(nome) }
-    const foi = alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id, 'dados', ['contratos'])
+    const foi = alterar((b) => ({ ...b, contas: [...b.contas, c], contratos: [...b.contratos, { id: novoId('ct'), contaId: c.id, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }] }), 'Conta criada', `${c.nome} (${NOME_TIPO[novoTipo]})`, c.id, 'dados', ['contratos'])
     if (!foi) return
     setNome('')
     setNova(false)
@@ -66,7 +67,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
           <option value="">Todos os tipos</option>
           <option value="parceiro">Parceiros</option>
           <option value="cliente">Clientes</option>
-          <option value="direto">Usuários finais diretos</option>
+          <option value="direto">{UAI ? 'Assinantes' : 'Usuários finais diretos'}</option>
         </select>
       </div>
       <div className="lista-linhas">
@@ -82,7 +83,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
                 <strong>{c.nome}</strong>
                 <span className="linha-tags"><TagTipo tipo={c.tipo} /><TagStatusConta status={c.status} />{risco && <Tag cor={COR_RISCO[risco.nivel]}>{NOME_RISCO[risco.nivel]}</Tag>}{pendentes > 0 && <Tag cor="ambar">{pendentes} usuário{pendentes > 1 ? 's' : ''} esperando</Tag>}</span>
               </span>
-              <span className="mini">{banco.agentes.filter((a) => a.contaId === c.id).length} agentes · {banco.membros.filter((m) => m.contaId === c.id && m.status === 'ativo').length} usuários · {abertos} chamados abertos</span>
+              <span className="mini">{UAI ? assinaturaDe(banco, c.id) || 'Sem assinatura' : `${plural(banco.agentes.filter((a) => a.contaId === c.id).length, 'agente', 'agentes')} · ${plural(banco.membros.filter((m) => m.contaId === c.id && m.status === 'ativo').length, 'usuário', 'usuários')}`} · {plural(abertos, 'chamado aberto', 'chamados abertos')}</span>
               <span className="mini ultimo">Responsável: {dono?.nome ?? '—'}</span>
               <span className="seta" aria-hidden="true">›</span>
             </button>
@@ -97,7 +98,7 @@ export function ListaContas({ base, abrirId, modo }: { base: string; abrirId?: s
           <label className="campo">Tipo<select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value as TipoConta)}>
             <option value="parceiro">Parceiro</option>
             <option value="cliente">Cliente</option>
-            <option value="direto">Usuário final direto</option>
+            <option value="direto">{NOME_TIPO.direto}</option>
           </select></label>
           <p className="mini">A conta já nasce com contrato-mestre em rascunho e um código de convite para o cliente.</p>
           <button onClick={criar} disabled={!nome.trim()}>Criar conta</button>
@@ -135,7 +136,8 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
   const donosPossiveis = acesso.pessoasPara('contas', reg)
   const vCrm = acesso.pode('dadosclientes', 'ler', reg)
   const podeVerComo = acesso.pode('vercomo', 'ler', reg)
-  const conversas = acesso.pode('conversas', 'ler', reg) ? banco.conversas.filter((c) => c.contaId === conta.id) : []
+  // Na uAIInvest o agente é da empresa, e a conversa é achada pela pessoa que assina
+  const conversas = acesso.pode('conversas', 'ler', reg) ? banco.conversas.filter((c) => (UAI ? membros.some((m) => m.nome === c.pessoa) : c.contaId === conta.id)) : []
   const agenda = acesso.pode('agendas', 'ler', reg) ? banco.agendas.find((a) => a.contaId === conta.id) : undefined
   const r = resultadosDe(banco, conta.id)
   const risco = modo === 'vendas' ? riscoDe(banco, conta) : null
@@ -143,7 +145,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
   const abas: { id: Aba; nome: string; n?: number; mostrar: boolean }[] = [
     { id: 'resumo', nome: 'Resumo', mostrar: true },
     { id: 'usuarios', nome: 'Usuários', n: membros.length, mostrar: vUsuarios },
-    { id: 'agentes', nome: 'Agentes', n: agentes.length, mostrar: vAgentes },
+    { id: 'agentes', nome: 'Agentes', n: agentes.length, mostrar: vAgentes && !UAI },
     { id: 'conversas', nome: 'Conversas', n: conversas.length, mostrar: conversas.length > 0 },
     { id: 'agenda', nome: 'Agenda', mostrar: !!agenda },
     { id: 'financeiro', nome: 'Contratos e faturas', mostrar: vFinanceiro },
@@ -162,6 +164,7 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
         </div>
         <div className="acoes">
           {acesso.equipesParaCliente().length > 0 && <button className="secundario" onClick={() => setNovoChamado(true)}>Abrir chamado</button>}
+          {conta.outroCrm && <a className="botao-link secundario" href={conta.outroCrm}>Abrir o CRM dela</a>}
           {podeVerComo && <button onClick={() => verComo(conta.id)} title="Abre o portal deste cliente só para olhar. Fica registrado.">Ver como o cliente</button>}
         </div>
       </div>
@@ -180,9 +183,9 @@ export function Cliente360({ contaId, voltar, modo }: { contaId: string; voltar:
         <>
           <div className="grade-indicadores">
             <Indicador rotulo="Usuários no portal" valor={String(membros.filter((m) => m.status === 'ativo').length)} detalhe={membros.some((m) => m.status === 'pendente') ? `${membros.filter((m) => m.status === 'pendente').length} esperando aprovação` : undefined} />
-            <Indicador rotulo="Agentes ativos" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.length} no total`} />
+            {UAI ? <Indicador rotulo="Assinatura" valor={assinaturaDe(banco, conta.id) || '—'} /> : <Indicador rotulo="Agentes ativos" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.length} no total`} />}
             {vAgentes && r.conversas > 0 && <Indicador rotulo="Resolvido sem pessoa" valor={`${Math.round(r.pctResolvidas)}%`} detalhe={`${numero(r.conversas)} conversas em 30 dias`} />}
-            <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((usadas / franquia) * 100)}%` : '—'} detalhe={`${numero(usadas)} respostas neste mês`} tom={franquia && usadas / franquia > 0.9 ? 'ruim' : undefined} />
+            {!UAI && <Indicador rotulo="Uso da franquia" valor={franquia ? `${Math.round((usadas / franquia) * 100)}%` : '—'} detalhe={`${numero(usadas)} respostas neste mês`} tom={franquia && usadas / franquia > 0.9 ? 'ruim' : undefined} />}
             <Indicador rotulo="Chamados abertos" valor={String(chamados.filter(emAberto).length)} />
             <Indicador rotulo="Faturas" valor={faturas.some((f) => f.status === 'vencida') ? 'Em atraso' : 'Em dia'} tom={faturas.some((f) => f.status === 'vencida') ? 'ruim' : 'bom'} />
           </div>

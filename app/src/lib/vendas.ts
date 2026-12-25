@@ -1,12 +1,12 @@
 // Da proposta ao contrato e à implantação. Funções puras: a tela chama, e o teste automático percorre o caminho inteiro.
 import type { Banco, Contrato, Membro, Plano, Proposta } from '../types'
 import { gerarCodigoConvite, planoPorId } from '../data/seed'
+import { TIPO_PADRAO, TITULO_MESTRE, UAI } from '../data/edicao'
 import { dia, novoId } from './datas'
 import { criarDoModelo } from './operacao'
 
-export const ehAgente = (i: { planoId: string }) => !i.planoId.startsWith('crm') // os planos de CRM não têm agente
+export const ehAgente = (i: { planoId: string }) => !UAI && !i.planoId.startsWith('crm') // plano de CRM não tem agente, e o assinante da uAIInvest usa os agentes que já existem
 export const totalProposta = (p: Pick<Proposta, 'itens' | 'desconto'>) => p.itens.reduce((s, i) => s + (planoPorId(i.planoId)?.preco_mensal ?? 0) * i.qtd, 0) * (1 - p.desconto)
-const MESTRE = 'Contrato-mestre (serviço, LGPD, nível de serviço)'
 
 // O que o sistema mexe sozinho quando o cliente aceita
 export const EFEITOS_ACEITE: (keyof Banco)[] = ['contas', 'contratos', 'agentes', 'versoes', 'testes', 'implantacoes', 'oportunidades']
@@ -17,8 +17,8 @@ export function aceitarProposta(b: Banco, p: Proposta, autor: string): Banco {
   let nb: Banco = { ...b }
   if (!op.contaId) nb = {
     ...nb,
-    contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: 'cliente', status: 'negociacao', desconto: p.desconto, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
-    contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: MESTRE, status: 'enviado', inicio: dia(0), valorMensal: 0, desconto: p.desconto }],
+    contas: [...nb.contas, { id: contaId, nome: op.empresa, tipo: TIPO_PADRAO, status: 'negociacao', desconto: p.desconto, criadaEm: dia(0), donoId: op.donoId, codigoConvite: gerarCodigoConvite(op.empresa) }],
+    contratos: [...nb.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'enviado', inicio: dia(0), valorMensal: 0, desconto: p.desconto }],
   }
   // Um anexo por item. Cada agente nasce copiado do modelo, em rascunho, com testes e implantação própria.
   // Implantação e piloto entram uma vez só, no primeiro agente.

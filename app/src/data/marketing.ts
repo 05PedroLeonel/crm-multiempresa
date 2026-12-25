@@ -6,6 +6,13 @@
 import type { Anuncio, Campanha, ConfigMarketing, ConjuntoAnuncios, Contato, Criativo, DesempenhoAnuncio, LeadMkt, ProjetoMkt, PublicoMkt } from '../types'
 import { aleatorio, dia, diasAte, hora } from '../lib/datas'
 
+type Ritmo = Record<string, { parte: number; cpm: number; ctr: number; conv: number }>
+type Virou = { campanhaId?: string; oportunidadeId: string; nome: string; email: string; cidade: string; minimo: number; mensagem: string }
+export interface FonteMkt {
+  projetos: ProjetoMkt[]; campanhas: Campanha[]; publicos: PublicoMkt[]; criativos: Criativo[]; conjuntos: ConjuntoAnuncios[]; anuncios: Anuncio[]
+  ritmo: Ritmo; parou: Record<string, number>; viraram: Virou[]; responsavel: string
+}
+
 export const PROJETOS: ProjetoMkt[] = [
   { id: 'pj-agente', nome: 'Agente no WhatsApp', descricao: 'Recepção e atendimento automático para clínicas, lojas e escritórios.', link: 'https://ln.exemplo/whatsapp', cor: 'teal', ativo: true },
   {
@@ -58,7 +65,7 @@ export const CONJUNTOS: ConjuntoAnuncios[] = [
 ]
 
 // parte = fatia da verba; cpm = custo por mil exibições; ctr = quem clica; conv = quem clica e vira contato
-const RITMO: Record<string, { parte: number; cpm: number; ctr: number; conv: number }> = {
+const RITMO: Ritmo = {
   'an-cli-video': { parte: 0.4, cpm: 20, ctr: 0.019, conv: 0.1 },
   'an-cli-carrossel': { parte: 0.2, cpm: 24, ctr: 0.011, conv: 0.07 },
   'an-cli-recado': { parte: 0.4, cpm: 26, ctr: 0.017, conv: 0.1 },
@@ -82,15 +89,15 @@ export const ANUNCIOS: Anuncio[] = [
 // Quando a campanha pausada parou de gastar
 const PAROU: Record<string, number> = { 'cp-start': 7 }
 
-function gerarDesempenho(): DesempenhoAnuncio[] {
+function gerarDesempenho(f: FonteMkt): DesempenhoAnuncio[] {
   const rnd = aleatorio(7)
   const linhas: DesempenhoAnuncio[] = []
-  for (const an of ANUNCIOS) {
-    const r = RITMO[an.id]
-    const cp = CAMPANHAS.find((c) => c.id === an.campanhaId)!
+  for (const an of f.anuncios) {
+    const r = f.ritmo[an.id]
+    const cp = f.campanhas.find((c) => c.id === an.campanhaId)!
     if (!r || !['ativa', 'pausada', 'encerrada'].includes(cp.status)) continue
     const comeco = -(diasAte(cp.inicio) ?? 0)
-    const fim = PAROU[cp.id] ?? Math.max(0, -(diasAte(cp.fim) ?? 0))
+    const fim = f.parou[cp.id] ?? Math.max(0, -(diasAte(cp.fim) ?? 0))
     let sobra = 0.35
     for (let i = comeco; i >= fim; i--) {
       const gasto = Math.round(cp.orcamentoDiario * r.parte * (0.86 + rnd() * 0.28) * 100) / 100
@@ -115,13 +122,13 @@ function semAcento(t: string) {
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
 
-function gerarLeads(desempenho: DesempenhoAnuncio[]): LeadMkt[] {
+function gerarLeads(f: FonteMkt, desempenho: DesempenhoAnuncio[]): LeadMkt[] {
   const rnd = aleatorio(19)
   const leads: LeadMkt[] = []
   const ordem = [...desempenho].sort((a, b) => a.data.localeCompare(b.data) || a.anuncioId.localeCompare(b.anuncioId))
   for (const l of ordem) {
-    const cp = CAMPANHAS.find((c) => c.id === l.campanhaId)!
-    const projeto = PROJETOS.find((p) => p.id === cp.projetoId)!
+    const cp = f.campanhas.find((c) => c.id === l.campanhaId)!
+    const projeto = f.projetos.find((p) => p.id === cp.projetoId)!
     const atras = -(diasAte(l.data) ?? 0)
     for (let k = 0; k < l.leads; k++) {
       const n = leads.length
@@ -135,15 +142,15 @@ function gerarLeads(desempenho: DesempenhoAnuncio[]): LeadMkt[] {
         // Leads da uAIInvest vão direto para o CRM dela
         leads.push({ ...base, status: 'encaminhado', contaDestino: projeto.contaId })
       } else if (atras <= 1) leads.push(base)
-      else if (atras <= 5 || rnd() < 0.18) leads.push({ ...base, status: 'conversa', responsavelId: 'u-livia' })
-      else leads.push({ ...base, status: 'descartado', motivo: MOTIVOS[Math.floor(rnd() * MOTIVOS.length)], responsavelId: 'u-livia' })
+      else if (atras <= 5 || rnd() < 0.18) leads.push({ ...base, status: 'conversa', responsavelId: f.responsavel })
+      else leads.push({ ...base, status: 'descartado', motivo: MOTIVOS[Math.floor(rnd() * MOTIVOS.length)], responsavelId: f.responsavel })
     }
   }
   return leads
 }
 
 // Contatos que viraram negócio no Hub de Vendas: [oportunidade, nome, e-mail, chegou há pelo menos N dias]
-const VIRARAM: { oportunidadeId: string; nome: string; email: string; cidade: string; minimo: number; mensagem: string }[] = [
+const VIRARAM: Virou[] = [
   { oportunidadeId: 'op-2', nome: 'Dra. Paula', email: 'paula@clinica.exemplo', cidade: 'Belo Horizonte', minimo: 21, mensagem: 'Oi! Queria um agente para a recepção da clínica.' },
   { oportunidadeId: 'op-8', nome: 'Renata Prado', email: 'renata@odontoserra.exemplo', cidade: 'Nova Lima', minimo: 9, mensagem: 'Vi o vídeo. Ele consegue confirmar consulta?' },
   { oportunidadeId: 'op-9', nome: 'Marcelo Dutra', email: 'marcelo@pilatesviva.exemplo', cidade: 'Contagem', minimo: 6, mensagem: 'Quanto fica para um estúdio pequeno?' },
@@ -151,18 +158,20 @@ const VIRARAM: { oportunidadeId: string; nome: string; email: string; cidade: st
   { oportunidadeId: 'op-5', nome: 'Caio', email: 'caio@movimento.exemplo', cidade: 'Betim', minimo: 0, mensagem: 'Tenho uma academia e queria um site com agente.' },
 ]
 
-export function dadosMarketing() {
-  const desempenho = gerarDesempenho()
-  const leads = gerarLeads(desempenho)
+const DA_LN: FonteMkt = { projetos: PROJETOS, campanhas: CAMPANHAS, publicos: PUBLICOS, criativos: CRIATIVOS, conjuntos: CONJUNTOS, anuncios: ANUNCIOS, ritmo: RITMO, parou: PAROU, viraram: VIRARAM, responsavel: 'u-livia' }
+
+export function dadosMarketing(f: FonteMkt = DA_LN) {
+  const desempenho = gerarDesempenho(f)
+  const leads = gerarLeads(f, desempenho)
   const usados = new Set<string>()
-  for (const v of VIRARAM) {
+  for (const v of f.viraram) {
     // O lead mais novo que já existia quando a oportunidade foi criada
-    const alvo = [...leads].reverse().find((l) => l.campanhaId === 'cp-clinicas' && !usados.has(l.id) && -(diasAte(l.recebidoEm) ?? 0) >= v.minimo)
+    const alvo = [...leads].reverse().find((l) => l.campanhaId === (v.campanhaId ?? 'cp-clinicas') && !usados.has(l.id) && -(diasAte(l.recebidoEm) ?? 0) >= v.minimo)
     if (!alvo) continue
     usados.add(alvo.id)
-    Object.assign(alvo, { nome: v.nome, email: v.email, cidade: v.cidade, mensagem: v.mensagem, status: 'encaminhado', oportunidadeId: v.oportunidadeId, motivo: undefined, responsavelId: 'u-livia' })
+    Object.assign(alvo, { nome: v.nome, email: v.email, cidade: v.cidade, mensagem: v.mensagem, status: 'encaminhado', oportunidadeId: v.oportunidadeId, motivo: undefined, responsavelId: f.responsavel })
   }
-  return { projetos: PROJETOS, campanhas: CAMPANHAS, conjuntos: CONJUNTOS, anuncios: ANUNCIOS, desempenho, publicos: PUBLICOS, criativos: CRIATIVOS, leadsmkt: leads.reverse() }
+  return { projetos: f.projetos, campanhas: f.campanhas, conjuntos: f.conjuntos, anuncios: f.anuncios, desempenho, publicos: f.publicos, criativos: f.criativos, leadsmkt: leads.reverse() }
 }
 
 // Contatos que as campanhas da uAIInvest já deixaram no CRM dela

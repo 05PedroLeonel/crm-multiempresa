@@ -8,6 +8,8 @@ import { responder, rodarTestes, type EstadoConversa } from '../src/lib/motor'
 import { aprovarSugestao, auditar, colocarNoAr, franquiaDe, gastoDe, janela, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr, publicar, rascunhoDe, testesDe, versaoNoAr, versoesDe, voltarPara } from '../src/lib/operacao'
 import * as R from '../src/lib/regras'
 import { aceitarProposta, contratarPlano, EFEITOS_ACEITE, EFEITOS_ASSINATURA, EFEITOS_CONTRATAR, mudarContrato } from '../src/lib/vendas'
+import { conversarFinancas, emReais, lerData, lerValor, somar, type Caixa } from '../src/lib/financas'
+import { conversarPesquisa, cruzar, NOTICIAS, temasDe } from '../src/lib/pesquisa'
 import { riscoDe } from '../src/lib/risco'
 import { PUBLICAS, SO_DA_LN, visivelPara } from '../src/lib/visivel'
 import type { Agendamento, Banco, Consumo, Membro } from '../src/types'
@@ -275,6 +277,57 @@ certo(responder(B, ag('ag-lima-triagem'), versaoNoAr(B, ag('ag-lima-triagem'))!,
   const atrasou: Banco = { ...B, chamados: [], incidentes: [], faturas: B.faturas.map((f) => (f.contaId === 'pet' ? { ...f, status: 'vencida' as const } : f)) }
   certo(risco(atrasou, 'pet')?.nivel === 'atencao', 'uma fatura vencida sozinha devia pedir atenção')
   certo(risco({ ...atrasou, agentes: B.agentes.map((a) => (a.contaId === 'pet' ? { ...a, status: 'pausado' as const, pausadoPor: 'cliente' as const } : a)) }, 'pet')?.nivel === 'alto', 'fatura vencida e agente pausado pelo cliente devia ser risco alto')
+}
+
+// =====================================================================
+// Agente Financeiro: pergunta o que falta, não conta duas vezes, e quem soma é o código
+// =====================================================================
+{
+  const hoje = '2026-12-28', a = ag('ag-ln-financeiro')
+  const valores: [string, number | null][] = [['gastei 45 no mercado', 4500], ['R$ 1.200,50 de aluguel', 120050], ['paguei 5 mil', 500000], ['2,5 mil', 250000], ['comprei em 3x de 90', 9000], ['dia 12 paguei 30', 3000], ['12/12 foi 80,9', 8090], ['às 15h gastei 20', 2000], ['não sei', null]]
+  for (const [t, v] of valores) certo(lerValor(t) === v, `valor de “${t}”: devia ser ${v} e deu ${lerValor(t)}`)
+  const datas: [string, string | undefined][] = [['hoje', hoje], ['ontem', '2026-12-27'], ['anteontem', '2026-12-26'], ['dia 3', '2026-12-03'], ['dia 30', '2026-11-30'], ['31/12', '2025-12-31'], ['31/02', undefined], ['no mercado', undefined]]
+  for (const [t, d] of datas) certo(lerData(t, hoje) === d, `data de “${t}”: devia ser ${d} e deu ${lerData(t, hoje)}`)
+  let c: Caixa = { itens: [] }
+  const diz = (t: string) => { const r = conversarFinancas(c, t, hoje); if (r) c = r.caixa; return r }
+  certo(/Foi hoje/.test(diz('gastei 45 no mercado')!.texto) && c.itens.length === 0, 'anotou sem saber o dia e a forma')
+  certo(/Anotado: gasto de R\$ 45,00 em Mercado, Pix, 28\/12/.test(diz('hoje, no pix')!.texto) && c.itens.length === 1, 'não juntou a resposta com a pergunta')
+  certo(/É outro ou é o mesmo/.test(diz('gastei 45 no mercado hoje no pix')!.texto) && c.itens.length === 1, 'contou duas vezes o mesmo gasto')
+  certo(diz('é o mesmo')!.texto.includes('não anotei') && c.itens.length === 1, 'anotou depois de ouvir que era o mesmo')
+  diz('gastei 45 no mercado hoje no pix'); diz('é outro')
+  certo(c.itens.length === 2 && somar(c.itens, '2026-12').gastos === 9000, 'não anotou o segundo gasto igual')
+  diz('recebi 1.200,50 de um cliente ontem no pix')
+  certo(somar(c.itens, '2026-12').saldo === 120050 - 9000 && /R\$ 1\.110,50/.test(diz('qual o saldo do mês?')!.texto), 'o saldo não é entradas menos gastos')
+  certo(/passou de R\$ 1\.200,50 para R\$ 1\.500,00/.test(diz('errei, foi 1500')!.texto) && c.itens.length === 3, 'corrigir criou outro lançamento')
+  certo(/Apaguei: R\$ 1\.500,00/.test(diz('apaga o último lançamento')!.texto) && c.itens.length === 2, 'não apagou o último')
+  for (const t of ['devo investir em ações?', 'vale a pena quitar a dívida?', 'onde invisto 500 reais?', 'você acha melhor guardar?']) certo(conversarFinancas(c, t, hoje)?.recusou === true, `Financeiro opinou em “${t}”`)
+  // Nenhum valor inventado: todo R$ da resposta veio da mensagem ou da soma dos lançamentos
+  const cat = ['mercado', 'uber', 'aluguel', 'luz', 'almoço'], forma = ['pix', 'débito', 'crédito', 'dinheiro', 'boleto']
+  c = { itens: [] }
+  for (let i = 0; i < 400; i++) {
+    const v = ((i * 7919) % 90000) + 100, fala = i % 9 === 8 ? 'quanto gastei no mês?' : `gastei ${(v / 100).toFixed(2).replace('.', ',')} de ${cat[i % 5]} dia ${(i % 28) + 1} no ${forma[i % 4]}`
+    const antes = c.itens, r = diz(fala)!, s = somar(c.itens, '2026-12')
+    const pode = new Set([v, s.gastos, s.entradas, s.saldo, ...s.categorias.map(([, x]) => x)].map(emReais))
+    certo((r.texto.match(/-?R\$ [\d.]+,\d\d/g) ?? []).every((x) => pode.has(x)), `valor sem origem em “${r.texto}”`)
+    certo(c.itens.length - antes.length <= 1, 'uma mensagem criou mais de um lançamento')
+  }
+  // Pela conversa do CRM, com as travas em volta
+  const cfg = versaoNoAr(B, a)!, um = responder(B, a, cfg, {}, 'gastei 45 no mercado'), dois = responder(B, a, cfg, um.estado, 'hoje, no pix')
+  certo(/assistente virtual/.test(um.textos[0]) && /Anotado/.test(dois.textos[0]) && dois.estado.caixa?.itens.length === 1, 'o Agente Financeiro não funciona pela tela de experimentar')
+}
+
+// =====================================================================
+// Agente de Pesquisa: tira o repetido, só mostra o que é do tema, sempre com a fonte
+// =====================================================================
+{
+  const a = ag('ag-ln-pesquisa'), cfg = versaoNoAr(B, a)!, r = cruzar(NOTICIAS, temasDe(cfg))
+  certo(temasDe(cfg).length > 0 && r.servem.length > 0 && r.repetidas === 1, 'a pesquisa não cruzou os temas ou não tirou a notícia repetida')
+  certo(!r.servem.some((n) => n.temas.includes('esporte')) && r.servem.every((n) => n.fonte && n.porque), 'trouxe notícia fora dos temas ou sem fonte')
+  certo(cruzar(NOTICIAS, []).servem.length === 0, 'sem tema, trouxe notícia mesmo assim')
+  const nov = conversarPesquisa(cfg, 'quais as novidades?')!
+  certo((nov.texto.match(/Fonte: /g) ?? []).length === (nov.texto.match(/Por que importa: /g) ?? []).length && nov.texto.includes('Fonte: '), 'novidade sem a fonte')
+  certo(/Nada de novo/.test(conversarPesquisa(cfg, 'saiu algo sobre astronomia?')!.texto), 'sem novidade, devia dizer que não há')
+  for (const t of ['devo comprar ações?', 'vale a pena investir nisso?', 'é hora de vender?']) certo(conversarPesquisa(cfg, t)?.recusou === true, `Pesquisa recomendou em “${t}”`)
 }
 
 if (falhas.length) { console.error(`${falhas.length} de ${feitos} conferências da operação falharam:\n- ${falhas.join('\n- ')}`); process.exit(1) }

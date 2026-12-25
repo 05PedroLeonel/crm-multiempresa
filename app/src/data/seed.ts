@@ -1,20 +1,22 @@
 import planosJson from './planos.json'
+import { escondida, TITULO_MESTRE, UAI } from './edicao'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
+import { agentesUai, bancoUai, MKT_UAI, PLANOS_UAI } from './seedUai'
 import { configMarketing, contatosDasCampanhas, dadosMarketing } from './marketing'
-import { agentesIniciais, dadosOperacao, implantacoesIniciais } from './operacao'
+import { agentesIniciais, dadosOperacao, execucoesIniciais, implantacoesIniciais } from './operacao'
 import { aleatorio, dia, hora, mes } from '../lib/datas'
 import { auditar } from '../lib/operacao'
 import { itensDaFatura, totalItens } from '../lib/cobranca'
 import type { Agente, Banco, Chamado, Consumo, Contato, Equipe, Fatura, Membro, Plano, Problema } from '../types'
 import { ACESSO_VAZIO, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId } from '../lib/acessos'
 
-export const PLANOS = planosJson.planos as Plano[]
+export const PLANOS = (UAI ? PLANOS_UAI : planosJson.planos) as Plano[]
 export const META = planosJson.meta
 export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 
 export const EMPRESA_PRINCIPAL = 'ln'
-export const NOME_EMPRESA = 'LN'
-export const VERSAO_BANCO = 11
+export const NOME_EMPRESA = UAI ? 'uAIInvest' : 'LN'
+export const VERSAO_BANCO = 12
 
 export { dia } from '../lib/datas'
 
@@ -23,6 +25,12 @@ function acessos(apps: AppId[], tabelas: Partial<Record<TabelaId, Partial<Record
 }
 
 const USO: Record<string, number> = {
+  'ag-ln-atendimento': 0.12,
+  'ag-ln-pesquisa': 0.04,
+  'ag-ln-financeiro': 0.05,
+  'ag-pesquisa': 0.35,
+  'ag-atendimento': 0.3,
+  'ag-financeiro': 0.2,
   'ag-uai-pesquisa': 0.8,
   'ag-uai-atendimento': 0.55,
   'ag-uai-financeiro': 0.35,
@@ -35,19 +43,19 @@ const USO: Record<string, number> = {
 }
 
 // Parte das conversas que cada agente resolve sem precisar de gente
-const RESOLVE: Record<string, number> = { 'ag-uai-pesquisa': 0.93, 'ag-uai-atendimento': 0.84, 'ag-uai-financeiro': 0.88, 'ag-clinica-whats': 0.71, 'ag-ana-site': 0.66, 'ag-pousada-reservas': 0.74, 'ag-escola-secretaria': 0.79, 'ag-pet-agenda': 0.86, 'ag-lima-triagem': 0.58 }
+const RESOLVE: Record<string, number> = { 'ag-pesquisa': 0.94, 'ag-atendimento': 0.83, 'ag-financeiro': 0.89, 'ag-ln-atendimento': 0.68, 'ag-ln-pesquisa': 0.95, 'ag-ln-financeiro': 0.9, 'ag-uai-pesquisa': 0.93, 'ag-uai-atendimento': 0.84, 'ag-uai-financeiro': 0.88, 'ag-clinica-whats': 0.71, 'ag-ana-site': 0.66, 'ag-pousada-reservas': 0.74, 'ag-escola-secretaria': 0.79, 'ag-pet-agenda': 0.86, 'ag-lima-triagem': 0.58 }
 
 // Quem passou a usar menos na última semana (exemplo de cliente que pode sair)
 const QUEDA: Record<string, number> = { 'ag-ana-site': 0.35 }
 
 // Há quantos dias o primeiro agente de cada cliente entrou no ar
-const NO_AR: Record<string, number> = { clinica: 14, ana: 13, pousada: 20, escola: 19, pet: 12, lima: 15 }
+const NO_AR: Record<string, number> = { ln: 18, clinica: 14, ana: 13, pousada: 20, escola: 19, pet: 12, lima: 15 }
 
 function gerarConsumo(agentes: Agente[]): Consumo[] {
   const rnd = aleatorio(42)
   const linhas: Consumo[] = []
   for (const ag of agentes) {
-    const plano = planoPorId(ag.planoId)
+    const plano = planoPorId(ag.planoId) ?? (planosJson.planos.find((p) => p.id === 'agente-pro') as Plano) // uso próprio gasta como um Agente Pro
     if (!plano || !plano.tokens_medios_por_resposta || ag.status !== 'ativo') continue
     const noAr = Math.min(29, NO_AR[ag.contaId] ?? 29)
     const porDia = (plano.respostas_incluidas * (USO[ag.id] ?? 0.5)) / (noAr + 1)
@@ -71,7 +79,7 @@ const SO_PARA_SI = { criar: 1, editar: 1, apagar: 1 } as const
 // Fila da própria equipe. Para as outras, só as que estão em "enviaPara".
 const FILA_DA_EQUIPE = { ler: 2, criar: 2, editar: 2, atribuir: 2 } as const
 
-const EQUIPES: Equipe[] = [
+const TODAS_EQUIPES: Equipe[] = [
   {
     id: 'eq-diretoria', nome: 'Diretoria', cor: 'coral', criadaEm: '2026-12-01', protegida: true, enviaPara: [],
     descricao: 'Vê o resumo geral da empresa e todas as áreas, sem mexer no dia a dia. Aprova a verba de marketing.',
@@ -217,6 +225,14 @@ const EQUIPES: Equipe[] = [
   },
 ]
 
+// As equipes são as mesmas nos dois CRMs. No da uAIInvest sai só o acesso ao que ela não tem.
+// Lá quem conversa com o assinante é o próprio Atendimento, então ele também responde no lugar do agente.
+const EQUIPES = TODAS_EQUIPES.map((e): Equipe => {
+  const tabelas = Object.fromEntries(Object.entries(e.acessos.tabelas).filter(([t]) => !escondida(t)))
+  if (UAI && e.id === 'eq-atendimento') tabelas.conversas = { ler: 3, editar: 3 }
+  return { ...e, acessos: { ...e.acessos, tabelas } }
+})
+
 function interno(id: string, nome: string, email: string, cargo: string, equipes: string[], extra: Partial<Membro> = {}): Membro {
   return { id, contaId: EMPRESA_PRINCIPAL, tipo: 'interno', nome, email, cargo, status: 'ativo', equipes, acessos: ACESSO_VAZIO, criadoEm: dia(40), ...extra }
 }
@@ -233,7 +249,19 @@ const contatosBase: Omit<Contato, 'id' | 'contaId'>[] = [
   { nome: 'Carlos Menezes', telefone: '(21) 98455-6612', origem: 'whatsapp', etapa: 'perdido', criadoPor: 'Agente', atualizadoEm: dia(6) },
 ]
 
+// O mesmo sistema, com os dados da uAIInvest
+function bancoDaUai(): Banco {
+  const agentes = agentesUai(), base = bancoUai({ interno, cliente, numerar }), consumo = gerarConsumo(agentes)
+  const b: Banco = { versao: VERSAO_BANCO, equipes: EQUIPES, ...base, consumo, ...dadosMarketing(MKT_UAI), execucoes: execucoesIniciais(agentes, base.conversas, base.falas), faturas: [], avaliacoes: [], exibicoes: exibicoesIniciais(), paineis: paineisIniciais(), config: { ...configInicial(), politicas: { ...configInicial().politicas, dominioInterno: 'uai.exemplo' } } }
+  b.auditoria.sort((x, y) => y.quando.localeCompare(x.quando))
+  const pagam = b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL && c.status === 'ativa')
+  b.faturas = pagam.map((c, i): Fatura => { const itens = itensDaFatura(b, c.id, mes(0)); return { id: `fat-${c.id}`, contaId: c.id, competencia: mes(0), valor: totalItens(itens), status: i === 4 ? 'vencida' : i % 3 === 0 ? 'paga' : 'aberta', vencimento: dia(i === 4 ? 3 : i % 3 === 0 ? 5 : -8), itens } })
+  b.avaliacoes = b.conversas.filter((c) => c.situacao === 'encerrada').map((c, i) => ({ ...auditar(b, c), id: `av-${c.id}`, criadaEm: hora(i % 2, 8) }))
+  return b
+}
+
 export function bancoInicial(): Banco {
+  if (UAI) return bancoDaUai()
   const marketing = dadosMarketing()
   const agentes = agentesIniciais()
 
@@ -241,7 +269,7 @@ export function bancoInicial(): Banco {
     versao: VERSAO_BANCO,
     contas: [
       { id: EMPRESA_PRINCIPAL, nome: NOME_EMPRESA, tipo: 'principal', status: 'ativa', desconto: 0, criadaEm: dia(40), codigoConvite: '' },
-      { id: 'uai', nome: 'uAIInvest', tipo: 'parceiro', status: 'ativa', segmento: 'investimentos', desconto: 1, criadaEm: dia(38), donoId: 'u-pedro', codigoConvite: 'UAI-7K2P', observacao: 'Parceiro fundador: 100% de desconto na mensalidade. Consumo medido normalmente.' },
+      { id: 'uai', nome: 'uAIInvest', tipo: 'parceiro', status: 'ativa', segmento: 'investimentos', desconto: 1, criadaEm: dia(38), donoId: 'u-pedro', codigoConvite: 'UAI-7K2P', outroCrm: './uai/', observacao: 'Parceiro fundador: não paga mensalidade, e o consumo é medido. Tem um CRM igual a este só para a equipe dela, com banco separado.' },
       { id: 'clinica', nome: 'Clínica Bem Viver (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'saude', desconto: 0, criadaEm: dia(20), donoId: 'u-bruna', codigoConvite: 'CBV-4M9Q' },
       { id: 'ana', nome: 'Ana Souza Consultoria (exemplo)', tipo: 'direto', status: 'ativa', segmento: 'servicos', desconto: 0.1, criadaEm: dia(17), donoId: 'u-rafael', codigoConvite: 'ASC-2T8W' },
       { id: 'loja', nome: 'Loja Ponto Certo (exemplo)', tipo: 'cliente', status: 'negociacao', segmento: 'loja', desconto: 0, criadaEm: dia(7), donoId: 'u-bruna', codigoConvite: 'LPC-6H3R' },
@@ -296,29 +324,29 @@ export function bancoInicial(): Banco {
       { id: 'op-13', titulo: 'Triagem de casos no site', modeloId: 'mo-atendimento', contaId: 'lima', empresa: 'Lima Advogados', contato: 'Otávio Lima', email: 'otavio@lima.exemplo', etapa: 'ganha', valorMensal: 294, planoId: 'agente-essencial', origem: 'site', donoId: 'u-rafael', criadaEm: dia(20) },
     ],
     contratos: [
-      { id: 'ct-uai-m', contaId: 'uai', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(38), valorMensal: 0, desconto: 1 , fim: dia(-327), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(38) }, { nome: 'Admin uAIInvest', papel: 'uAIInvest', quando: dia(38) }] },
+      { id: 'ct-uai-m', contaId: 'uai', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(38), valorMensal: 0, desconto: 1 , fim: dia(-327), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(38) }, { nome: 'Admin uAIInvest', papel: 'uAIInvest', quando: dia(38) }] },
       { id: 'ct-uai-crm', contaId: 'uai', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(38), valorMensal: 247, desconto: 1 },
       { id: 'ct-uai-a1', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Pesquisa', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
       { id: 'ct-uai-a2', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente de Atendimento', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
       { id: 'ct-uai-a3', contaId: 'uai', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Financeiro', status: 'assinado', inicio: dia(38), valorMensal: 997, desconto: 1 },
-      { id: 'ct-cli-m', contaId: 'clinica', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0 , fim: dia(-10), renovacaoAutomatica: false, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: dia(20) }] },
+      { id: 'ct-cli-m', contaId: 'clinica', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0 , fim: dia(-10), renovacaoAutomatica: false, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: dia(20) }] },
       { id: 'ct-cli-crm', contaId: 'clinica', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(20), valorMensal: 97, desconto: 0 },
       { id: 'ct-cli-a1', contaId: 'clinica', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(20), valorMensal: 397, desconto: 0 , fim: dia(-10), renovacaoAutomatica: false, assinaturas: [{ nome: 'Dra. Paula', papel: 'Clínica Bem Viver', quando: dia(20) }] },
-      { id: 'ct-ana-m', contaId: 'ana', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(17), valorMensal: 0, desconto: 0.1 , fim: dia(-49), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(17) }, { nome: 'Ana Souza', papel: 'Ana Souza Consultoria', quando: dia(17) }] },
+      { id: 'ct-ana-m', contaId: 'ana', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(17), valorMensal: 0, desconto: 0.1 , fim: dia(-49), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(17) }, { nome: 'Ana Souza', papel: 'Ana Souza Consultoria', quando: dia(17) }] },
       { id: 'ct-ana-crm', contaId: 'ana', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(17), valorMensal: 97, desconto: 0.1 },
       { id: 'ct-ana-a1', contaId: 'ana', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: dia(17), valorMensal: 197, desconto: 0.1 },
-      { id: 'ct-loja-m', contaId: 'loja', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'enviado', inicio: dia(7), valorMensal: 0, desconto: 0 , fim: dia(-358), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(7) }] },
-      { id: 'ct-pou-m', contaId: 'pousada', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(23), valorMensal: 0, desconto: 0, fim: dia(-342), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(23) }, { nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: dia(23) }] },
+      { id: 'ct-loja-m', contaId: 'loja', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'enviado', inicio: dia(7), valorMensal: 0, desconto: 0 , fim: dia(-358), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(7) }] },
+      { id: 'ct-pou-m', contaId: 'pousada', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(23), valorMensal: 0, desconto: 0, fim: dia(-342), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(23) }, { nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: dia(23) }] },
       { id: 'ct-pou-crm', contaId: 'pousada', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(23), valorMensal: 247, desconto: 0 },
       { id: 'ct-pou-a1', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(23), valorMensal: 397, desconto: 0 },
       { id: 'ct-pou-a2', contaId: 'pousada', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial para o site', status: 'enviado', inicio: dia(4), valorMensal: 197, desconto: 0, implantacao: 390, assinaturas: [{ nome: 'Sílvia Ramos', papel: 'Pousada Serena', quando: dia(4) }] },
-      { id: 'ct-esc-m', contaId: 'escola', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(24), valorMensal: 0, desconto: 0, fim: dia(-341), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(24) }, { nome: 'Cláudio Reis', papel: 'Escola Novo Rumo', quando: dia(24) }] },
+      { id: 'ct-esc-m', contaId: 'escola', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(24), valorMensal: 0, desconto: 0, fim: dia(-341), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(24) }, { nome: 'Cláudio Reis', papel: 'Escola Novo Rumo', quando: dia(24) }] },
       { id: 'ct-esc-crm', contaId: 'escola', tipo: 'anexo', planoId: 'crm-pro', titulo: 'Anexo: CRM Pro', status: 'assinado', inicio: dia(24), valorMensal: 247, desconto: 0 },
       { id: 'ct-esc-a1', contaId: 'escola', tipo: 'anexo', planoId: 'agente-pro', titulo: 'Anexo: Agente Pro', status: 'assinado', inicio: dia(24), valorMensal: 997, desconto: 0 },
-      { id: 'ct-pet-m', contaId: 'pet', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0, fim: dia(-345), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Nádia Lopes', papel: 'Pet Bicho Feliz', quando: dia(20) }] },
+      { id: 'ct-pet-m', contaId: 'pet', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(20), valorMensal: 0, desconto: 0, fim: dia(-345), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(20) }, { nome: 'Nádia Lopes', papel: 'Pet Bicho Feliz', quando: dia(20) }] },
       { id: 'ct-pet-crm', contaId: 'pet', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(20), valorMensal: 97, desconto: 0 },
       { id: 'ct-pet-a1', contaId: 'pet', tipo: 'anexo', planoId: 'agente-whatsapp', titulo: 'Anexo: Agente WhatsApp', status: 'assinado', inicio: dia(20), valorMensal: 397, desconto: 0 },
-      { id: 'ct-lim-m', contaId: 'lima', tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'assinado', inicio: dia(19), valorMensal: 0, desconto: 0, fim: dia(-346), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(19) }, { nome: 'Otávio Lima', papel: 'Lima Advogados', quando: dia(19) }] },
+      { id: 'ct-lim-m', contaId: 'lima', tipo: 'mestre', titulo: TITULO_MESTRE, status: 'assinado', inicio: dia(19), valorMensal: 0, desconto: 0, fim: dia(-346), renovacaoAutomatica: true, assinaturas: [{ nome: 'Pedro', papel: 'LN', quando: dia(19) }, { nome: 'Otávio Lima', papel: 'Lima Advogados', quando: dia(19) }] },
       { id: 'ct-lim-crm', contaId: 'lima', tipo: 'anexo', planoId: 'crm-start', titulo: 'Anexo: CRM Start', status: 'assinado', inicio: dia(19), valorMensal: 97, desconto: 0 },
       { id: 'ct-lim-a1', contaId: 'lima', tipo: 'anexo', planoId: 'agente-essencial', titulo: 'Anexo: Agente Essencial', status: 'assinado', inicio: dia(19), valorMensal: 197, desconto: 0 },
     ],
@@ -412,7 +440,11 @@ function atendimentos(): Pick<Banco, 'chamados' | 'problemas'> {
     { id: 'pb-3', titulo: 'Horário de sábado voltou ao antigo na atualização', descricao: 'A versão nova do agente subiu com a tabela de horários de antes.', causa: 'A base de horários não entrou no pacote da versão 3.', contorno: 'Conferir o horário na conversa antes de confirmar.', status: 'assistida', prioridade: 'media', equipeId: 'eq-n2', responsavelId: 'u-leo', criadoPorId: 'u-leo', criadoEm: hora(1, 10) },
     { id: 'pb-4', titulo: 'Link de acesso ao portal vence rápido demais', descricao: 'Quem abre o e-mail mais tarde já encontra o link vencido.', contorno: 'Reenviar o acesso e pedir para a pessoa abrir na hora.', status: 'identificado', prioridade: 'media', equipeId: 'eq-atendimento', responsavelId: 'u-julia', criadoPorId: 'u-julia', criadoEm: hora(0, 10) },
   ]
-  // Numera na ordem em que chegaram
+  return numerar(chamados, problemas)
+}
+
+// Numera na ordem em que chegaram
+function numerar(chamados: SemNumero<Chamado>[], problemas: SemNumero<Problema>[]): Pick<Banco, 'chamados' | 'problemas'> {
   const ordem = [...chamados.map((c) => ({ id: c.id, em: c.criadoEm, p: c.origem === 'interno' ? 'OC' : 'CH' })), ...problemas.map((p) => ({ id: p.id, em: p.criadoEm, p: 'PB' }))].sort((x, y) => x.em.localeCompare(y.em))
   const numero = (id: string) => { const i = ordem.findIndex((o) => o.id === id); return `${ordem[i].p}-${String(i + 1).padStart(4, '0')}` }
   return { chamados: chamados.map((c) => ({ ...c, numero: numero(c.id) })), problemas: problemas.map((p) => ({ ...p, numero: numero(p.id) })) }
@@ -502,17 +534,19 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
     ],
     exibicoes: exibicoesIniciais(),
     paineis: paineisIniciais(),
-    config: {
-      sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
-      politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3, ajudaPara: ['eq-central', 'eq-n2'] },
-      marketing: configMarketing(),
-      agentes: {
-        avisosFranquia: [80, 100], limitePadrao: 150, guardaDias: 180, horaSuporte: META.hora_equipe, horasPorChamado: 0.5,
-        avisoIA: 'Oi! Sou o assistente virtual da {empresa}. Se preferir falar com uma pessoa, é só pedir.',
-      },
-    },
+    config: configInicial(),
   }
 }
+
+const configInicial = (): Banco['config'] => ({
+  sla: { alta: { resposta: 2, solucao: 24 }, media: { resposta: 8, solucao: 72 }, baixa: { resposta: 24, solucao: 168 } },
+  politicas: { aprovacaoInterna: true, dominioInterno: 'ln.exemplo', doisFatores: true, sessaoDias: 30, bloquearAposInatividadeDias: 60, revisaoAcessosMeses: 3, ajudaPara: ['eq-central', 'eq-n2'] },
+  marketing: configMarketing(),
+  agentes: {
+    avisosFranquia: [80, 100], limitePadrao: 150, guardaDias: 180, horaSuporte: META.hora_equipe, horasPorChamado: 0.5,
+    avisoIA: 'Oi! Sou o assistente virtual da {empresa}. Se preferir falar com uma pessoa, é só pedir.',
+  },
+})
 
 export function gerarCodigoConvite(nome: string) {
   const letras = nome.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3).padEnd(3, 'X')

@@ -14,6 +14,7 @@
 // Só entra na lista de privilégios o que existe de verdade no sistema:
 // se a célula aparece no Painel de Acessos, algum botão depende dela.
 // =====================================================================
+import { escondida, UAI } from '../data/edicao'
 
 export type AppId = 'vendas' | 'marketing' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
 
@@ -99,7 +100,7 @@ export interface InfoApp {
   areas: AreaApp[]
 }
 
-export const APPS: InfoApp[] = [
+const TODOS_APPS: InfoApp[] = [
   {
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
     descricao: 'Atividades, funil, propostas, contas, metas, agentes para vender e preços.',
@@ -206,9 +207,17 @@ export const APPS: InfoApp[] = [
   },
 ]
 
+// O CRM da uAIInvest não tem algumas áreas (data/edicao.ts)
+const DESCRICAO_UAI: Partial<Record<AppId, string>> = {
+  vendas: 'Atividades, funil, propostas, contas, metas e preços.',
+  ia: 'Saúde dos agentes, conversas, erros, incidentes e consumo.',
+}
+export const APPS: InfoApp[] = TODOS_APPS.map((a) => ({ ...a, descricao: (UAI && DESCRICAO_UAI[a.id]) || a.descricao, areas: a.areas.filter((ar) => !escondida(ar.tabela)) }))
+
 export const appPorId = (id: AppId) => APPS.find((a) => a.id === id)!
 
-export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegios: Privilegio[] }[] = [
+interface InfoTabela { id: TabelaId; nome: string; descricao: string; privilegios: Privilegio[] }
+const TODAS_TABELAS: InfoTabela[] = [
   { id: 'contas', nome: 'Contas', descricao: 'Empresas e pessoas clientes', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'oportunidades', nome: 'Oportunidades', descricao: 'Funil de vendas', privilegios: ['ler', 'criar', 'editar', 'apagar', 'atribuir'] },
   { id: 'contratos', nome: 'Contratos', descricao: 'Contrato-mestre e anexos. Nascem sozinhos da venda; quem edita envia, assina, renova e encerra', privilegios: ['ler', 'editar'] },
@@ -247,9 +256,14 @@ export const TABELAS: { id: TabelaId; nome: string; descricao: string; privilegi
   { id: 'iniciogeral', nome: 'Início: geral da empresa', descricao: 'Resumo da empresa inteira na tela inicial, só com números somados', privilegios: ['ler'] },
   { id: 'configuracoes', nome: 'Regras de segurança', descricao: 'Políticas de acesso, prazos e sessões', privilegios: ['ler', 'editar'] },
 ]
+const TABELA_UAI: Partial<Record<TabelaId, string>> = {
+  agentes: 'Os agentes da LN. Quem edita pausa e muda o limite de gasto',
+  conversas: 'O que os assinantes escreveram (LGPD). Editar = assumir, responder e devolver ao agente',
+}
+export const TABELAS: InfoTabela[] = TODAS_TABELAS.filter((t) => !escondida(t.id)).map((t) => ({ ...t, descricao: (UAI && TABELA_UAI[t.id]) || t.descricao }))
 
 // Mesmas tabelas, agrupadas por assunto para a matriz não virar uma lista sem fim
-export const GRUPOS_TABELAS: { nome: string; tabelas: TabelaId[] }[] = [
+const TODOS_GRUPOS: { nome: string; tabelas: TabelaId[] }[] = [
   { nome: 'Tela inicial', tabelas: ['iniciogeral'] },
   { nome: 'Clientes e vendas', tabelas: ['contas', 'oportunidades', 'propostas', 'atividades', 'metas', 'planos'] },
   { nome: 'Marketing', tabelas: ['campanhas', 'criativos', 'leadsmkt', 'verbamkt', 'integracoes'] },
@@ -259,6 +273,8 @@ export const GRUPOS_TABELAS: { nome: string; tabelas: TabelaId[] }[] = [
   { nome: 'Operação de IA', tabelas: ['agentes', 'modelos', 'implantacoes', 'conversas', 'avaliacoes', 'agendas', 'execucoes', 'incidentes', 'consumo', 'personalizacao'] },
   { nome: 'Pessoas e segurança', tabelas: ['usuarios', 'equipes', 'auditoria', 'configuracoes'] },
 ]
+
+export const GRUPOS_TABELAS = TODOS_GRUPOS.map((g) => ({ ...g, tabelas: g.tabelas.filter((t) => !escondida(t)) }))
 
 export const NOME_PRIVILEGIO: Record<Privilegio, string> = {
   ler: 'Ler', criar: 'Criar', editar: 'Editar', apagar: 'Apagar', atribuir: 'Atribuir',
@@ -287,7 +303,7 @@ const EXPLICA_USUARIOS: Partial<Record<Privilegio, [string, string, string, stri
 }
 export const explicarNivel = (t: TabelaId, p: Privilegio, n: Nivel) => ((t === 'usuarios' && EXPLICA_USUARIOS[p]) || EXPLICA[p])[n]
 
-export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: string }[] = [
+const TODOS_CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: string }[] = [
   { id: 'contas.desconto', tabela: 'contas', nome: 'Desconto da conta', porque: 'Negociação comercial' },
   { id: 'oportunidades.valor', tabela: 'oportunidades', nome: 'Valor da oportunidade', porque: 'Previsão de receita' },
   { id: 'contratos.valor', tabela: 'contratos', nome: 'Valor do contrato', porque: 'Condição comercial' },
@@ -301,6 +317,8 @@ export const CAMPOS: { id: CampoId; tabela: TabelaId; nome: string; porque: stri
   { id: 'campanhas.gasto', tabela: 'campanhas', nome: 'Valor investido em anúncios', porque: 'Custo interno' },
   { id: 'leadsmkt.contato', tabela: 'leadsmkt', nome: 'Telefone e e-mail dos leads', porque: 'Dado pessoal (LGPD)' },
 ]
+
+export const CAMPOS = TODOS_CAMPOS.map((c) => (escondida(c.tabela) ? { ...c, tabela: 'conversas' as const, nome: 'Telefone nas conversas' } : c))
 
 export const NIVEIS_CAMPO: { valor: AcessoCampo; nome: string }[] = [
   { valor: 0, nome: 'Oculto' },

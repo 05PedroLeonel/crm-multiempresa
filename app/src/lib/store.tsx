@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Banco, Chamado, Equipe, Membro, TipoConta } from '../types'
 import { bancoInicial, EMPRESA_PRINCIPAL, VERSAO_BANCO, gerarCodigoConvite, dia } from '../data/seed'
+import { EDICAO, TITULO_MESTRE } from '../data/edicao'
 import { ACESSO_VAZIO, APPS, campoDe, nivelDe, type AcessoCampo, type AppId, type AreaApp, type CampoId, type Nivel, type Privilegio, type TabelaId } from './acessos'
 import {
   conferir, equipesDoApp, equipesParaAjuda, equipesParaCliente, equipesParaPassar, fontesDe, pessoasPara, pode, podeAssumir, podeEntregarEquipe,
@@ -16,8 +17,9 @@ export { efetivoDe, fontesDe } from './regras'
 
 // Na maquete os dados ficam só no navegador (localStorage).
 // No sistema real: Supabase (banco + login), com as mesmas regras aplicadas no banco.
-const CHAVE_BANCO = 'crm-ln-banco'
-const CHAVE_SESSAO = 'crm-ln-sessao'
+// Cada CRM guarda o seu: abrir um não mexe no outro.
+const CHAVE_BANCO = `crm-${EDICAO}-banco`
+const CHAVE_SESSAO = `crm-${EDICAO}-sessao`
 
 function ler<T>(chave: string): T | null {
   try {
@@ -183,7 +185,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
           ...b,
           contas: [...b.contas, { id: contaId, nome: nomeConta, tipo: d.tipo, status: 'negociacao', desconto: 0, criadaEm: dia(0), codigoConvite: gerarCodigoConvite(nomeConta) }],
           membros: [...b.membros, m],
-          contratos: [...b.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: 'Contrato-mestre (serviço, LGPD, nível de serviço)', status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
+          contratos: [...b.contratos, { id: novoId('ct'), contaId, tipo: 'mestre', titulo: TITULO_MESTRE, status: 'rascunho', inicio: dia(0), valorMensal: 0, desconto: 0 }],
           // Todo cadastro de cliente vira um lead no Hub de Vendas da LN
           oportunidades: [{ id: novoId('op'), titulo: d.interesse || 'Novo cadastro pelo portal', contaId, empresa: nomeConta, contato: m.nome, email: m.email, etapa: 'lead', valorMensal: 0, origem: 'cadastro', equipeId: 'eq-comercial', criadaEm: dia(0) }, ...b.oportunidades],
         }

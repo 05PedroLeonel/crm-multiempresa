@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
-import { data, somaConsumo, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX } from '../lib/formato'
+import { data, somaConsumo, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX, plural } from '../lib/formato'
 import { emAberto, novoChamado, passouDoPrazo, pertoDoPrazo, prazoDe, sla, COLUNAS_QUADRO } from '../lib/chamados'
 import { abrirChamado, appDaFila, nomeEquipe, CATEGORIAS_EXTERNAS, EQUIPE_N1 } from '../lib/areas'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
@@ -55,8 +55,8 @@ export function PainelAtendimento() {
         <Indicador rotulo="Abertos" valor={String(abertos.length)} detalhe={`${meus.length} com você`} />
         <Indicador rotulo="Prazo estourado" valor={String(estourados.length)} tom={estourados.length ? 'ruim' : 'bom'} detalhe={`${risco.length} em risco`} />
         <Indicador rotulo="Sem responsável" valor={String(semDono.length)} tom={semDono.length ? 'ruim' : undefined} />
-        <Indicador rotulo="Resolvidos no prazo" valor={resolvidos.length ? `${Math.round((noPrazo / resolvidos.length) * 100)}%` : '—'} detalhe={`${resolvidos.length} resolvidos`} />
-        <Indicador rotulo="Satisfação" valor={csat ? `${csat.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / 5` : '—'} detalhe={`${avaliados.length} avaliações`} tom={csat && csat >= 4 ? 'bom' : undefined} />
+        <Indicador rotulo="Resolvidos no prazo" valor={resolvidos.length ? `${Math.round((noPrazo / resolvidos.length) * 100)}%` : '—'} detalhe={plural(resolvidos.length, 'resolvido', 'resolvidos')} />
+        <Indicador rotulo="Satisfação" valor={csat ? `${csat.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / 5` : '—'} detalhe={plural(avaliados.length, 'avaliação', 'avaliações')} tom={csat && csat >= 4 ? 'bom' : undefined} />
       </div>
       <div className="duas-colunas alinhar-topo larga-esquerda">
         <Painel titulo="Para resolver">

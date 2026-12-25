@@ -1021,7 +1021,9 @@ input.invalido { border-color: var(--vermelho); background: var(--vermelho-claro
   .topo-direita { gap: 6px; }
   .topo-direita > .tag, .ponto-equipe { display: none; }
   .seletor-app { min-width: 0; }
-  .botao-apps { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+  .botao-apps { max-width: 100%; }
+  .botao-apps svg { flex: none; }
+  .botao-apps > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cabecalho .acoes { flex-wrap: wrap; }
   .lateral-rodape { display: none !important; }
   .faixa-exemplo { flex-wrap: nowrap; align-items: baseline; }

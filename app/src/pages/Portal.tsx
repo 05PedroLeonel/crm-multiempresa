@@ -11,6 +11,7 @@ import { SITUACAO_MODELO } from '../data/modelosAgente'
 import { BarraUso, nomeCanal } from './Agentes'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, TagFatura, Vazio, Avatar } from '../components/ui'
 import { planoPorId, PLANOS, dia } from '../data/seed'
+import { UAI } from '../data/edicao'
 import { CartaoPlano } from './Comum'
 import type { EtapaContato, PapelCliente, Plano } from '../types'
 
@@ -279,13 +280,13 @@ export function ChamadosPortal() {
   const podeAbrir = podePortal(usuario?.papel, 'abrir_chamado') && !espiando
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
-  const [tipo, setTipo] = useState<'sob_medida' | 'suporte'>('sob_medida')
+  const [tipo, setTipo] = useState<'sob_medida' | 'suporte'>(UAI ? 'suporte' : 'sob_medida')
   const [abertoId, setAbertoId] = useState<string | null>(null)
   const chamado = b.chamados.find((c) => c.id === abertoId)
 
   function abrir() {
     if (!usuario || !titulo.trim()) return
-    const foi = alterar((x) => ({ ...x, chamados: [novoChamado(x, { contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'portal', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', solicitanteId: usuario.id, prioridade: tipo === 'suporte' ? 'alta' : 'media', equipeId: EQUIPE_N1 }), ...x.chamados] }), 'Chamado aberto', titulo)
+    const foi = alterar((x) => ({ ...x, chamados: [novoChamado(x, { contaId: usuario.contaId, titulo: titulo.trim(), descricao: descricao.trim(), tipo, origem: 'externo', canal: 'portal', categoria: tipo === 'sob_medida' ? 'Novo agente' : 'Dúvida', solicitanteId: usuario.id, prioridade: tipo === 'suporte' && !UAI ? 'alta' : 'media', equipeId: EQUIPE_N1 }), ...x.chamados] }), 'Chamado aberto', titulo)
     if (!foi) return
     setTitulo('')
     setDescricao('')
@@ -293,16 +294,16 @@ export function ChamadosPortal() {
 
   return (
     <>
-      <Cabecalho titulo="Chamados" sub="Peça ajuda ou um agente/automação sob medida" />
+      <Cabecalho titulo="Chamados" sub={UAI ? 'Tire uma dúvida ou conte um problema. A resposta chega aqui.' : 'Peça ajuda ou um agente/automação sob medida'} />
       {podeAbrir && (
         <Painel titulo="Abrir chamado">
           <div className="form-coluna">
             <div className="form-linha">
               <input placeholder="O que você precisa?" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
-              <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} aria-label="Tipo">
+              {!UAI && <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} aria-label="Tipo">
                 <option value="sob_medida">Novo agente ou automação (sob medida)</option>
                 <option value="suporte">Problema com algo que já tenho</option>
-              </select>
+              </select>}
             </div>
             <textarea placeholder="Explique com suas palavras" value={descricao} onChange={(e) => setDescricao(e.target.value)} rows={3} />
             <div><button onClick={abrir} disabled={!titulo.trim()}>Enviar chamado</button></div>
@@ -312,15 +313,15 @@ export function ChamadosPortal() {
       <Painel titulo="Seus chamados">
         {b.chamados.length === 0 ? <Vazio>Nenhum chamado.</Vazio> : (
           <table>
-            <thead><tr><th>Aberto em</th><th>Chamado</th><th>Tipo</th><th>Situação</th><th>Proposta</th></tr></thead>
+            <thead><tr><th>Aberto em</th><th>Chamado</th>{!UAI && <th>Tipo</th>}<th>Situação</th>{!UAI && <th>Proposta</th>}</tr></thead>
             <tbody>
               {b.chamados.map((c) => (
                 <tr key={c.id} className="clicavel" onClick={() => setAbertoId(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setAbertoId(c.id)}>
                   <td>{data(c.criadoEm)}</td>
                   <td><strong>{c.titulo}</strong><div className="mini">{c.numero} · {c.descricao}</div></td>
-                  <td><Tag cor={c.tipo === 'sob_medida' ? 'roxo' : 'cinza'}>{c.tipo === 'sob_medida' ? 'Sob medida' : 'Suporte'}</Tag></td>
+                  {!UAI && <td><Tag cor={c.tipo === 'sob_medida' ? 'roxo' : 'cinza'}>{c.tipo === 'sob_medida' ? 'Sob medida' : 'Suporte'}</Tag></td>}
                   <td><Tag cor={c.status === 'entregue' ? 'verde' : c.status === 'recusado' ? 'cinza' : c.status === 'aguardando' ? 'ambar' : 'azul'}>{statusParaQuemPediu(c)}</Tag></td>
-                  <td>{c.valorProjeto !== undefined ? `${reais(c.valorProjeto)} + ${reais(c.valorMensal ?? 0)}/mês` : '—'}</td>
+                  {!UAI && <td>{c.valorProjeto !== undefined ? `${reais(c.valorProjeto)} + ${reais(c.valorMensal ?? 0)}/mês` : '—'}</td>}
                 </tr>
               ))}
             </tbody>
@@ -402,7 +403,7 @@ export function ContratosPortal() {
   const { visivel: b } = useDados()
   return (
     <>
-      <Cabecalho titulo="Contratos e faturas" sub="Os documentos e as cobranças da sua empresa com a LN" />
+      <Cabecalho titulo={UAI ? 'Assinatura e faturas' : 'Contratos e faturas'} sub={UAI ? 'O que você assina e o que foi cobrado' : 'Os documentos e as cobranças da sua empresa com a LN'} />
       <Painel titulo="Faturas">
         {b.faturas.length === 0 ? <Vazio>Nenhuma fatura ainda.</Vazio> : (
           <ul className="lista-pessoas">
@@ -415,7 +416,7 @@ export function ContratosPortal() {
           </ul>
         )}
       </Painel>
-      <Painel titulo="Contratos">
+      <Painel titulo={UAI ? 'O que você aceitou' : 'Contratos'}>
         <table>
           <thead><tr><th>Documento</th><th>Início</th><th className="num">Valor/mês</th><th>Situação</th></tr></thead>
           <tbody>{b.contratos.map((c) => <tr key={c.id}><td>{c.titulo}</td><td>{data(c.inicio)}</td><td className="num">{c.tipo === 'mestre' ? '—' : reais(c.valorMensal * (1 - c.desconto))}</td><td><Tag cor={c.status === 'assinado' ? 'verde' : 'ambar'}>{c.status}</Tag></td></tr>)}</tbody>

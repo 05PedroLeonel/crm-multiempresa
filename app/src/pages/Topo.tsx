@@ -9,7 +9,8 @@ import { emAberto, passouDoPrazo, pertoDoPrazo, solicitanteRespondeu, NOME_STATU
 import { verbaDoMes } from '../lib/marketing'
 import { atrasada, esperaMin } from '../lib/operacao'
 import { riscoDe } from '../lib/risco'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/seed'
+import { UAI } from '../data/edicao'
 import { irPara } from './Clientes'
 
 const DIA = 86400000
@@ -74,7 +75,7 @@ export function usePendencias(): Pendencia[] {
       for (const l of banco.lgpd.filter((l) => !['concluida', 'negada'].includes(l.status) && new Date(l.prazo + 'T12:00:00').getTime() - Date.now() < 5 * DIA)) p.push({ id: l.id, titulo: `LGPD: pedido de ${l.titular}`, detalhe: `${nomeConta(l.contaId)} · prazo ${data(l.prazo)}`, tom: 'vermelho', ir: 'contratos/lgpd', app: 'contratos' })
     }
     if (acesso.pode('contratos', 'editar')) {
-      const assinar = acesso.filtrar('contratos', banco.contratos).filter((c) => c.status === 'enviado' && !(c.assinaturas ?? []).some((a) => a.papel === 'LN'))
+      const assinar = acesso.filtrar('contratos', banco.contratos).filter((c) => c.status === 'enviado' && !(c.assinaturas ?? []).some((a) => a.papel === NOME_EMPRESA))
       if (assinar.length) p.push({ id: 'assinar', titulo: `${assinar.length} contrato${assinar.length > 1 ? 's' : ''} esperando assinatura da LN`, detalhe: [...new Set(assinar.map((c) => nomeConta(c.contaId)))].join(', '), tom: 'ambar', ir: 'contratos/contratos', app: 'contratos' })
     }
     if (acesso.pode('faturas', 'editar')) {
@@ -85,10 +86,11 @@ export function usePendencias(): Pendencia[] {
       const inc = banco.incidentes.filter((i) => !i.resolvido)
       if (inc.length) p.push({ id: 'incidentes', titulo: `${inc.length} incidente${inc.length > 1 ? 's' : ''} aberto${inc.length > 1 ? 's' : ''} em agentes`, detalhe: inc.map((i) => i.descricao).slice(0, 2).join(' · '), tom: 'vermelho', ir: 'ia/incidentes', app: 'ia' })
     }
-    // Operação dos agentes. Conversa de cliente é a empresa dele que responde; aqui só o que passou de meia hora
-    if (acesso.temApp('ia') && acesso.pode('conversas', 'editar') && !usuario.admin) {
+    // Operação dos agentes. Conversa de cliente é a empresa dele que responde; aqui só o que passou de meia hora.
+    // Na uAIInvest quem responde é o próprio Atendimento.
+    if ((acesso.temApp('ia') || (UAI && acesso.temApp('atendimento'))) && acesso.pode('conversas', 'editar') && !usuario.admin) {
       const cv = banco.conversas.filter((c) => c.situacao === 'esperando' && esperaMin(c) > 30)
-      if (cv.length) p.push({ id: 'conversas', titulo: `${cv.length} ${cv.length === 1 ? 'conversa espera' : 'conversas esperam'} gente há mais de meia hora`, detalhe: [...new Set(cv.map((c) => nomeConta(c.contaId)))].join(', '), tom: 'ambar', ir: 'ia/conversas', app: 'ia' })
+      if (cv.length) p.push({ id: 'conversas', titulo: `${cv.length} ${cv.length === 1 ? 'conversa espera' : 'conversas esperam'} gente há mais de meia hora`, detalhe: [...new Set(cv.map((c) => (UAI ? c.pessoa : nomeConta(c.contaId))))].join(', '), tom: 'ambar', ir: acesso.temApp('ia') ? 'ia/conversas' : 'atendimento/conversas', app: acesso.temApp('ia') ? 'ia' : 'atendimento' })
     }
     if (acesso.temApp('ia') && acesso.pode('execucoes', 'editar')) {
       const ev = banco.eventos.filter((e) => e.situacao === 'parado')

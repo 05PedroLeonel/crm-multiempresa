@@ -1,7 +1,8 @@
 // Fatura do mês (mensalidade + implantação única + excedente) e margem por cliente e por agente.
 // O valor sai sempre do contrato e do consumo medido, nunca digitado.
 import type { Agente, Banco, Conta, ItemFatura } from '../types'
-import { META, planoPorId } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
+import { CLIENTE_TIPICO } from '../data/edicao'
 import { novoId } from './datas'
 import { custoConta, mesAno, receitaConta, somaConsumo } from './formato'
 
@@ -56,6 +57,13 @@ export function margemDaConta(b: Banco, c: Conta, desde: string) {
   const receita = receitaConta(b, c.id), custo = custoConta(b, c), suporte = suporteDaConta(b, c.id, desde).custo
   return { receita, custo, suporte, margem: receita - custo.total - suporte }
 }
+
+// O que os agentes da própria empresa gastam em 30 dias. Não tem mensalidade: entra no resultado como custo.
+export function usoProprio(b: Banco) {
+  const s = somaConsumo(b.consumo.filter((c) => c.contaId === EMPRESA_PRINCIPAL))
+  return { ia: s.ia, whats: s.whats, total: s.ia + s.whats }
+}
+export const margemTipica = () => CLIENTE_TIPICO.planos.reduce((s, id) => s + (planoPorId(id)?.margem_mes ?? 0), 0)
 
 export function margemPorAgente(b: Banco) {
   return b.agentes.filter((a) => ['ativo', 'pausado'].includes(a.status)).map((a) => {

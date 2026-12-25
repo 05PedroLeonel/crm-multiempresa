@@ -1,3 +1,4 @@
+import { UAI } from '../data/edicao'
 import { useState } from 'react'
 import { useAcesso, useDados, efetivoDe } from '../lib/store'
 import { contarAcessos } from '../lib/acessos'
@@ -109,8 +110,8 @@ function RegrasAgentes({ pode }: { pode: boolean }) {
   return (
     <Painel titulo="Agentes" acoes={pode && <button className="secundario" disabled={!mudou || !f.avisoIA.trim() || !(f.limitePadrao > 0)} onClick={() => alterar((b) => ({ ...b, config: { ...b.config, agentes: { ...f, guardaDias: b.config.agentes.guardaDias } } }), 'Regras dos agentes alteradas', `avisos em ${f.avisosFranquia.join('% e ')}%, limite padrão R$ ${f.limitePadrao}`, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>}>
       <div className="lista-regras">
-        <Regra titulo="Como o agente se apresenta" texto="Primeira frase de toda conversa. A pessoa precisa saber que fala com uma máquina e que pode pedir gente. {empresa} vira o nome do cliente."><textarea rows={2} disabled={!pode} value={f.avisoIA} aria-label="Apresentação" onChange={(e) => setF({ ...f, avisoIA: e.target.value })} /></Regra>
-        <Regra titulo="Avisar sobre a franquia em" texto="O cliente e a LN são avisados nestes dois pontos."><span className="acoes-linha">{[0, 1].map((i) => <span key={i} className="acoes-linha"><input type="number" className="curto" min={10} max={200} disabled={!pode} value={f.avisosFranquia[i]} aria-label={`Aviso ${i + 1}`} onChange={(e) => setF({ ...f, avisosFranquia: f.avisosFranquia.map((x, j) => (j === i ? Number(e.target.value) : x)) as [number, number] })} />%</span>)}</span></Regra>
+        <Regra titulo="Como o agente se apresenta" texto="Primeira frase de toda conversa. A pessoa precisa saber que fala com uma máquina e que pode pedir gente. {empresa} vira o nome da empresa."><textarea rows={2} disabled={!pode} value={f.avisoIA} aria-label="Apresentação" onChange={(e) => setF({ ...f, avisoIA: e.target.value })} /></Regra>
+        {!UAI && <Regra titulo="Avisar sobre a franquia em" texto="O cliente e a LN são avisados nestes dois pontos."><span className="acoes-linha">{[0, 1].map((i) => <span key={i} className="acoes-linha"><input type="number" className="curto" min={10} max={200} disabled={!pode} value={f.avisosFranquia[i]} aria-label={`Aviso ${i + 1}`} onChange={(e) => setF({ ...f, avisosFranquia: f.avisosFranquia.map((x, j) => (j === i ? Number(e.target.value) : x)) as [number, number] })} />%</span>)}</span></Regra>}
         <Regra titulo="Limite de gasto de um agente novo (R$ em 30 dias)" texto="Chegou no limite, ele para sozinho e chama uma pessoa. Cada agente pode ter o seu.">{n('limitePadrao', 10)}</Regra>
         <Regra titulo="Hora de suporte (R$) e horas por chamado" texto="Entram na margem de cada cliente, no Financeiro."><span className="acoes-linha">{n('horaSuporte')}{n('horasPorChamado', 0.25)}</span></Regra>
       </div>

@@ -3,6 +3,7 @@ import { ProvedorDados, useAcesso, useDados } from './lib/store'
 import { type AppId } from './lib/acessos'
 import { podePortal, NOME_PAPEL, type AcaoPortal } from './lib/permissoes'
 import { NOME_EMPRESA } from './data/seed'
+import { UAI, PORTAL } from './data/edicao'
 import { COR_EQUIPE_HEX } from './lib/formato'
 import { Avatar, Tag } from './components/ui'
 import type { Banco } from './types'
@@ -36,6 +37,7 @@ import { ConexaoMeta, ProjetosMkt, PublicosMkt, ResumoCampanhas, VerbaMkt, Visao
 import { Campanhas, Criativos, Leads } from './pages/MarketingCampanhas'
 import { PaineisDoApp } from './pages/Paineis'
 import { Desenvolvimento } from './pages/Desenvolvimento'
+import { InicioAssinante, PrivacidadeAssinante } from './pages/PortalAssinante'
 import { InicioPortal, CrmPortal, AgentesPortal, ConsumoPortal, ContratarPortal, ChamadosPortal, MembrosPortal, ContratosPortal } from './pages/Portal'
 
 function useRota() {
@@ -156,7 +158,7 @@ function Interno({ partes }: { partes: string[] }) {
         <div className="seletor-app">
           <button className="botao-apps" onClick={() => setMenuApps(!menuApps)} aria-expanded={menuApps} aria-label="Trocar de aplicativo">
             <IconeApps />
-            {app ? app.nome : ajuda ? 'Central de ajuda' : 'Início'}
+            <span>{app ? app.nome : ajuda ? 'Central de ajuda' : 'Início'}</span>
           </button>
           {menuApps && (
             <div className="menu-apps" role="menu">
@@ -226,26 +228,26 @@ const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal; se?: (b: Banc
   { id: 'consumo', nome: 'Consumo', acao: 'ver_consumo' },
   { id: 'contratar', nome: 'Contratar', acao: 'contratar' },
   { id: 'chamados', nome: 'Chamados', acao: 'abrir_chamado' },
-  { id: 'contratos', nome: 'Contratos e faturas', acao: 'ver_contratos' },
+  { id: 'contratos', nome: UAI ? 'Assinatura e faturas' : 'Contratos e faturas', acao: 'ver_contratos' },
   { id: 'membros', nome: 'Membros', acao: 'gerir_membros' },
   { id: 'privacidade', nome: 'Dados e privacidade', acao: 'privacidade' },
 ]
 
 function Portal({ partes }: { partes: string[] }) {
   const { usuario, visivel, sair, espiando, pararDeVer, usuarioReal } = useDados()
-  const areas = AREAS_PORTAL.filter((a) => (!a.acao || podePortal(usuario?.papel, a.acao)) && (!a.se || a.se(visivel)))
+  const areas = AREAS_PORTAL.filter((a) => (!PORTAL || PORTAL.includes(a.id)) && (!a.acao || podePortal(usuario?.papel, a.acao)) && (!a.se || a.se(visivel)))
   const area = areas.find((a) => a.id === partes[0]) ?? areas[0]
   const conta = visivel.contas[0]
   const pendentes = visivel.membros.filter((m) => m.status === 'pendente').length
   const esperando = visivel.conversas.filter((c) => c.situacao === 'esperando').length
   const irPara = (r: string) => ir(r)
   const paginas: Record<string, ReactElement> = {
-    inicio: <InicioPortal irPara={irPara} />,
+    inicio: UAI ? <InicioAssinante irPara={irPara} /> : <InicioPortal irPara={irPara} />,
     aprovar: <AprovarPortal />,
     conversas: <ConversasPortal key={partes[1] ?? 'lista'} abrirId={partes[1]} />,
     agenda: <AgendaPortal />,
     resultados: <ResultadosPortal />,
-    privacidade: <PrivacidadePortal />,
+    privacidade: UAI ? <PrivacidadeAssinante /> : <PrivacidadePortal />,
     crm: <CrmPortal />,
     agentes: <AgentesPortal />,
     consumo: <ConsumoPortal />,
@@ -264,9 +266,9 @@ function Portal({ partes }: { partes: string[] }) {
       )}
       <header className="topo">
         <span className="marca-topo">{conta?.nome}</span>
-        <span className="mini claro">Portal do cliente · {NOME_EMPRESA}</span>
+        <span className="mini claro">{UAI ? 'Portal do assinante' : 'Portal do cliente'} · {NOME_EMPRESA}</span>
         <div className="topo-direita">
-          <span className="nome-topo"><Avatar nome={usuario?.nome ?? ''} /> {usuario?.nome} · {usuario?.papel ? NOME_PAPEL[usuario.papel] : ''}</span>
+          <span className="nome-topo"><Avatar nome={usuario?.nome ?? ''} /> {usuario?.nome}{!UAI && usuario?.papel ? ` · ${NOME_PAPEL[usuario.papel]}` : ''}</span>
           {!espiando && <button className="secundario pequeno" onClick={sair}>Sair</button>}
         </div>
       </header>
@@ -281,7 +283,7 @@ function Portal({ partes }: { partes: string[] }) {
           ))}
         </nav>
         <main className="conteudo">
-          <div className="faixa-maquete">Maquete · você só enxerga os dados da sua empresa</div>
+          <div className="faixa-maquete">Maquete · você só enxerga os {UAI ? 'seus dados' : 'dados da sua empresa'}</div>
           {paginas[area.id]}
         </main>
       </div>

@@ -1,4 +1,5 @@
 // Exibições e painéis que já vêm prontos (do sistema), um conjunto por aplicativo.
+import { UAI } from './edicao'
 import type { AppId } from '../lib/acessos'
 import type { ComponentePainel, Condicao, Exibicao, GrupoFiltro, Painel } from '../types'
 
@@ -45,7 +46,11 @@ const painelDoAgente = () => {
   ]
 }
 
-export function exibicoesIniciais(): Exibicao[] {
+// O CRM da uAIInvest não tem estas tabelas (data/edicao.ts): a exibição e o bloco do painel saem juntos
+const FORA = UAI ? ['implantacoes', 'modelosagente', 'agendamentos', 'esperas', 'contatos', 'vendas', 'ex-ag-rascunho', 'ex-ag-franquia'] : []
+export const exibicoesIniciais = (): Exibicao[] => todasExibicoes().filter((x) => !FORA.includes(x.tabela) && !FORA.includes(x.id))
+
+function todasExibicoes(): Exibicao[] {
   return [
     ...painelDoAgente(),
     ...filasPorArea(),
@@ -138,6 +143,11 @@ function painel(id: string, nome: string, app: Painel['app'], colunas: Painel['c
 }
 
 export function paineisIniciais(): Painel[] {
+  const tem = new Set(exibicoesIniciais().map((x) => x.id))
+  return todosPaineis().map((p) => ({ ...p, componentes: p.componentes.filter((x) => !x.exibicaoId || tem.has(x.exibicaoId)) }))
+}
+
+function todosPaineis(): Painel[] {
   return [
     painel('pn-vendas-fila', 'Fila de Vendas', 'vendas', 4, [
       comp('Leads para assumir', 'ex-op-semdono', 'numero', 1),
@@ -271,7 +281,7 @@ export function paineisIniciais(): Painel[] {
       comp('Conversas esperando gente', 'ex-cv-esperando', 'numero', 1),
       comp('Incidentes sem responsável', 'ex-inc-semdono', 'numero', 1),
       comp('Erros parados', 'ex-ev-parados', 'numero', 1),
-      comp('Implantações atrasadas', 'ex-impl-atrasadas', 'numero', 1),
+      UAI ? comp('Sugestões do auditor', 'ex-av-novas', 'numero', 1) : comp('Implantações atrasadas', 'ex-impl-atrasadas', 'numero', 1),
       comp('Incidentes para assumir', 'ex-inc-semdono', 'fila', 1),
       comp('Chamados e ocorrências para assumir', 'ex-oc-ia-livres', 'fila', 1),
       comp('Chamados e ocorrências em atendimento', 'ex-oc-ia-andando', 'fila', 1),
@@ -282,19 +292,21 @@ export function paineisIniciais(): Painel[] {
       comp('Implantações comigo', 'ex-impl-minhas', 'fila', 1, { limite: 4 }),
       comp('Versões esperando publicar', 'ex-ag-rascunho', 'fila', 2, { limite: 4 }),
       comp('Incidentes comigo', 'ex-inc-meus', 'fila', 2, { limite: 4 }),
-    ], 'Incidentes, chamados técnicos, conversas, erros, sugestões do auditor e implantações'),
+    ], `Incidentes, chamados técnicos, conversas, erros${UAI ? ' e sugestões do auditor' : ', sugestões do auditor e implantações'}`),
     painel('pn-ia', 'Visão da operação de IA', 'ia', 4, [
       comp('Agentes no ar', 'ex-ag-ativos', 'numero', 1),
       comp('Respostas (30 dias)', 'ex-consumo-30', 'numero', 1, soma('respostas')),
       comp('Incidentes abertos', 'ex-inc-abertos', 'numero', 1),
-      comp('Implantações em andamento', 'ex-impl-andamento', 'numero', 1),
+      UAI ? comp('Conversas esperando gente', 'ex-cv-esperando', 'numero', 1) : comp('Implantações em andamento', 'ex-impl-andamento', 'numero', 1),
       comp('Respostas por dia', 'ex-consumo-30', 'linha', 2, { agruparPor: 'data', periodo: 'dia', ...soma('respostas') }),
       comp('Respostas por agente (30 dias)', 'ex-consumo-30', 'barras', 2, { agruparPor: 'agenteId', ...soma('respostas') }),
       comp('Agentes por modelo', 'ex-ag-todos', 'rosca', 1, { agruparPor: 'modelo' }),
-      comp('Implantações por etapa', 'ex-impl-andamento', 'barras', 1, { agruparPor: 'etapa' }),
-      comp('Perto do limite da franquia', 'ex-ag-franquia', 'lista', 2, { limite: 5 }),
+      ...(UAI ? [comp('Perto do limite de gasto', 'ex-ag-limite', 'lista', 3, { limite: 5 })] : [
+        comp('Implantações por etapa', 'ex-impl-andamento', 'barras', 1, { agruparPor: 'etapa' }),
+        comp('Perto do limite da franquia', 'ex-ag-franquia', 'lista', 2, { limite: 5 }),
+      ]),
       comp('Por que saiu do agente (30 dias)', 'ex-cv-todas', 'barras', 2, { agruparPor: 'motivo' }),
-      comp('Horários por situação (30 dias)', 'ex-hr-30', 'rosca', 2, { agruparPor: 'status' }),
+      UAI ? comp('Conversas por situação (30 dias)', 'ex-cv-todas', 'rosca', 2, { agruparPor: 'situacao' }) : comp('Horários por situação (30 dias)', 'ex-hr-30', 'rosca', 2, { agruparPor: 'status' }),
       comp('Incidentes abertos', 'ex-inc-abertos', 'lista', 4, { limite: 5 }),
     ]),
   ]

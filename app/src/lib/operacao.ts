@@ -4,7 +4,8 @@
 // Funções puras, usadas pela tela, pelo guarda (regras.ts) e pelos testes.
 // =====================================================================
 import type { Agente, Avaliacao, Banco, CasoTeste, ConfigAgente, Conversa, Fala, Implantacao, MedidaPiloto, ModeloAgente, ModeloMensagem, MotivoTransferencia, StatusAgente, VersaoAgente } from '../types'
-import { META, planoPorId } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
+import { novoChamado } from './chamados'
 import { dia, mes, novoId } from './datas'
 import { somaConsumo } from './formato'
 import { limpar, placar, procurarNaBase, rodarTestes } from './motor'
@@ -66,6 +67,9 @@ export const ehVolta = (b: Banco, v: VersaoAgente) => b.versoes.some((x) => x.id
 // ---------------------------------------------------------------------
 // Gasto e franquia
 // ---------------------------------------------------------------------
+// Agente da própria empresa (LN ou uAIInvest) não tem contrato nem plano: é custo da casa
+export const nomePlano = (a: Agente) => planoPorId(a.planoId)?.nome ?? 'Uso próprio'
+
 export function gastoDe(b: Banco, a: Agente) {
   const s = somaConsumo(b.consumo.filter((c) => c.agenteId === a.id))
   const gasto = s.ia + s.whats
@@ -145,11 +149,19 @@ const parecidas = (x: string, y: string) => { const a = new Set(limpar(x).split(
 const titularizar = (t: string) => { const x = t.replace(/[?!.]+$/, '').trim(); return x.charAt(0).toUpperCase() + x.slice(1, 60) }
 
 // Aprovar leva a sugestão para o rascunho do agente e cria o teste da mesma pergunta
-export function aprovarSugestao(b: Banco, av: Avaliacao, texto: string, quem: string): Banco {
+// Agente que roda em outro sistema não tem base aqui: aprovar abre uma ocorrência para o Técnico de IA levar o texto até lá
+export const EFEITOS_SUGESTAO: (keyof Banco)[] = ['versoes', 'testes', 'chamados']
+export function aprovarSugestao(b: Banco, av: Avaliacao, texto: string, quem: string, quemId?: string): Banco {
   const a = b.agentes.find((x) => x.id === av.agenteId)
   const atual = a && (rascunhoDe(b, a) ?? versaoNoAr(b, a))
   let nb: Banco = { ...b, avaliacoes: b.avaliacoes.map((x) => (x.id === av.id ? { ...x, situacao: 'aprovada', revisadaPor: quem } : x)) }
-  if (!a || !atual || !av.sugestao || a.externo) return nb
+  if (a?.externo && av.sugestao) {
+    const equipe = b.equipes.find((e) => e.fila?.app === 'ia')
+    if (!equipe) return nb
+    const oc = novoChamado(b, { contaId: EMPRESA_PRINCIPAL, tipo: 'interno', origem: 'interno', canal: 'interno', categoria: 'Ajuste em agente', prioridade: 'media', equipeId: equipe.id, solicitanteId: quemId, titulo: `Ensinar ao ${a.nome}: ${av.sugestao.titulo}`, descricao: `Pergunta: ${av.sugestao.pergunta}\nResposta aprovada: ${texto}` })
+    return { ...nb, chamados: [oc, ...nb.chamados] }
+  }
+  if (!a || !atual || !av.sugestao) return nb
   const item = { id: novoId('kb'), titulo: av.sugestao.titulo, texto }
   const r = atual.situacao === 'rascunho' ? atual : novoRascunho(b, a, atual, quem, 'Sugestão do auditor')
   const novo = { ...r, base: [...r.base, item] }

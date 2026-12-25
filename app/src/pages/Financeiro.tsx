@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, META, planoPorId, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, dia } from '../data/seed'
+import { CLIENTE_TIPICO } from '../data/edicao'
 import { mes } from '../lib/datas'
 import { medir, noPeriodo } from '../lib/marketing'
-import { faltaFaturar, gerarFaturas, margemPorAgente, suporteDaConta } from '../lib/cobranca'
+import { faltaFaturar, gerarFaturas, margemPorAgente, margemTipica, suporteDaConta, usoProprio } from '../lib/cobranca'
 import { TagTipo } from './Vendas'
 import { irPara } from './Clientes'
 import type { Custo, Fatura } from '../types'
@@ -38,13 +39,14 @@ export function Resultado() {
     return { x, receita, cheio: precoCheioConta(banco, x.id), custo, suporte, margem: receita - custo.total - suporte }
   }).sort((a, b) => b.receita - a.receita)
   const receita = linhas.reduce((s, l) => s + l.receita, 0)
-  const variaveis = linhas.reduce((s, l) => s + l.custo.ia + l.custo.whats + l.custo.impostos, 0)
+  const casa = usoProprio(banco)
+  const variaveis = linhas.reduce((s, l) => s + l.custo.ia + l.custo.whats + l.custo.impostos, 0) + casa.total
   const fixos = acesso.pode('custos', 'ler') ? banco.custos.reduce((s, x) => s + x.valorMensal, 0) : linhas.reduce((s, l) => s + l.custo.rateio, 0)
   // A mesma conta do Início: anúncio também sai do caixa
   const anuncios = medir(noPeriodo(banco, 30), banco.config.marketing.impostoMeta).total
   const resultado = receita - variaveis - fixos - anuncios
   const pesos = [
-    { nome: 'custos fixos', valor: fixos }, { nome: 'anúncios', valor: anuncios },
+    { nome: 'custos fixos', valor: fixos }, { nome: 'anúncios', valor: anuncios }, { nome: 'os agentes da própria LN', valor: casa.total },
     ...linhas.filter((l) => l.margem < 0).map((l) => ({ nome: `o uso da ${l.x.nome}`, valor: l.custo.ia + l.custo.whats })),
   ].sort((a, b) => b.valor - a.valor).slice(0, 2)
   const dias = [...new Set(banco.consumo.map((x) => x.data))].sort()
@@ -61,7 +63,7 @@ export function Resultado() {
         <Indicador rotulo="Anúncios" valor={<Sensivel acesso={acesso.campo('campanhas.gasto')} mascara="R$ ••••">{reais(anuncios)}</Sensivel>} detalhe="últimos 30 dias, com imposto" />
         <Indicador rotulo="Resultado" valor={ver ? reais(resultado) : 'Restrito'} tom={ver ? (resultado >= 0 ? 'bom' : 'ruim') : undefined} detalhe={ver && receita ? `${Math.round((resultado / receita) * 100)}% da receita` : undefined} />
       </div>
-      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho. O que mais pesa: {pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}. Cada novo cliente no Agente WhatsApp melhora o resultado em cerca de {reais((planoPorId('agente-whatsapp')?.margem_mes ?? 0) + (planoPorId('crm-start')?.margem_mes ?? 0))} por mês.</Aviso>}
+      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho. O que mais pesa: {pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}. Cada novo cliente no {CLIENTE_TIPICO.nome} melhora o resultado em cerca de {reais(margemTipica())} por mês.</Aviso>}
       {vCusto >= 2 && <Painel titulo="Custo diário de IA e WhatsApp (30 dias)"><Barras valores={custoDia} rotulos={dias.map(data)} formatar={reais} /></Painel>}
       <Painel titulo="Margem" className="sem-padding-tabela" acoes={<Segmentado rotulo="Margem" opcoes={[{ valor: 'conta', nome: 'Por cliente' }, { valor: 'agente', nome: 'Por agente' }]} valor={visao} onChange={setVisao} />}>
         {visao === 'conta' ? (
@@ -80,6 +82,13 @@ export function Resultado() {
                   <td className={`num ${l.margem < 0 ? 'neg' : 'pos'}`}>{ver ? reais(l.margem) : <span className="restrito">Restrito</span>}</td>
                 </tr>
               ))}
+              {casa.total > 0 && (
+                <tr>
+                  <td><strong>{NOME_EMPRESA}</strong><div className="mini">Uso próprio dos agentes: custo da casa</div></td>
+                  <td>—</td><td className="num">—</td><td className="num">—</td><td className="num">{c(casa.ia)}</td><td className="num">{c(casa.whats)}</td><td className="num">—</td>
+                  <td className="num neg">{ver ? reais(-casa.total) : <span className="restrito">Restrito</span>}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         ) : (
@@ -276,7 +285,7 @@ export function CustosFixos() {
         <Indicador rotulo="Fixos por mês" valor={reais(total)} />
         <Indicador rotulo="Variáveis (30 dias)" valor={reais(variaveis.ia + variaveis.whats)} detalhe="IA + WhatsApp" />
         <Indicador rotulo="Custo total" valor={reais(total + variaveis.ia + variaveis.whats)} />
-        <Indicador rotulo="Para empatar" valor={`${Math.ceil(total / ((planoPorId('agente-whatsapp')?.margem_mes ?? 1) + (planoPorId('crm-start')?.margem_mes ?? 0)))} clientes`} detalhe="no CRM Start + Agente WhatsApp" />
+        <Indicador rotulo="Para empatar" valor={`${Math.ceil(total / (margemTipica() || 1))} clientes`} detalhe={`no plano ${CLIENTE_TIPICO.planos.map((id) => planoPorId(id)?.nome).join(' + ')}`} />
       </div>
       <div className="duas-colunas alinhar-topo larga-esquerda">
         <Painel className="sem-padding">

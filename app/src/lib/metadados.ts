@@ -9,6 +9,7 @@ import { appDaFila } from './areas'
 import { emAberto, ligadosA, passouDoPrazo, prazoDe, sla, NOME_STATUS_PROBLEMA } from './chamados'
 import { receitaConta, somaConsumo, ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, NOME_TIPO } from './formato'
 import { PLANOS, planoPorId, EMPRESA_PRINCIPAL } from '../data/seed'
+import { escondida } from '../data/edicao'
 import { atrasada, falasDe, esperaMin, gastoDe, interessados, janela, NOME_MOTIVO, NOME_STATUS_AGENTE, rascunhoDe, tempoCurto } from './operacao'
 import { MODELOS_IA } from './modelosIA'
 import { nomeProfissional, nomeServico, quandoFalado } from './agenda'
@@ -93,7 +94,7 @@ const criadoEm = (campo: string, nome = 'Criado em'): CampoMeta => ({ id: campo,
 // Tabelas com responsável: o registro é da equipe da fila dele ou, sem fila, da equipe de quem cuida. Sem ninguém, aparece para todas.
 const daEquipeDe = (campo: 'donoId' | 'responsavelId'): TabelaMeta['daEquipe'] => (r, b, e) => (r.equipeId ? r.equipeId === e : !r[campo] || !!b.membros.find((m) => m.id === r[campo])?.equipes.includes(e))
 
-export const TABELAS_META: TabelaMeta[] = [
+const TODAS: TabelaMeta[] = [
   {
     id: 'contas', nome: 'Conta', plural: 'Contas', app: 'vendas', acesso: 'contas', descricao: 'Empresas e pessoas que são clientes ou parceiras',
     linhas: (b) => b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL), titulo: (r) => r.nome,
@@ -615,6 +616,8 @@ export const TABELAS_META: TabelaMeta[] = [
     ],
   },
 ]
+
+export const TABELAS_META: TabelaMeta[] = TODAS.filter((t) => !escondida(t.acesso)).map((t) => ({ ...t, campos: t.campos.filter((c) => c.ref !== 'modelosagente' || !escondida('modelos')) }))
 
 export const tabelaMeta = (id: string) => TABELAS_META.find((t) => t.id === id)
 export const campoMeta = (t: TabelaMeta | undefined, id: string) => t?.campos.find((c) => c.id === id)

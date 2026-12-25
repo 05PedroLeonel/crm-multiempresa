@@ -8,6 +8,9 @@
 import type { Agenda, Agendamento, Agente, Banco, CasoTeste, ConfigAgente, FerramentaId, MotivoTransferencia, ResultadoExecucao, Segmento } from '../types'
 import { agoraEm, entenderQuando, horariosLivres, nomeProfissional, nomeServico, opcoesParaConversa, podeCancelarSozinho, porqueNaoMarca, quandoFalado, somarMin, type HorarioLivre } from './agenda'
 import { novoId } from './datas'
+import { conversarFinancas, type Caixa } from './financas'
+import { conversarPesquisa } from './pesquisa'
+import { limpar } from './texto'
 import { custoTokens, PRECO_WHATS } from './modelosIA'
 
 export interface EstadoConversa {
@@ -18,6 +21,7 @@ export interface EstadoConversa {
   reservaId?: string
   agendamentoId?: string
   remarcando?: boolean
+  caixa?: Caixa // o que o Agente Financeiro já anotou nesta conversa de teste
 }
 
 export interface RespostaMotor {
@@ -33,7 +37,7 @@ export interface RespostaMotor {
 
 export interface QuemFala { conversaId?: string; pessoa?: string; telefone?: string; agora?: Date }
 
-export const limpar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export { limpar }
 
 // ---------- Procurar na base ----------
 const IGUAIS: Record<string, string> = {}
@@ -125,6 +129,16 @@ export function responder(b: Banco, agente: Agente, cfg: ConfigAgente, estado: E
   if (agenda && cfg.ferramentas.includes('marcar_horario') && (estado.passo || /(marcar|agendar|horario livre|tem vaga|tem horario|encaixe|remarcar|desmarcar|cancelar|confirm)/.test(t))) {
     const r = conversarAgenda(b, agenda, novo, texto, quem)
     if (r) return r.motivo ? passar(r.motivo, r.textos[0], r.porque, r.ferramentas) : fechar(r)
+  }
+  // Financeiro: a IA entende, o código soma
+  if (cfg.ferramentas.includes('lancar_financeiro')) {
+    const r = conversarFinancas(estado.caixa ?? { itens: [] }, texto, agoraEm('America/Sao_Paulo', quem.agora).slice(0, 10))
+    if (r) return fechar({ textos: [r.texto], resultado: r.recusou ? 'recusada' : 'respondida', ferramentas: r.recusou ? [] : ['lancar_financeiro'], porque: r.porque, estado: { caixa: r.caixa } })
+  }
+  // Pesquisa: lê as fontes, cruza com os temas e sempre diz de onde veio
+  if (cfg.ferramentas.includes('pesquisar_fontes')) {
+    const r = conversarPesquisa(cfg, texto)
+    if (r) return fechar({ textos: [r.texto], resultado: r.recusou ? 'recusada' : 'respondida', ferramentas: r.recusou ? [] : ['pesquisar_fontes'], porque: r.porque })
   }
   // 4. O que está na base
   const achou = procurarNaBase(cfg, texto)

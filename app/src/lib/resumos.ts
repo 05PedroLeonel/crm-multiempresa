@@ -8,9 +8,11 @@
 import type { Banco } from '../types'
 import type { AcessoCampo, AppId, CampoId, Privilegio, TabelaId } from './acessos'
 import type { Ponto } from '../components/graficos'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/seed'
+import { escondida } from '../data/edicao'
+import { usoProprio } from './cobranca'
 import { dia, diasAte } from './datas'
-import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, custoConta, numero, reais, receitaConta, somaConsumo } from './formato'
+import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, custoConta, numero, plural, reais, receitaConta, somaConsumo } from './formato'
 import { analisar, caminho, leadsNoPeriodo, medir, noPeriodo, verbaDoMes } from './marketing'
 import { chaveData } from './exibicoes'
 import { emAberto, passouDoPrazo, sla } from './chamados'
@@ -40,7 +42,7 @@ export interface ResumoArea {
 export const DA_AREA: Record<AppId, string> = { vendas: 'de Vendas', marketing: 'do Marketing', atendimento: 'do Atendimento', contratos: 'de Contratos', financeiro: 'do Financeiro', ia: 'da Operação de IA', acessos: 'de Acessos' }
 export const NOME_AREA: Record<AppId, string> = { vendas: 'Vendas', marketing: 'Marketing', atendimento: 'Atendimento', contratos: 'Contratos', financeiro: 'Financeiro', ia: 'Operação de IA', acessos: 'Acessos' }
 
-const pl = (n: number, um: string, varios: string) => `${numero(n)} ${n === 1 ? um : varios}`
+const pl = plural
 const soma = <T,>(l: T[], f: (x: T) => number) => l.reduce((s, x) => s + f(x), 0)
 const RESTRITO = 'Restrito'
 
@@ -142,7 +144,7 @@ function contratos(b: Banco, L: Leitor): ResumoArea {
   const assinados = ct.filter((c) => c.status === 'assinado')
   const comContrato = new Set(assinados.filter((c) => c.tipo === 'mestre').map((c) => c.contaId)).size
   const esperando = ct.filter((c) => c.status === 'enviado')
-  const faltaLN = esperando.filter((c) => !(c.assinaturas ?? []).some((a) => a.papel === 'LN'))
+  const faltaLN = esperando.filter((c) => !(c.assinaturas ?? []).some((a) => a.papel === NOME_EMPRESA))
   const vencem = assinados.filter((c) => c.fim && (diasAte(c.fim) ?? 999) >= 0 && (diasAte(c.fim) ?? 999) <= 90)
   const urgentes = vencem.filter((c) => !c.renovacaoAutomatica && (diasAte(c.fim) ?? 99) <= 30)
   const lgpd = L.ve('lgpd') ? b.lgpd.filter((l) => !['concluida', 'negada'].includes(l.status)) : []
@@ -175,8 +177,9 @@ export function contasDoMes(b: Banco) {
   const contas = b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL)
   const custos = contas.map((c) => custoConta(b, c))
   const receita = soma(contas, (c) => receitaConta(b, c.id))
-  const ia = soma(custos, (c) => c.ia)
-  const whats = soma(custos, (c) => c.whats)
+  const casa = usoProprio(b) // agentes da própria empresa
+  const ia = soma(custos, (c) => c.ia) + casa.ia
+  const whats = soma(custos, (c) => c.whats) + casa.whats
   const impostos = soma(custos, (c) => c.impostos)
   const fixos = soma(b.custos, (c) => c.valorMensal)
   const anuncios = medir(noPeriodo(b, 30), b.config.marketing.impostoMeta).total
@@ -233,6 +236,7 @@ function ia(b: Banco, L: Leitor): ResumoArea {
       { rotulo: 'Agentes no ar', valor: String(ativos.length), detalhe: `${ag.length - ativos.length} fora do ar ou em preparação` },
       { rotulo: 'Resolvido sem pessoa', valor: uso.conversas ? `${Math.round(uso.pctResolvidas)}%` : '—', detalhe: `${numero(uso.conversas)} conversas em 30 dias` },
       { rotulo: 'Incidentes abertos', valor: L.ve('incidentes') ? String(inc.length) : RESTRITO, detalhe: L.ve('incidentes') ? `${incSemDono.length} sem responsável` : undefined, tom: inc.length ? 'ruim' : 'bom' },
+      escondida('implantacoes') ? { rotulo: 'Erros parados', valor: L.ve('execucoes') ? String(parados.length) : RESTRITO, detalhe: 'tentaram várias vezes e não foram', tom: parados.length ? 'ruim' : 'bom' } :
       { rotulo: 'Implantações andando', valor: L.ve('implantacoes') ? String(impl.length) : RESTRITO, detalhe: L.ve('implantacoes') && atrasadas.length ? `${atrasadas.length} fora do prazo` : undefined },
     ],
     graficos: [

@@ -4,6 +4,8 @@ import { NOME_PAPEL } from '../lib/permissoes'
 import { equipeDeAcesso } from '../lib/areas'
 import { Aviso, Avatar } from '../components/ui'
 import { NOME_EMPRESA, EMPRESA_PRINCIPAL } from '../data/seed'
+import { OFERTAS, OUTRA, UAI } from '../data/edicao'
+import { assinaturaDe } from '../lib/formato'
 
 type Tela = 'entrar' | 'escolha' | 'interno' | 'cliente' | 'cliente-novo' | 'convite' | 'enviado'
 
@@ -28,7 +30,7 @@ export function Entrada() {
               </button>
               <button className="escolha cliente" onClick={voltar('cliente')}>
                 <strong>Sou cliente</strong>
-                <span>Quero contratar, ou minha empresa já usa a {NOME_EMPRESA}.</span>
+                <span>{UAI ? 'Quero assinar, ou já faço parte de um grupo parceiro.' : `Quero contratar, ou minha empresa já usa a ${NOME_EMPRESA}.`}</span>
               </button>
             </div>
             <button className="texto" onClick={voltar('entrar')}>Já tenho cadastro</button>
@@ -41,11 +43,11 @@ export function Entrada() {
             <div className="escolhas">
               <button className="escolha cliente" onClick={voltar('cliente-novo')}>
                 <strong>Quero conhecer ou contratar</strong>
-                <span>Crio a conta da minha empresa (ou a minha, se for pessoa) e já entro.</span>
+                <span>{UAI ? 'Crio a minha conta e já entro.' : 'Crio a conta da minha empresa (ou a minha, se for pessoa) e já entro.'}</span>
               </button>
               <button className="escolha cliente" onClick={voltar('convite')}>
-                <strong>Minha empresa já usa</strong>
-                <span>Tenho o código de convite que recebi de alguém da minha empresa.</span>
+                <strong>{UAI ? 'Recebi um convite' : 'Minha empresa já usa'}</strong>
+                <span>{UAI ? 'Tenho o código que recebi de um grupo parceiro.' : 'Tenho o código de convite que recebi de alguém da minha empresa.'}</span>
               </button>
             </div>
             <button className="texto" onClick={voltar('escolha')}>‹ Voltar</button>
@@ -61,8 +63,9 @@ export function Entrada() {
           </>
         )}
         <Aviso>
-          <strong>Maquete:</strong> aqui não tem senha. Na versão real, quem trabalha na {NOME_EMPRESA} entra com a conta Microsoft ou Google da empresa (como o Dynamics na BHS), e cliente entra com e-mail e um link de acesso, com verificação em duas etapas. Depois do primeiro acesso, o aparelho fica lembrado e a pessoa entra direto.
+          <strong>Maquete:</strong> aqui não tem senha. Na versão real, quem trabalha na {NOME_EMPRESA} entra com a conta Microsoft ou Google da empresa, e cliente entra com e-mail e um link de acesso, com verificação em duas etapas. Depois do primeiro acesso, o aparelho fica lembrado e a pessoa entra direto.
         </Aviso>
+        <p className="centro mini">Este é o CRM da {NOME_EMPRESA}. O da {OUTRA.nome} é igual, com banco e equipe separados. <a href={OUTRA.endereco}>Abrir o CRM da {OUTRA.nome}</a></p>
       </div>
     </div>
   )
@@ -109,12 +112,12 @@ function Entrar({ irCadastro }: { irCadastro: () => void }) {
                 </button>
               ))}
             </div>
-            <h3>Clientes</h3>
+            <h3>{UAI ? 'Assinantes' : 'Clientes'}</h3>
             <div className="perfis">
               {clientes.map((m) => (
                 <button key={m.id} className="perfil cliente" onClick={() => entrarComo(m.id)}>
                   <Avatar nome={m.nome} cor="#0F6E56" />
-                  <span><strong>{m.nome}</strong><span>{banco.contas.find((c) => c.id === m.contaId)?.nome} · {m.papel ? NOME_PAPEL[m.papel] : ''}</span></span>
+                  <span><strong>{m.nome}</strong><span>{UAI ? assinaturaDe(banco, m.contaId) || 'Grupo parceiro, em negociação' : `${banco.contas.find((c) => c.id === m.contaId)?.nome} · ${m.papel ? NOME_PAPEL[m.papel] : ''}`}</span></span>
                 </button>
               ))}
             </div>
@@ -164,7 +167,7 @@ function CadastroInterno({ voltar, pronto }: { voltar: () => void; pronto: (msg:
 
 function CadastroCliente({ voltar }: { voltar: () => void }) {
   const { cadastrarCliente } = useDados()
-  const [f, setF] = useState({ tipo: 'cliente' as 'cliente' | 'direto', nome: '', email: '', telefone: '', empresa: '', interesse: '' })
+  const [f, setF] = useState({ tipo: (UAI ? 'direto' : 'cliente') as 'cliente' | 'direto', nome: '', email: '', telefone: '', empresa: '', interesse: '' })
   const [aceite, setAceite] = useState(false)
   const [erro, setErro] = useState('')
   function enviar(e: FormEvent) {
@@ -191,11 +194,7 @@ function CadastroCliente({ voltar }: { voltar: () => void }) {
         <label className="campo">O que você procura
           <select value={f.interesse} onChange={(e) => setF({ ...f, interesse: e.target.value })}>
             <option value="">Ainda não sei</option>
-            <option value="Atendimento no WhatsApp">Atendimento no WhatsApp</option>
-            <option value="Agente para o site">Agente para o site</option>
-            <option value="Automação de processos">Automação de processos</option>
-            <option value="Site novo">Site novo</option>
-            <option value="Algo sob medida">Algo sob medida</option>
+            {OFERTAS.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         </label>
         <label className="check"><input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} /> Li e aceito os termos de uso e a política de privacidade.</label>
@@ -221,8 +220,8 @@ function Convite({ voltar, pronto }: { voltar: () => void; pronto: (msg: string)
   }
   return (
     <>
-      <h2>Minha empresa já usa</h2>
-      <p className="sub">Peça o código de convite ao administrador da sua empresa. Exemplo para testar: <code>CBV-4M9Q</code></p>
+      <h2>{UAI ? 'Recebi um convite' : 'Minha empresa já usa'}</h2>
+      <p className="sub">Peça o código de convite ao administrador {UAI ? 'do grupo' : 'da sua empresa'}. Exemplo para testar: <code>{banco.contas.find((c) => c.tipo === (UAI ? 'parceiro' : 'cliente'))?.codigoConvite}</code></p>
       <form className="form-coluna" onSubmit={enviar}>
         <label className="campo">Código de convite<input value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value.toUpperCase() })} placeholder="ABC-1234" required /></label>
         <label className="campo">Seu nome<input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required /></label>
