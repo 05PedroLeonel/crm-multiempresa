@@ -13,8 +13,10 @@ import { agentesUai } from './seedUai'
 // Endereço público de RSS. Os outros a pessoa acrescenta na base do agente de pesquisa, separados por ponto e vírgula
 const FONTE = 'https://agenciabrasil.ebc.com.br/rss/economia/feed.xml'
 
-// Na uAIInvest, a pesquisa começa pausada: é a que gasta sozinha. O limite de cada um (em R$ por mês) cabe no teto de US$ 10 dela
-const COMECO_UAI = (id: string) => ({ limiteGasto: 55, ...(id === 'ag-pesquisa' ? { status: 'pausado' as const, pausadoPor: 'ln' as const } : {}) })
+// A pesquisa começa pausada nos dois CRMs: é a única que gasta sozinha. Para ligar, abra o agente e clique em "Voltar a funcionar"
+const COMECO = (id: string) => (['ag-pesquisa', 'ag-ln-pesquisa'].includes(id) ? { status: 'pausado' as const, pausadoPor: 'ln' as const } : {})
+// Na uAIInvest, o limite de cada um (em R$ por mês) cabe no teto de US$ 10 dela
+const LIMITE = UAI ? { limiteGasto: 55 } : {}
 
 export const bancoVazio = (): Banco => ({
   versao: VERSAO_BANCO, contas: [], equipes: [], membros: [], oportunidades: [], contratos: [], agentes: [], consumo: [], chamados: [], problemas: [], faturas: [], contatos: [], vendas: [], auditoria: [],
@@ -26,7 +28,7 @@ export const bancoVazio = (): Banco => ({
 
 export function bancoLimpo(): Banco {
   const b = bancoVazio()
-  const agentes = (UAI ? agentesUai() : agentesIniciais().filter((a) => a.contaId === EMPRESA_PRINCIPAL)).map((a) => ({ ...a, chave: novaChave(), ultimoSinal: undefined, ...(UAI ? COMECO_UAI(a.id) : {}) }))
+  const agentes = (UAI ? agentesUai() : agentesIniciais().filter((a) => a.contaId === EMPRESA_PRINCIPAL)).map((a) => ({ ...a, chave: novaChave(), ultimoSinal: undefined, ...LIMITE, ...COMECO(a.id) }))
   const meus = new Set(agentes.map((a) => a.id))
   return {
     ...b, agentes, equipes: EQUIPES, exibicoes: exibicoesIniciais(), paineis: paineisIniciais(), fornecedores: fornecedoresIniciais(),

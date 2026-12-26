@@ -61,6 +61,7 @@ certo((await new Navegador().pedir('/api/primeiro', { nome: 'Outro', email: 'out
 await chefe.abrir()
 certo(chefe.banco.membros.length === 1 && chefe.banco.contas.length === 1 && chefe.banco.conversas.length === 0, 'começar limpo não traz cliente inventado')
 certo(chefe.banco.equipes.length === 9 && chefe.banco.agentes.length === 3, 'começar limpo traz as equipes e os agentes da casa')
+certo(chefe.banco.agentes.every((a) => (a.status === 'pausado') === /pesquisa/.test(a.id)), 'só o de pesquisa começa em pausa: ele é o único que gasta sozinho')
 const inicial = bancoInicial()
 await x.estado.trocarTudo({ ...inicial, membros: inicial.membros.map((m) => (m.id === 'u-pedro' ? { ...m, email: 'chefe@teste.com' } : m)), config: { ...inicial.config, politicas: { ...inicial.config.politicas, doisFatores: false } } })
 await chefe.abrir()
