@@ -1310,3 +1310,12 @@ fieldset.sem-borda { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (max-width: 560px) {
   .portal .topo > .mini { display: none; }
 }
+
+/* Coluna nunca é empurrada pelo que tem dentro: tabela larga rola na própria caixa */
+.duas-colunas > *, .funil > *, .grade-3 > *, .grade-painel > * { min-width: 0; }
+@media (max-width: 860px) {
+  .duas-colunas, .duas-colunas.larga-esquerda, .duas-colunas.inicio-geral, .funil, .escolhas, .grade-3 { grid-template-columns: minmax(0, 1fr); }
+  .comp-numero-valor { font-size: 23px; }
+  .indicador strong { font-size: 20px; overflow-wrap: anywhere; }
+}
+@media (max-width: 860px) { .estado-conexao { flex-wrap: wrap; } }

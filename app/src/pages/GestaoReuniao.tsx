@@ -51,7 +51,7 @@ function Pauta({ r, mudar }: { r: Reuniao; mudar: (p: ItemPauta[]) => void }) {
   const eu = usuario!.id, dois = PRIVADAS.includes(r.tipo), p = daPauta(r), [texto, setTexto] = useState('')
   const cheio = dois && r.donoId === eu && p.lider.length >= MAXIMO_LIDER
   const por = () => { mudar([...r.pauta, novoItem(texto, eu)]); setTexto('') }
-  const Lista = ({ itens }: { itens: ItemPauta[] }) => (
+  const lista = (itens: ItemPauta[]) => (
     <ul className="lista-pauta">{itens.map((i) => <li key={i.id} className={i.visto ? 'visto' : ''}>
       <input type="checkbox" checked={!!i.visto} disabled={r.donoId !== eu && i.quem !== eu} aria-label={`Conversado: ${i.texto}`} onChange={(e) => mudar(r.pauta.map((x) => (x.id === i.id ? { ...x, visto: e.target.checked } : x)))} />
       <span>{i.texto}{!dois && <span className="mini"> {primeiroNome(banco, i.quem)}</span>}</span>
@@ -62,10 +62,10 @@ function Pauta({ r, mudar }: { r: Reuniao; mudar: (p: ItemPauta[]) => void }) {
     <Painel titulo="Pauta" className="pauta">
       {dois ? (
         <div className="duas-colunas alinhar-topo">
-          <div><h3 className="sem-topo">Primeiro, o que {r.donoId === eu ? primeiroNome(banco, r.pessoas[0]) : 'você'} trouxe</h3>{p.pessoa.length ? <Lista itens={p.pessoa} /> : <p className="mini">{r.donoId === eu ? 'Ainda nada. Lembre a pessoa de pôr os assuntos dela aqui antes da conversa.' : 'Ponha aqui o que você quer conversar. A primeira metade do tempo é sua.'}</p>}</div>
-          <div><h3 className="sem-topo">Depois, o que {r.donoId === eu ? 'você' : primeiroNome(banco, r.donoId)} leva <span className="contagem">{p.lider.length} de {MAXIMO_LIDER}</span></h3>{p.lider.length ? <Lista itens={p.lider} /> : <p className="mini">Nada ainda.</p>}</div>
+          <div><h3 className="sem-topo">Primeiro, o que {r.donoId === eu ? primeiroNome(banco, r.pessoas[0]) : 'você'} trouxe</h3>{p.pessoa.length ? lista(p.pessoa) : <p className="mini">{r.donoId === eu ? 'Ainda nada. Lembre a pessoa de pôr os assuntos dela aqui antes da conversa.' : 'Ponha aqui o que você quer conversar. A primeira metade do tempo é sua.'}</p>}</div>
+          <div><h3 className="sem-topo">Depois, o que {r.donoId === eu ? 'você' : primeiroNome(banco, r.donoId)} leva <span className="contagem">{p.lider.length} de {MAXIMO_LIDER}</span></h3>{p.lider.length ? lista(p.lider) : <p className="mini">Nada ainda.</p>}</div>
         </div>
-      ) : r.pauta.length ? <Lista itens={r.pauta} /> : <Vazio>Nenhum assunto ainda.</Vazio>}
+      ) : r.pauta.length ? lista(r.pauta) : <Vazio>Nenhum assunto ainda.</Vazio>}
       {participa(r, eu) && (cheio ? <p className="mini">Você já leva três assuntos. Tire um para pôr outro: conversa com assunto demais vira cobrança.</p> : <form className="form-linha espaco-topo" onSubmit={(e) => { e.preventDefault(); por() }}><input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pôr um assunto na pauta" aria-label="Pôr um assunto na pauta" /><button className="secundario" disabled={!texto.trim()}>Pôr na pauta</button></form>)}
     </Painel>
   )
