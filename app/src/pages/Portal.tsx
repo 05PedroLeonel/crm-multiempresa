@@ -4,7 +4,7 @@ import { novoChamado } from '../lib/chamados'
 import { EQUIPE_N1 } from '../lib/areas'
 import { ConversaSolicitante, statusParaQuemPediu } from './Chamado'
 import { podePortal, NOME_PAPEL, DESCRICAO_PAPEL, PAPEIS_CLIENTE } from '../lib/permissoes'
-import { reais, numero, somaConsumo, data, mesAno, NOME_TIPO, tokensCurto } from '../lib/formato'
+import { reais, numero, somaConsumo, consumo30, data, diasDoUso, mesAno, NOME_TIPO, tokensCurto } from '../lib/formato'
 import { COR_STATUS_AGENTE, franquiaDe, NOME_STATUS_AGENTE, resultadosDe } from '../lib/operacao'
 import { SITUACAO_MODELO } from '../data/modelosAgente'
 import { BarraUso, nomeCanal } from './Agentes'
@@ -194,9 +194,8 @@ export function AgentesPortal() {
 
 export function ConsumoPortal() {
   const { visivel: b } = useDados()
-  const total = somaConsumo(b.consumo)
-  const dias = [...new Set(b.consumo.map((c) => c.data))].sort()
-  const porDia = dias.map((d) => b.consumo.filter((c) => c.data === d).reduce((s, c) => s + c.respostas, 0))
+  const uso30 = consumo30(b), total = somaConsumo(uso30), dias = diasDoUso(uso30)
+  const porDia = dias.map((d) => uso30.filter((c) => c.data === d).reduce((s, c) => s + c.respostas, 0))
   return (
     <>
       <Cabecalho titulo="Consumo" sub="Quanto os seus agentes trabalharam nos últimos 30 dias" />

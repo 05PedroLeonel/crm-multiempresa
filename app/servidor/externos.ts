@@ -5,7 +5,7 @@ import type { Agente, Banco, Conta, Conversa, Execucao, FerramentaId, Incidente,
 import { EMPRESA_PRINCIPAL } from '../src/data/base'
 import { auditar } from '../src/lib/cadastros'
 import { dia, novoId } from '../src/lib/datas'
-import { PRECO_WHATS } from '../src/lib/modelosIA'
+import { nomeDaApi, PRECO_WHATS } from '../src/lib/modelosIA'
 import { falasDe, gastoDe, mudarConversa, NOME_MOTIVO, novaFala, somarNoDia } from '../src/lib/operacao'
 import { FERRAMENTAS } from '../src/data/modelosAgente'
 import { custoDe, type Modelo } from './agentes/config'
@@ -76,7 +76,7 @@ export function rotasDosExternos(s: Servidor, estado: Estado, db: Banda) {
     if (partes && (soma('entrada') !== entrada || soma('cache') !== cache || soma('saida') !== saida)) throw erro('A soma das partes não bate com os totais.')
     const custo = custoDe(partes ?? [{ modelo: modeloDe(modelo), entrada, cache, gravado: 0, saida }]) + mensagens * PRECO_WHATS
     const e: Execucao = {
-      id: novoId('exe'), chaveUnica: chave, contaId: a.contaId, agenteId: a.id, conversaId: typeof c.conversa === 'string' ? codigo(a, c.conversa) : undefined, quando: new Date().toISOString(), versao: num(c, 'versao', 100_000), modelo: modeloDe(modelo), tokensEntrada: entrada, tokensCache: cache, tokensSaida: saida,
+      id: novoId('exe'), chaveUnica: chave, contaId: a.contaId, agenteId: a.id, conversaId: typeof c.conversa === 'string' ? codigo(a, c.conversa) : undefined, quando: new Date().toISOString(), versao: num(c, 'versao', 100_000), modelo: modeloDe(modelo), modeloNome: nomeDaApi(modelo), tokensEntrada: entrada, tokensCache: cache, tokensSaida: saida,
       mensagensWhats: mensagens, custo, duracaoMs: num(c, 'duracao_ms'), resultado: um(c, 'resultado', ['respondida', 'transferida', 'recusada', 'erro'] as const satisfies ResultadoExecucao[]), ferramentas: Array.isArray(c.ferramentas) ? FERRAMENTAS.filter((f) => (c.ferramentas as unknown[]).includes(f.id)).map((f): FerramentaId => f.id) : [],
     }
     const r = await gravar(a, `exe:${chave}`, (b) => ({ banco: somarNoDia({ ...b, execucoes: [e, ...b.execucoes] }, e), resposta: true }))

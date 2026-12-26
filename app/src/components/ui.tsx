@@ -58,7 +58,7 @@ export function Vazio({ children }: { children: ReactNode }) {
 }
 
 export function Barras({ valores, rotulos, formatar }: { valores: number[]; rotulos: string[]; formatar: (v: number) => string }) {
-  const max = Math.max(1, ...valores)
+  const max = Math.max(0, ...valores) || 1
   return (
     <div className="barras" role="img" aria-label="Gráfico de barras por dia">
       {valores.map((v, i) => (

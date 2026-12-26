@@ -8,6 +8,8 @@ export const MODELOS_IA = [
   { id: 'sonnet', nome: M.sonnet.nome, quando: 'Agente com ferramentas e pesquisa.' },
 ]
 export const nomeModelo = (id: string) => MODELOS_IA.find((x) => x.id === id)?.nome ?? id
+/** "claude-sonnet-5-5" vira "Claude Sonnet 5.5". */
+export const nomeDaApi = (id: string) => { const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{6,})?$/); return m ? `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id }
 
 const DOLAR = planosJson.meta.dolar
 export const PRECO_WHATS = planosJson.meta.whatsapp_brl

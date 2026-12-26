@@ -197,6 +197,7 @@ export interface Execucao {
   quando: string
   versao: number
   modelo: string
+  modeloNome?: string // agente de outro sistema: a versão que ele usou, que pode não ser a nossa
   tokensEntrada: number
   tokensCache: number
   tokensSaida: number

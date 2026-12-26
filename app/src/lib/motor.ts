@@ -5,6 +5,7 @@
 // vale igual nos dois são as travas em volta: limite de gasto, pausa, saída para
 // uma pessoa, texto do cliente tratado como dado e ferramentas conferidas pelo código.
 // =====================================================================
+import { consumo30 } from './formato'
 import type { Agenda, Agendamento, Agente, Banco, CasoTeste, ConfigAgente, FerramentaId, MotivoTransferencia, ResultadoExecucao, Segmento } from '../types'
 import { agoraEm, entenderQuando, horariosLivres, nomeProfissional, nomeServico, opcoesParaConversa, podeCancelarSozinho, porqueNaoMarca, quandoFalado, somarMin, type HorarioLivre } from './agenda'
 import { novoId } from './datas'
@@ -87,7 +88,7 @@ export const SENSIVEL: Partial<Record<Segmento, { quando: RegExp; diz: string }>
 const SIM = /^\s*(sim|pode|confirm|isso|ok|certo|claro|fechado|quero|perfeito|beleza|blz|👍)/
 const NAO = /^\s*(nao|n\b|outro|nenhum|cancela|deixa)/
 
-const gasto = (b: Banco, a: Agente) => b.consumo.filter((c) => c.agenteId === a.id).reduce((s, c) => s + c.custoIA + c.custoWhats, 0)
+const gasto = (b: Banco, a: Agente) => consumo30(b).filter((c) => c.agenteId === a.id).reduce((s, c) => s + c.custoIA + c.custoWhats, 0)
 
 export function responder(b: Banco, agente: Agente, cfg: ConfigAgente, estado: EstadoConversa, texto: string, quem: QuemFala = {}): RespostaMotor {
   const t = limpar(texto)

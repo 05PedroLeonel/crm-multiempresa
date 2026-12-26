@@ -5,6 +5,7 @@ import { bancoInicial } from '../src/data/seed'
 import { agoraEm, conflito, dataFalada, entenderQuando, horariosLivres, ocupa, porqueNaoMarca, quemEspera, somarDias, somarMin } from '../src/lib/agenda'
 import { excedenteDoMes, faltaFaturar, gerarFaturas, itensDaFatura, totalItens } from '../src/lib/cobranca'
 import { dia, mes } from '../src/lib/datas'
+import { custoConta, diasDoUso } from '../src/lib/formato'
 import { responder, rodarTestes, type EstadoConversa } from '../src/lib/motor'
 import { aprovarSugestao, auditar, colocarNoAr, franquiaDe, gastoDe, janela, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr, publicar, rascunhoDe, testesDe, versaoNoAr, versoesDe, voltarPara } from '../src/lib/operacao'
 import * as R from '../src/lib/regras'
@@ -218,6 +219,11 @@ certo(responder(B, ag('ag-lima-triagem'), versaoNoAr(B, ag('ag-lima-triagem'))!,
   const com = (respostas: number, custoIA = 0): Banco => ({ ...B, consumo: [{ ...modelo, data: dia(0), respostas, custoIA, custoWhats: 0 }] })
   certo([790, 800, 999, 1000].map((n) => franquiaDe(com(n), a).aviso).join() === '0,1,1,2', 'os avisos de franquia não saem em 80% e 100%')
   certo(!gastoDe(com(1, a.limiteGasto - 0.01), a).parou && gastoDe(com(1, a.limiteGasto), a).parou, 'o limite de gasto não para o agente na hora certa')
+  // O consumo guarda meses. Uma conta "em 30 dias" não pode somar o que passou disso, senão o agente para sozinho sem ter chegado no limite
+  const linha = { ...modelo, custoIA: a.limiteGasto, custoWhats: 0, respostas: 500 }, antigo: Banco = { ...B, consumo: [{ ...linha, id: 'v', data: dia(30) }, { ...linha, id: 'n', data: dia(29), custoIA: 1 }] }
+  certo(gastoDe(antigo, a).gasto === 1 && !gastoDe(antigo, a).parou, 'o limite de gasto somou o que passou de 30 dias')
+  certo(custoConta(antigo, B.contas.find((c) => c.id === a.contaId)!).ia === 1, 'o custo do cliente somou o que passou de 30 dias')
+  certo(diasDoUso([{ data: dia(3) }]).length === 14 && diasDoUso([{ data: dia(90) }]).length === 30 && diasDoUso([]).at(-1) === dia(0), 'os dias do gráfico vão até hoje, de 14 a 30')
 }
 
 // =====================================================================

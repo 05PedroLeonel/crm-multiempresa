@@ -83,7 +83,7 @@ export function Execucoes({ abrirId }: { abrirId?: string } = {}) {
             <dl className="ficha-dados compacta">
               <dt>Quando</dt><dd>{dataHora(x.quando)}</dd>
               <dt>Resultado</dt><dd><Tag cor={RESULTADO[x.resultado][1]}>{RESULTADO[x.resultado][0]}</Tag></dd>
-              <dt>{x.versao ? 'Versão e modelo' : 'Modelo'}</dt><dd>{x.versao ? `v${x.versao}, ` : ''}{nomeModelo(x.modelo)}</dd>
+              <dt>{x.versao ? 'Versão e modelo' : 'Modelo'}</dt><dd>{x.versao ? `v${x.versao}, ` : ''}{x.modeloNome ?? (banco.agentes.find((a) => a.id === x.agenteId)?.externo ? nomeModelo(x.modelo).replace(/ [\d.]+$/, '') : nomeModelo(x.modelo))}</dd>
               <dt>Tokens</dt><dd>{numero(x.tokensEntrada)} de entrada ({numero(x.tokensCache)} do cache), {numero(x.tokensSaida)} de saída</dd>
               <dt>Mensagens no WhatsApp</dt><dd>{x.mensagensWhats}</dd>
               <dt>Custo</dt><dd><Sensivel acesso={custo} mascara="R$ ••••">{reaisFino(x.custo)}</Sensivel></dd>

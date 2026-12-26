@@ -1,5 +1,5 @@
 import { useAcesso, useDados } from '../lib/store'
-import { reais, reaisFino, numero, tokensCurto, somaConsumo, data } from '../lib/formato'
+import { reais, reaisFino, numero, tokensCurto, somaConsumo, consumo30, data, diasDoUso } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Sensivel, Tag } from '../components/ui'
 import { META, PLANOS } from '../data/base'
 import { UAI } from '../data/edicao'
@@ -75,10 +75,10 @@ export function ConsumoInterno() {
   const { banco } = useDados()
   const acesso = useAcesso()
   const custo = acesso.campo('consumo.custo')
-  const linhas = acesso.filtrar('consumo', banco.consumo.map((c) => ({ ...c })))
+  const linhas = acesso.filtrar('consumo', consumo30(banco).map((c) => ({ ...c })))
   const agentes = acesso.filtrar('agentes', banco.agentes)
   const total = somaConsumo(linhas)
-  const dias = [...new Set(linhas.map((c) => c.data))].sort()
+  const dias = diasDoUso(linhas)
   const porDia = dias.map((d) => linhas.filter((c) => c.data === d).reduce((s, c) => s + c.respostas, 0))
   const fmt = (v: number) => <Sensivel acesso={custo} mascara="R$ ••••">{reais(v)}</Sensivel>
   return (

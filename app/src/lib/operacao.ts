@@ -9,7 +9,7 @@ import { novoChamado } from './chamados'
 import { dia, isoLocal, mes, novoId } from './datas'
 import { PRECO_WHATS } from './modelosIA'
 import { igual } from './igual'
-import { somaConsumo } from './formato'
+import { consumo30, somaConsumo } from './formato'
 import { limpar, placar, procurarNaBase, rodarTestes, type LinhaTeste, type RespostaMotor } from './motor'
 import { metricasAgenda } from './agenda'
 
@@ -89,7 +89,7 @@ export const ehVolta = (b: Banco, v: VersaoAgente) => b.versoes.some((x) => x.id
 export const nomePlano = (a: Agente) => planoPorId(a.planoId)?.nome ?? 'Uso próprio'
 
 export function gastoDe(b: Banco, a: Agente) {
-  const s = somaConsumo(b.consumo.filter((c) => c.agenteId === a.id))
+  const s = somaConsumo(consumo30(b).filter((c) => c.agenteId === a.id))
   const gasto = s.ia + s.whats
   return { gasto, pct: a.limiteGasto ? (gasto / a.limiteGasto) * 100 : 0, parou: a.limiteGasto > 0 && gasto >= a.limiteGasto }
 }
@@ -275,7 +275,7 @@ export function andamentoPiloto(b: Banco, i: Implantacao): number {
 // ---------------------------------------------------------------------
 export const MINUTOS_POR_CONVERSA = 6 // suposição: quanto uma pessoa gastaria em cada conversa
 export function resultadosDe(b: Banco, contaId: string, dias = 30) {
-  const desde = dia(dias)
+  const desde = dia(dias - 1) // contando hoje
   const uso = somaUso(b, (c) => c.contaId === contaId && c.data >= desde)
   const agenda = metricasAgenda(b.agendamentos.filter((a) => a.contaId === contaId && a.inicio.slice(0, 10) >= desde && a.inicio.slice(0, 10) <= dia(0)))
   const vendas = b.vendas.filter((v) => v.contaId === contaId && v.data >= desde && b.agentes.some((a) => a.contaId === contaId && a.nome === v.registradaPor))
@@ -283,7 +283,7 @@ export function resultadosDe(b: Banco, contaId: string, dias = 30) {
 }
 
 // Como os agentes estão trabalhando: vem do resumo diário que cada agente manda
-export function somaUso(b: Banco, quais: (c: Banco['consumo'][number]) => boolean) {
+export function somaUso(b: Pick<Banco, 'consumo'>, quais: (c: Banco['consumo'][number]) => boolean) {
   const l = b.consumo.filter(quais)
   const t = (f: (c: Banco['consumo'][number]) => number) => l.reduce((s, c) => s + f(c), 0)
   const respostas = t((c) => c.respostas), conversas = t((c) => c.conversas), resolvidas = t((c) => c.resolvidas), custo = t((c) => c.custoIA + c.custoWhats)

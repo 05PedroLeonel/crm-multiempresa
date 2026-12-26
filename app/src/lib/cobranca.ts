@@ -4,7 +4,7 @@ import type { Agente, Banco, Conta, ItemFatura } from '../types'
 import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/base'
 import { CLIENTE_TIPICO } from '../data/edicao'
 import { novoId } from './datas'
-import { custoConta, mesAno, receitaConta, somaConsumo } from './formato'
+import { consumo30, custoConta, mesAno, receitaConta, somaConsumo } from './formato'
 
 const centavos = (v: number) => Math.round(v * 100) / 100
 export const totalItens = (l: ItemFatura[]) => centavos(l.reduce((s, i) => s + i.valor, 0))
@@ -60,7 +60,7 @@ export function margemDaConta(b: Banco, c: Conta, desde: string) {
 
 // O que os agentes da própria empresa gastam em 30 dias. Não tem mensalidade: entra no resultado como custo.
 export function usoProprio(b: Banco) {
-  const s = somaConsumo(b.consumo.filter((c) => c.contaId === EMPRESA_PRINCIPAL))
+  const s = somaConsumo(consumo30(b).filter((c) => c.contaId === EMPRESA_PRINCIPAL))
   return { ia: s.ia, whats: s.whats, total: s.ia + s.whats }
 }
 export const margemTipica = () => CLIENTE_TIPICO.planos.reduce((s, id) => s + (planoPorId(id)?.margem_mes ?? 0), 0)
@@ -69,7 +69,7 @@ export function margemPorAgente(b: Banco) {
   return b.agentes.filter((a) => ['ativo', 'pausado'].includes(a.status)).map((a) => {
     const ct = b.contratos.find((c) => c.id === a.contratoId)
     const receita = ct && ct.status === 'assinado' ? ct.valorMensal * (1 - ct.desconto) : 0
-    const s = somaConsumo(b.consumo.filter((c) => c.agenteId === a.id))
+    const s = somaConsumo(consumo30(b).filter((c) => c.agenteId === a.id))
     const servidor = planoPorId(a.planoId)?.rateio_plataforma ?? 0
     const impostos = receita * META.imposto_taxas
     return { a, receita, ia: s.ia, whats: s.whats, servidor, impostos, margem: receita - s.ia - s.whats - servidor - impostos }

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useDados, novoId } from '../lib/store'
 import { podePortal } from '../lib/permissoes'
-import { data, dataHora, numero, reais } from '../lib/formato'
+import { consumo30, data, dataHora, diasDoUso, numero, reais } from '../lib/formato'
 import { dia, isoLocal } from '../lib/datas'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, Vazio } from '../components/ui'
 import { TesteConversa } from '../components/conversa'
@@ -34,8 +34,8 @@ export function ResultadosPortal() {
   const { visivel: b, usuario } = useDados()
   if (!usuario) return null
   const r = resultadosDe(b, usuario.contaId)
-  const dias = [...new Set(b.consumo.map((c) => c.data))].sort()
-  const porDia = dias.map((d) => b.consumo.filter((c) => c.data === d).reduce((s, c) => s + c.resolvidas, 0))
+  const uso30 = consumo30(b), dias = diasDoUso(uso30)
+  const porDia = dias.map((d) => uso30.filter((c) => c.data === d).reduce((s, c) => s + c.resolvidas, 0))
   return (
     <>
       <Cabecalho titulo="Resultados" sub="O que os agentes fizeram pela sua empresa nos últimos 30 dias" />

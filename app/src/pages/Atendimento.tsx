@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { mascarar } from '../lib/acessos'
-import { data, somaConsumo, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX, plural } from '../lib/formato'
+import { data, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX, plural } from '../lib/formato'
 import { emAberto, novoChamado, passouDoPrazo, pertoDoPrazo, prazoDe, sla, COLUNAS_QUADRO } from '../lib/chamados'
 import { abrirChamado, appDaFila, nomeEquipe, CATEGORIAS_EXTERNAS, EQUIPE_N1 } from '../lib/areas'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, planoPorId, dia } from '../data/base'
+import { franquiaDe } from '../lib/operacao'
+import { EMPRESA_PRINCIPAL, dia } from '../data/base'
 import { nomeCliente, nomeSolicitante, NOME_CANAL, TagPrioridade, TagSla } from './Chamado'
 import { irPara } from './Clientes'
 import type { Artigo, Chamado } from '../types'
@@ -36,7 +37,7 @@ export function PainelAtendimento() {
   const resolvidos = todos.filter((c) => c.status === 'entregue')
   const noPrazo = resolvidos.filter((c) => sla(c, banco.config).solucao === 'cumprido').length
   const esperando = origem !== 'interno' && acesso.pode('membrosclientes', 'ler') ? banco.membros.filter((m) => m.tipo === 'cliente' && m.status === 'pendente') : []
-  const noLimite = origem !== 'interno' && acesso.pode('agentes', 'ler') ? banco.agentes.filter((a) => { const f = planoPorId(a.planoId)?.respostas_incluidas ?? 0; return f > 0 && somaConsumo(banco.consumo.filter((c) => c.agenteId === a.id)).respostas / f > 0.85 }) : []
+  const noLimite = origem !== 'interno' && acesso.pode('agentes', 'ler') ? banco.agentes.filter((a) => franquiaDe(banco, a).pct > 85) : []
   const nomeConta = (id: string) => (id === EMPRESA_PRINCIPAL ? 'Interno' : nomeCliente(banco, id))
   const doChamado = (c: Chamado, t: string, tom: string) => ({ k: c.id, t: `${t}: ${c.titulo}`, d: `${c.numero} · ${nomeConta(c.contaId)} · ${prazoDe(c, banco.config).texto}`, tom, ir: () => abrirChamado(c.id) })
 

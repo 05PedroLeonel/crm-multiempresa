@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, data, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
+import { reais, consumo30, data, diasDoUso, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
 import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, dia } from '../data/base'
 import { CLIENTE_TIPICO } from '../data/edicao'
@@ -48,9 +48,9 @@ export function Resultado() {
   const pesos = [
     { nome: 'custos fixos', valor: fixos }, { nome: 'anúncios', valor: anuncios }, { nome: 'os agentes da própria LN', valor: casa.total },
     ...linhas.filter((l) => l.margem < 0).map((l) => ({ nome: `o uso da ${l.x.nome}`, valor: l.custo.ia + l.custo.whats })),
-  ].sort((a, b) => b.valor - a.valor).slice(0, 2)
-  const dias = [...new Set(banco.consumo.map((x) => x.data))].sort()
-  const custoDia = dias.map((d) => banco.consumo.filter((x) => x.data === d).reduce((s, x) => s + x.custoIA + x.custoWhats, 0))
+  ].filter((x) => x.valor >= 0.01).sort((a, b) => b.valor - a.valor).slice(0, 2)
+  const uso30 = consumo30(banco), dias = diasDoUso(uso30)
+  const custoDia = dias.map((d) => uso30.filter((x) => x.data === d).reduce((s, x) => s + x.custoIA + x.custoWhats, 0))
   const ver = vValor >= 2 && vCusto >= 2
 
   return (
@@ -63,7 +63,7 @@ export function Resultado() {
         <Indicador rotulo="Anúncios" valor={<Sensivel acesso={acesso.campo('campanhas.gasto')} mascara="R$ ••••">{reais(anuncios)}</Sensivel>} detalhe="últimos 30 dias, com imposto" />
         <Indicador rotulo="Resultado" valor={ver ? reais(resultado) : 'Restrito'} tom={ver ? (resultado >= 0 ? 'bom' : 'ruim') : undefined} detalhe={ver && receita ? `${Math.round((resultado / receita) * 100)}% da receita` : undefined} />
       </div>
-      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho. O que mais pesa: {pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}. Cada novo cliente no {CLIENTE_TIPICO.nome} melhora o resultado em cerca de {reais(margemTipica())} por mês.</Aviso>}
+      {ver && resultado < 0 && <Aviso tom="alerta">O mês fecha no vermelho.{pesos.length > 0 && ` O que mais pesa: ${pesos.map((x) => `${x.nome} (${reais(x.valor)})`).join(' e ')}.`} Cada novo cliente no {CLIENTE_TIPICO.nome} melhora o resultado em cerca de {reais(margemTipica())} por mês.</Aviso>}
       {vCusto >= 2 && <Painel titulo="Custo diário de IA e WhatsApp (30 dias)"><Barras valores={custoDia} rotulos={dias.map(data)} formatar={reais} /></Painel>}
       <Painel titulo="Margem" className="sem-padding-tabela" acoes={<Segmentado rotulo="Margem" opcoes={[{ valor: 'conta', nome: 'Por cliente' }, { valor: 'agente', nome: 'Por agente' }]} valor={visao} onChange={setVisao} />}>
         {visao === 'conta' ? (
@@ -266,7 +266,7 @@ export function CustosFixos() {
   const [novo, setNovo] = useState(false)
   const [f, setF] = useState({ descricao: '', categoria: 'ferramenta' as Custo['categoria'], valor: '' })
   const total = banco.custos.reduce((s, x) => s + x.valorMensal, 0)
-  const variaveis = somaConsumo(banco.consumo)
+  const variaveis = somaConsumo(consumo30(banco))
   const porCat = (Object.keys(NOME_CATEGORIA) as Custo['categoria'][]).map((c) => ({ c, v: banco.custos.filter((x) => x.categoria === c).reduce((s, x) => s + x.valorMensal, 0) })).filter((x) => x.v > 0)
 
   function criar() {

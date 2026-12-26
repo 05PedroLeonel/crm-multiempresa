@@ -102,7 +102,7 @@ export class Servidor {
   private async arquivo(req: IncomingMessage, res: ServerResponse, caminho: string) {
     let pedido: string
     try { pedido = normalize(decodeURIComponent(caminho)) } catch { return this.mandar(req, res, 400, 'Endereço inválido.') }
-    const nome = caminho === '/' ? 'index.html' : caminho.startsWith('/conversar/') ? 'conversar.html' : pedido.replace(/^[/\\]+/, '')
+    const nome = caminho === '/' ? 'index.html' : caminho === '/favicon.ico' ? 'favicon.svg' : caminho.startsWith('/conversar/') ? 'conversar.html' : pedido.replace(/^[/\\]+/, '')
     const alvo = join(this.pasta, nome)
     if (!alvo.startsWith(this.pasta + sep) || !TIPOS[extname(alvo)] || !(await stat(alvo).then((s) => s.isFile(), () => false))) return this.mandar(req, res, 404, 'Página não encontrada.')
     let dados: Buffer | string = await readFile(alvo)

@@ -24,7 +24,7 @@ export function ConversasLN({ abrirId }: { abrirId?: string }) {
   return (
     <>
       <Cabecalho titulo="Conversas dos agentes" sub={UAI ? 'O que os assinantes escreveram para os agentes' : 'O que as pessoas escreveram para os agentes de cada cliente'} />
-      <Aviso tom="alerta">{UAI ? 'Conversas dos assinantes (LGPD). Abra só para resolver um problema ou para responder quem pediu uma pessoa.' : 'Conversas dos clientes dos nossos clientes (LGPD). Abra só para resolver um problema. Quem costuma responder é a empresa do cliente, pelo portal.'}</Aviso>
+      <Aviso tom="alerta">{UAI ? 'Conversas dos assinantes (LGPD). Abra só para resolver um problema. O texto das mensagens fica guardado no aplicativo.' : 'Conversas dos clientes dos nossos clientes (LGPD). Abra só para resolver um problema. Quem costuma responder é a empresa do cliente, pelo portal.'}</Aviso>
       <ListaConversas banco={banco} lista={lista} abrirId={abrirId} comCliente={!UAI} podeAtender={acesso.pode('conversas', 'editar')} telefone={acesso.campo('dadosclientes.telefone')} />
     </>
   )
@@ -56,7 +56,7 @@ export function ListaConversas({ banco, lista, abrirId, comCliente, podeAtender,
           return (
             <button key={c.id} className="linha-item" onClick={() => setAberta(c.id)}>
               <span className={`marca-tom ${c.situacao === 'esperando' ? (espera > 30 ? 'vermelho' : 'ambar') : c.situacao === 'pessoa' ? 'azul' : ''}`} />
-              <span className="linha-principal"><strong>{c.pessoa} {c.motivo && c.situacao !== 'encerrada' && <Tag cor="ambar">{NOME_MOTIVO[c.motivo]}</Tag>}</strong><span className="mini corta">{falas[falas.length - 1]?.texto}</span></span>
+              <span className="linha-principal"><strong>{c.pessoa} {c.motivo && c.situacao !== 'encerrada' && <Tag cor="ambar">{NOME_MOTIVO[c.motivo]}</Tag>}</strong><span className="mini corta">{falas[falas.length - 1]?.texto}</span><span className="mini so-celular">{[comCliente && nomeConta(banco, c.contaId), banco.agentes.find((a) => a.id === c.agenteId)?.nome, SITUACAO[c.situacao], c.situacao === 'esperando' ? `há ${tempoCurto(espera)}` : dataHora(c.ultimaEm)].filter(Boolean).join(' · ')}</span></span>
               <span className="mini ultimo">{comCliente && <>{nomeConta(banco, c.contaId)}<br /></>}{banco.agentes.find((a) => a.id === c.agenteId)?.nome}</span>
               <span className="ultimo"><Tag cor={COR[c.situacao]}>{SITUACAO[c.situacao]}</Tag><span className="mini bloco">{c.situacao === 'esperando' ? `há ${tempoCurto(espera)}` : dataHora(c.ultimaEm)}</span></span>
             </button>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, numero, dataHora, plural, somaConsumo } from '../lib/formato'
+import { reais, numero, consumo30, dataHora, plural, somaConsumo } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { atrasada, franquiaDe, gastoDe, nomeConta, somaUso } from '../lib/operacao'
 import { escondida } from '../data/edicao'
@@ -26,8 +26,8 @@ export function SaudeAgentes() {
     const f = franquiaDe(banco, a), g = gastoDe(banco, a)
     return { a, abertos, f, g, uso: f.incluidas ? f.pct : g.pct, saude: a.status !== 'ativo' || g.parou ? 'parado' : abertos > 0 || g.pct >= 80 ? 'atencao' : 'ok' }
   })
-  const total = somaConsumo(banco.consumo.filter((c) => agentes.some((a) => a.id === c.agenteId)))
-  const uso = somaUso(banco, (c) => agentes.some((a) => a.id === c.agenteId))
+  const uso30 = consumo30(banco).filter((c) => agentes.some((a) => a.id === c.agenteId)), total = somaConsumo(uso30)
+  const uso = somaUso({ consumo: uso30 }, () => true)
   const incAbertos = acesso.pode('incidentes', 'ler') ? banco.incidentes.filter((i) => !i.resolvido && agentes.some((a) => a.id === i.agenteId)) : []
   const implantando = acesso.pode('implantacoes', 'ler') ? banco.implantacoes.filter((i) => i.etapa !== 'publicado') : []
   const franquia = linhas.filter((l) => l.f.aviso > 0), limite = linhas.filter((l) => l.g.pct >= 80)

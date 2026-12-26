@@ -2,7 +2,7 @@
 // Tudo é conta feita com o que está no CRM, sem IA. A IA entra só para arrumar anotações, e uma pessoa confere.
 import type { Banco, Cobertura, Combinado, Iniciativa, ItemPauta, Membro, PlanoPessoa, Reuniao, TipoReuniao } from '../types'
 import { dia, diasAte, isoLocal, novoId } from './datas'
-import { data, plural } from './formato'
+import { consumo30, data, plural } from './formato'
 import { emAberto, passouDoPrazo } from './chamados'
 import { nivelQ, type Quem } from './quem'
 import { riscoDe } from './risco'
@@ -108,7 +108,7 @@ export function pautaPronta(b: Banco, r: Reuniao, areas: { nome: string; frase: 
     if (cob.length && r.tipo === 'carreira') blocos.push({ titulo: 'Só ela sabe fazer', dica: 'Boa hora para ensinar alguém.', fatos: cob.map((c) => ({ texto: c.oque, ir: 'gestao/pessoas' })) })
   } else if (r.tipo === 'cliente' && r.clienteId) {
     const c = b.contas.find((x) => x.id === r.clienteId), abertos = b.chamados.filter((x) => x.contaId === r.clienteId && emAberto(x)), risco = c && riscoDe(b, c), vence = b.contratos.filter((x) => x.contaId === r.clienteId && x.status === 'assinado' && x.fim && (diasAte(x.fim) ?? 999) <= 90 && (diasAte(x.fim) ?? -1) >= 0)
-    const consumo = b.consumo.filter((x) => x.contaId === r.clienteId), conversas = consumo.reduce((s, x) => s + x.conversas, 0), resolvidas = consumo.reduce((s, x) => s + x.resolvidas, 0)
+    const consumo = consumo30(b).filter((x) => x.contaId === r.clienteId), conversas = consumo.reduce((s, x) => s + x.conversas, 0), resolvidas = consumo.reduce((s, x) => s + x.resolvidas, 0)
     blocos.push(com, { titulo: 'O que entregamos', fatos: [...(conversas ? [{ texto: `${plural(conversas, 'conversa', 'conversas')} em 30 dias, ${Math.round((resolvidas / conversas) * 100)}% resolvidas pelo agente`, tom: 'bom' as const }] : []), ...b.implantacoes.filter((i) => i.contaId === r.clienteId && i.etapa !== 'publicado').map((i) => ({ texto: `Implantação andando: ${i.titulo}, prazo ${data(i.prazo).slice(0, 5)}`, ir: `ia/implantacoes/${i.id}` }))] },
       { titulo: 'O que pede cuidado', fatos: [...(risco ? risco.sinais.map((m) => ({ texto: m, tom: 'ruim' as const })) : []), ...abertos.slice(0, 5).map((x) => ({ texto: `Pedido aberto: ${x.titulo}`, ir: `atendimento/fila/${x.id}`, tom: passouDoPrazo(x, b.config) ? 'ruim' as const : undefined })), ...vence.map((x) => ({ texto: `Contrato vence em ${data(x.fim!)}${x.renovacaoAutomatica ? ', renova sozinho' : ''}`, ir: 'contratos/renovacoes' }))] })
   } else {

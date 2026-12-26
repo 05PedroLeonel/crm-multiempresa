@@ -1,6 +1,7 @@
 import type { Banco, Conta, StatusChamado, TipoConta } from '../types'
 import { META, planoPorId } from '../data/base'
 import { UAI } from '../data/edicao'
+import { dia } from './datas'
 import { privado, VALOR_ESCONDIDO } from './privado'
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -49,9 +50,17 @@ export function precoCheioConta(b: Banco, contaId: string) {
   return b.contratos.filter((c) => c.contaId === contaId && c.status === 'assinado').reduce((s, c) => s + c.valorMensal, 0)
 }
 
+// O consumo guarda meses, por causa das faturas. Toda conta "em 30 dias" usa só isto, contando hoje.
+export const consumo30 = (b: Pick<Banco, 'consumo'>) => { const de = dia(29); return b.consumo.filter((c) => c.data >= de) }
+// Os dias de um gráfico de uso: do primeiro registro até hoje, no mínimo 14. Dia parado aparece vazio.
+export function diasDoUso(linhas: { data: string }[]) {
+  const primeiro = linhas.reduce((m, c) => (c.data < m ? c.data : m), dia(13))
+  return Array.from({ length: 30 }, (_, i) => dia(29 - i)).filter((d) => d >= primeiro)
+}
+
 // Custo dos últimos 30 dias: IA + WhatsApp + parte da plataforma + impostos sobre o que foi cobrado
 export function custoConta(b: Banco, conta: Conta) {
-  const consumo = b.consumo.filter((c) => c.contaId === conta.id)
+  const consumo = consumo30(b).filter((c) => c.contaId === conta.id)
   const ia = consumo.reduce((s, c) => s + c.custoIA, 0)
   const whats = consumo.reduce((s, c) => s + c.custoWhats, 0)
   const rateio = b.contratos

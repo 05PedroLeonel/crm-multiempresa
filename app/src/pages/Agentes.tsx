@@ -1,7 +1,7 @@
 // Agentes de cada cliente: configuração, base, versões, testes, uso, limite e integração.
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, numero, data, dataHora, somaConsumo } from '../lib/formato'
+import { reais, numero, consumo30, data, dataHora, diasDoUso, somaConsumo } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { TesteConversa } from '../components/conversa'
 import { FERRAMENTAS, nomeFerramenta } from '../data/modelosAgente'
@@ -277,10 +277,10 @@ function Uso({ a }: { a: Agente }) {
   const custo = acesso.campo('consumo.custo')
   const pode = acesso.pode('agentes', 'editar', a)
   const [limite, setLimite] = useState(String(a.limiteGasto))
-  const fr = franquiaDe(banco, a), g = gastoDe(banco, a), u = somaUso(banco, (c) => c.agenteId === a.id)
-  const s = somaConsumo(banco.consumo.filter((c) => c.agenteId === a.id))
-  const dias = [...new Set(banco.consumo.filter((c) => c.agenteId === a.id).map((c) => c.data))].sort().slice(-14)
-  const porDia = dias.map((d) => banco.consumo.filter((c) => c.agenteId === a.id && c.data === d).reduce((t, c) => t + c.respostas, 0))
+  const fr = franquiaDe(banco, a), g = gastoDe(banco, a), uso30 = consumo30(banco).filter((c) => c.agenteId === a.id), u = somaUso({ consumo: uso30 }, () => true)
+  const s = somaConsumo(uso30)
+  const dias = uso30.length ? diasDoUso(uso30).slice(-14) : []
+  const porDia = dias.map((d) => uso30.filter((c) => c.data === d).reduce((t, c) => t + c.respostas, 0))
   const max = Math.max(1, ...porDia)
   const status = (m: Partial<Agente>, acao: string) => alterar((b) => ({ ...b, agentes: b.agentes.map((x) => (x.id === a.id ? { ...x, ...m } : x)) }), acao, `${a.nome}: ${nomeConta(banco, a.contaId)}`, a.contaId)
   const valor = Number(limite.replace(',', '.'))
@@ -387,7 +387,7 @@ function DeOutroSistema({ a }: { a: Agente }) {
       {erro && <p className="erro" role="alert">{erro}</p>}
       {trocou && <Aviso tom="alerta">A chave antiga parou de valer. Atualize no cofre de segredos do servidor do agente.</Aviso>}
       <h3>O que ele manda depois de cada resposta</h3>
-      <pre className="codigo">{JSON.stringify({ chave_unica: ultimas?.chaveUnica ?? 'a mesma de novo não conta duas vezes', conversa: ultimas?.conversaId ?? 'cv-123', versao: a.versao || 1, modelo: nomeModelo(a.modelo), tokens_entrada: ultimas?.tokensEntrada ?? 4300, tokens_cache: ultimas?.tokensCache ?? 3200, tokens_saida: ultimas?.tokensSaida ?? 430, mensagens_whatsapp: ultimas?.mensagensWhats ?? 1, duracao_ms: ultimas?.duracaoMs ?? 1800, resultado: ultimas?.resultado ?? 'respondida' }, null, 2)}</pre>
+      <pre className="codigo">{JSON.stringify({ chave_unica: ultimas?.chaveUnica ?? 'a mesma de novo não conta duas vezes', conversa: ultimas?.conversaId ?? 'cv-123', modelo: 'claude-haiku-5-5', tokens_entrada: ultimas?.tokensEntrada ?? 4300, tokens_cache: ultimas?.tokensCache ?? 3200, tokens_saida: ultimas?.tokensSaida ?? 430, mensagens_whatsapp: ultimas?.mensagensWhats ?? 1, duracao_ms: ultimas?.duracaoMs ?? 1800, resultado: ultimas?.resultado ?? 'respondida' }, null, 2)}</pre>
       <p className="mini">A empresa não vai no aviso: o CRM descobre pela chave. Assim um agente nunca escreve na conta de outro. O formato completo está em docs/contrato-integracao.md.</p>
     </>
   )

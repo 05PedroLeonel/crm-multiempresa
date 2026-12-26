@@ -269,6 +269,7 @@ if (!UAI) {
   const ex = { chave_unica: 'e1', conversa: '5531', versao: 3, modelo: 'claude-sonnet-5-6', tokens_entrada: 4000, tokens_cache: 3000, tokens_saida: 300, mensagens_whatsapp: 1, duracao_ms: 1500, resultado: 'respondida', ferramentas: ['consultar_agenda', 'inventada'] }
   const exAntes = x.estado.banco.execucoes.length
   igual((await pedir('/api/agente/execucao', ex, '', com)).repetida, false, 'registra a execução'); igual((await pedir('/api/agente/execucao', ex, '', com)).repetida, true, 'sem contar duas vezes')
+  igual(x.estado.banco.execucoes[0].modeloNome, 'Claude Sonnet 5.6', 'guarda o modelo que o outro sistema usou')
   certo(x.estado.banco.execucoes.length === exAntes + 1 && x.estado.banco.execucoes[0].custo > 0 && x.estado.banco.execucoes[0].ferramentas.length === 1, 'o custo quem calcula é o CRM')
   igual((await pedir('/api/agente/execucao', { ...ex, chave_unica: 'e2', tokens_cache: 9999 }, '', com)).status, 400, 'conta que não fecha é recusada')
   await pedir('/api/agente/pessoa', { conversa: '5531', motivo: 'pediu_pessoa', resumo: 'Quer trocar o cartão' }, '', com)

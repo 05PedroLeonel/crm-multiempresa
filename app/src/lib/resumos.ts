@@ -12,7 +12,7 @@ import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/base'
 import { escondida } from '../data/edicao'
 import { usoProprio } from './cobranca'
 import { dia, diasAte } from './datas'
-import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, custoConta, numero, plural, reais, receitaConta, somaConsumo } from './formato'
+import { ETAPAS_OPORTUNIDADE, NOME_STATUS_CHAMADO, consumo30, custoConta, numero, plural, reais, receitaConta, somaConsumo } from './formato'
 import { analisar, caminho, leadsNoPeriodo, medir, noPeriodo, verbaDoMes } from './marketing'
 import { chaveData } from './exibicoes'
 import { emAberto, passouDoPrazo, sla } from './chamados'
@@ -223,14 +223,14 @@ function financeiro(b: Banco, L: Leitor): ResumoArea {
 function ia(b: Banco, L: Leitor): ResumoArea {
   const ag = L.lista('agentes', b.agentes)
   const ativos = ag.filter((a) => a.status === 'ativo')
-  const consumo = b.consumo.filter((c) => ag.some((a) => a.id === c.agenteId))
+  const consumo = consumo30(b).filter((c) => ag.some((a) => a.id === c.agenteId))
   const respostas = somaConsumo(consumo).respostas
   const inc = L.ve('incidentes') ? b.incidentes.filter((i) => !i.resolvido && ag.some((a) => a.id === i.agenteId)) : []
   const incSemDono = inc.filter((i) => !i.responsavelId)
   const impl = L.ve('implantacoes') ? b.implantacoes.filter((i) => i.etapa !== 'publicado') : []
   const noLimite = ativos.filter((a) => franquiaDe(b, a).aviso > 0), passou = noLimite.filter((a) => franquiaDe(b, a).aviso === 2)
   const gastando = ativos.filter((a) => gastoDe(b, a).pct >= 80)
-  const uso = somaUso(b, (c) => ag.some((a) => a.id === c.agenteId))
+  const uso = somaUso({ consumo }, () => true)
   const parados = L.ve('execucoes') ? b.eventos.filter((e) => e.situacao === 'parado') : []
   const atrasadas = impl.filter(atrasada)
   const sugestoes = L.ve('avaliacoes') ? b.avaliacoes.filter((a) => a.situacao === 'nova' && a.sugestao) : []
@@ -246,7 +246,7 @@ function ia(b: Banco, L: Leitor): ResumoArea {
     ],
     graficos: [
       { titulo: 'Respostas por dia', tipo: 'linha', dados: porDia(consumo, (c) => c.data, (c) => c.respostas) },
-      { titulo: 'Respostas por agente (30 dias)', tipo: 'barras', dados: ag.map((a) => ({ chave: a.id, rotulo: a.nome, valor: somaConsumo(b.consumo.filter((c) => c.agenteId === a.id)).respostas })).sort((x, y) => y.valor - x.valor).slice(0, 7) },
+      { titulo: 'Respostas por agente (30 dias)', tipo: 'barras', dados: ag.map((a) => ({ chave: a.id, rotulo: a.nome, valor: somaConsumo(consumo.filter((c) => c.agenteId === a.id)).respostas })).sort((x, y) => y.valor - x.valor).slice(0, 7) },
     ],
     atencao: [
       ...(incSemDono.length ? [{ id: 'i-inc', app: 'ia' as const, texto: `${pl(incSemDono.length, 'incidente', 'incidentes')} sem ninguém olhando`, detalhe: L.nomes('incidentes') ? incSemDono[0].descricao : 'falha em agente de cliente', tom: 'vermelho' as const, ir: 'ia/paineis' }] : []),
