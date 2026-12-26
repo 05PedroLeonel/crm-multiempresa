@@ -1,4 +1,4 @@
-:root { --tinta: #14231d; --texto: #1d2320; --suave: #5d6762; --linha: #dde2df; --fundo: #f3f5f4; --meu: #17624a; font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; color: var(--texto); background: var(--fundo); }
+:root { --tinta: #10291f; --texto: #1d2320; --suave: #5d6762; --linha: #dde2df; --fundo: #f3f5f4; --meu: #17624a; font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; color: var(--texto); background: var(--fundo); }
 * { box-sizing: border-box; }
 body { margin: 0; }
 #conversa { height: 100dvh; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; background: #fff; border-inline: 1px solid var(--linha); }
