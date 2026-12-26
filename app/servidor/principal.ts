@@ -17,6 +17,7 @@ import { rotasDosAgentes } from './rotasAgentes'
 import { rotasDaGestao, Vigia } from './gestao'
 import { abrirCofre, iguais } from './seguranca'
 import { copiaDoDia, rotasDoSistema } from './sistema'
+import { umaJanelaSo } from './trava'
 
 export const aqui = dirname(fileURLToPath(import.meta.url))
 process.env.TZ ||= 'America/Sao_Paulo' // "hoje" é o dia de quem usa, não o do computador do Google
@@ -35,7 +36,9 @@ export function lerOpcoes(env = process.env): Opcoes {
 
 export async function ligar(o: Opcoes) {
   if (!o.local && !o.mestra) throw new Error('Na internet, a CHAVE_MESTRA é obrigatória. Crie o segredo antes de publicar.')
-  const db = await abrirBanco({ endereco: o.banco, pasta: join(o.pasta, 'banco') })
+  if (!o.local && !o.banco) throw new Error('Na internet, o BANCO é obrigatório: o disco do Google é apagado quando o programa reinicia.')
+  const soltar = o.banco || o.pasta.startsWith('memory://') ? () => {} : await umaJanelaSo(o.pasta, o.porta)
+  const db = await abrirBanco({ endereco: o.banco, pasta: join(o.pasta, 'banco') }).catch((e: Error) => { soltar(); throw e })
   const estado = new Estado(db, bancoVazio())
   await estado.carregar()
   const cofre = abrirCofre(o.mestra, o.pasta)
@@ -64,6 +67,6 @@ export async function ligar(o: Opcoes) {
   const aberto = await s.abrir(o.porta, o.endereco)
   return {
     db, estado, contas, cofre, agentes, pesquisa, vigia, rotinas,
-    fechar: async () => { clearInterval(cuidar); clearInterval(diario); clearInterval(rotina); clearTimeout(primeira); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar() },
+    fechar: async () => { clearInterval(cuidar); clearInterval(diario); clearInterval(rotina); clearTimeout(primeira); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar(); soltar() },
   }
 }

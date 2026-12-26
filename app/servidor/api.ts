@@ -1,4 +1,5 @@
 // As rotas do CRM. Cada uma diz quem pode chamar; o que muda dado passa sempre por mudancas.ts.
+import { EDICAO } from '../src/data/edicao'
 import type { Banco, Membro } from '../src/types'
 import { EMPRESA_PRINCIPAL } from '../src/data/base'
 import { auditar } from '../src/lib/cadastros'
@@ -22,7 +23,7 @@ export function rotas(s: Servidor, estado: Estado, contas: Contas, nasceu: () =>
   }
   const meu = (f: (eu: Membro, p: Pedido) => unknown) => async (p: Pedido) => f(await contas.quem(p), p) // sem exigir duas etapas: é onde a pessoa liga
 
-  s.rota('GET', '/api/saude', () => ({ ok: true, pronto: estado.pronto }), { livre: true })
+  s.rota('GET', '/api/saude', () => ({ ok: true, crm: EDICAO, pronto: estado.pronto }), { livre: true })
   s.rota('GET', '/api/ola', () => contas.ola())
   s.rota('POST', '/api/primeiro', async (p) => { const r = await contas.primeiro(p); await nasceu(); return r })
   s.rota('POST', '/api/entrar', (p) => contas.entrar(p))

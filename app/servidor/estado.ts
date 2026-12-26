@@ -2,7 +2,7 @@
 // Uma gravação por vez, na ordem em que chegaram. Se outro servidor gravou no meio, recarrega antes.
 import type { Banco } from '../src/types'
 import { envios, type Envio, type Linha, type Lista } from '../src/lib/diferencas'
-import type { Banda, Tx } from './db'
+import type { BancoAberto, Tx } from './db'
 
 /** Uma recusa com motivo para a pessoa ler. */
 export class Recusa extends Error {
@@ -16,7 +16,7 @@ export const contaDoRegistro = (b: Banco, t: string, r: Record<string, unknown>)
   t === 'contas' ? String(r.id) : t === 'mensagens' ? b.chamados.find((c) => c.id === r.chamadoId)?.contaId ?? null : typeof r.contaId === 'string' ? r.contaId : null
 
 export class Estado {
-  private db: Banda & { tranca: boolean }
+  private db: BancoAberto
   private vazio: Banco
   private atual: Banco | null = null
   private limites = new Map<string, [number, number]>()
@@ -26,7 +26,7 @@ export class Estado {
   private feitos = new Map<string, number>() // pedidos que já valeram: repetir não faz de novo
   versao = 0
 
-  constructor(db: Banda & { tranca: boolean }, vazio: Banco) { this.db = db; this.vazio = vazio }
+  constructor(db: BancoAberto, vazio: Banco) { this.db = db; this.vazio = vazio }
 
   get pronto() { return this.atual !== null }
   get banco(): Banco { if (!this.atual) throw new Recusa(503, 'O sistema ainda não foi iniciado.'); return this.atual }
@@ -101,7 +101,7 @@ export class Estado {
           depois = r.banco; resposta = r.resposta
           if (depois === antes) return
           const lista = envios(antes, depois)
-          if (portal && this.db.tranca) { await tx.consultar('set local role crm_portal'); await tx.consultar(`select set_config('app.conta', $1, true)`, [portal]) }
+          if (portal && this.db.tranca) { await tx.consultar(`set local role ${this.db.tranca}`); await tx.consultar(`select set_config('app.conta', $1, true)`, [portal]) }
           await this.escrever(tx, depois, lista.filter((e) => e.t !== 'config'))
           if (portal && this.db.tranca) await tx.consultar('reset role')
           await tx.consultar('update controle set versao = versao + 1, config = $1::jsonb where id = 1', [JSON.stringify(depois.config)])

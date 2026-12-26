@@ -1,0 +1,48 @@
+// Aperte F5 para abrir o CRM. Para escolher qual, use a lista ao lado do botão verde, em Executar e Depurar.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Abrir os dois CRMs",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/iniciar.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false,
+      "skipFiles": [
+        "<node_internals>/**"
+      ]
+    },
+    {
+      "name": "Abrir só o da LN",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/iniciar.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false,
+      "skipFiles": [
+        "<node_internals>/**"
+      ],
+      "args": [
+        "ln"
+      ]
+    },
+    {
+      "name": "Abrir só o da uAIInvest",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/iniciar.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false,
+      "skipFiles": [
+        "<node_internals>/**"
+      ],
+      "args": [
+        "uai"
+      ]
+    }
+  ]
+}

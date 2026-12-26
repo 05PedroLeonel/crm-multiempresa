@@ -1,0 +1,15 @@
+{
+  "files.exclude": {
+    "**/node_modules": true
+  },
+  "search.exclude": {
+    "app/pronto": true,
+    "app/dist": true,
+    "dados": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "dados/**": true,
+    "app/pronto/**": true
+  }
+}

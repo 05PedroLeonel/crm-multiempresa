@@ -1,5 +1,6 @@
-# Publica a maquete no GitHub Pages toda vez que algo entra na branch main. Grátis em repositório público.
-name: Publicar maquete
+# Testa tudo e publica a demonstração no GitHub Pages a cada envio para a branch main. Grátis em repositório público.
+# A demonstração não tem servidor nem dado de verdade. O CRM de verdade vai para o Google com google/publicar.sh.
+name: Testar e publicar a demonstração
 
 on:
   push:
@@ -16,38 +17,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # O banco de verdade é testado num Postgres vazio, criado só para isto. Se falhar, nada é publicado.
-  banco:
+  # O servidor também roda num Postgres de verdade, como o do Google, criado vazio só para isto.
+  # A IA é simulada: nada aqui gasta dinheiro nem precisa de chave.
+  postgres:
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: teste
+          POSTGRES_DB: crm_teste
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGPASSWORD: teste
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.13'
-      - name: Regras de acesso
-        run: python3 supabase/testes/testar_acessos.py localhost 5432
-      - name: Operação dos agentes
-        run: python3 supabase/testes/testar_operacao.py localhost 5432
-      # A IA é simulada: nada disto gasta dinheiro nem precisa de chave
-      - name: Agentes ligados ao banco
-        run: python3 supabase/testes/testar_agentes.py localhost 5432
-      - name: Agentes sozinhos
-        working-directory: agentes
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Servidor, agentes e gestão no Postgres
+        working-directory: app
+        env:
+          BANCO_TESTE: postgres://postgres:teste@localhost:5432/crm_teste
         run: |
-          pip install -q -r requirements.txt
-          python3 -m unittest discover -s testes
+          npm ci
+          node scripts/testar.mjs servidor:2 agentes:2 gestao:2
 
   montar:
-    needs: banco
+    needs: postgres
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +54,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Instalar e montar
+      - name: Testar e montar
         working-directory: app
         run: |
           npm ci

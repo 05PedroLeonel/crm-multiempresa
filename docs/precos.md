@@ -8,7 +8,7 @@ Gerado por `scripts/calcular_planos.py`. Para mudar um número, edite o script e
 - Claude Haiku 5.5: US$ 0,10 entrada / US$ 0,50 saída / US$ 0,01 em cache (por milhão de tokens)
 - Claude Sonnet 5.6: US$ 2,00 entrada / US$ 10,00 saída / US$ 0,10 em cache (por milhão de tokens)
 - WhatsApp (Brasil): R$ 0,0350 por mensagem de atendimento ou utilidade e R$ 0,3217 por mensagem de marketing. A Meta cobra por mensagem desde 01/10/2026, e as 1000 primeiras de atendimento de cada número são grátis no mês (não descontadas aqui)
-- Plataforma: R$ 259,65 por mês (Supabase Pro + servidor dos agentes), dividida por 20 contas
+- Plataforma: R$ 259,65 por mês de reserva para banco e servidor no Google, dividida por 20 contas
 - Imposto + taxa de cobrança: 12% do preço (suposição — confirmar com contador)
 - Custo calculado com a franquia usada inteira (pior caso). Tamanho das conversas é estimativa até o CRM medir de verdade.
 - Excedente: R$ 0,05 por resposta no CRM/site e R$ 0,15 no WhatsApp

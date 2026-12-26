@@ -62,23 +62,27 @@ const ESQUEMA = [
 ]
 // Segunda tranca: o que vem do portal de um cliente é gravado com um papel que só alcança a empresa dele.
 // Mesmo que o código erre, o próprio banco recusa linha de outra empresa.
-const TRANCA = [
-  `do $$ begin create role crm_portal nologin; exception when duplicate_object then null; end $$`,
-  `do $$ begin execute format('grant usage on schema %I to crm_portal', current_schema()); end $$`,
-  `grant select, insert, update, delete on registros to crm_portal`,
+// O papel leva o nome do banco: papéis valem para o servidor inteiro, e nele podem morar os bancos de duas empresas.
+const TRANCA = (papel: string) => [
+  `do $$ begin create role ${papel} nologin; exception when duplicate_object then null; end $$`,
+  `do $$ begin execute format('grant usage on schema %I to ${papel}', current_schema()); end $$`,
+  `grant select, insert, update, delete on registros to ${papel}`,
   `alter table registros enable row level security`,
   `drop policy if exists portal on registros`,
-  `create policy portal on registros to crm_portal using (conta = current_setting('app.conta', true)) with check (conta = current_setting('app.conta', true))`,
-  `do $$ begin execute format('grant crm_portal to %I', current_user); exception when others then null; end $$`,
+  `create policy portal on registros to ${papel} using (conta = current_setting('app.conta', true)) with check (conta = current_setting('app.conta', true))`,
+  `do $$ begin execute format('grant ${papel} to %I', current_user); exception when others then null; end $$`,
 ]
 
-export async function abrirBanco(o: { endereco?: string; pasta: string }): Promise<Banda & { tranca: boolean }> {
+export type BancoAberto = Banda & { tranca: string | null } // o papel que só alcança uma empresa; null = o banco não deixou criar
+
+export async function abrirBanco(o: { endereco?: string; pasta: string }): Promise<BancoAberto> {
   const db = o.endereco && !o.endereco.startsWith('memory://') ? await noPostgres(o.endereco) : await noComputador(o.endereco ?? o.pasta)
   for (const s of ESQUEMA) await db.consultar(s)
-  let tranca = true
+  const [{ nome }] = await db.consultar<{ nome: string }>('select current_database()::text nome')
+  let tranca: string | null = `crm_portal_${nome.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`.slice(0, 60)
   try {
-    for (const s of TRANCA) await db.consultar(s)
-    await db.transacao(async (t) => { await t.consultar('set local role crm_portal'); await t.consultar('select 1 from registros limit 1'); await t.consultar('reset role') })
-  } catch (e) { tranca = false; console.warn('Banco: a segunda tranca ficou desligada, porque este usuário não pode criar papéis.', (e as Error).message) }
+    for (const s of TRANCA(tranca)) await db.consultar(s)
+    await db.transacao(async (t) => { await t.consultar(`set local role ${tranca}`); await t.consultar('select 1 from registros limit 1'); await t.consultar('reset role') })
+  } catch (e) { tranca = null; console.warn('Banco: a segunda tranca ficou desligada, porque este usuário não pode criar papéis.', (e as Error).message) }
   return { ...db, tranca }
 }

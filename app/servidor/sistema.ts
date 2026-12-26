@@ -7,7 +7,7 @@ import { bancoLimpo, bancoVazio } from '../src/data/limpo'
 import { dia, EMPRESA_PRINCIPAL, VERSAO_BANCO } from '../src/data/base'
 import { auditar, normalizar } from '../src/lib/cadastros'
 import type { ComSessao } from './api'
-import type { Banda } from './db'
+import type { BancoAberto } from './db'
 import { Recusa, type Estado } from './estado'
 import type { Servidor } from './http'
 
@@ -33,7 +33,7 @@ function ler(v: unknown): Banco {
   return { ...vazio, config: { ...vazio.config, ...veio.config, politicas: { ...vazio.config.politicas, ...veio.config?.politicas }, agentes: { ...vazio.config.agentes, ...veio.config?.agentes }, marketing: { ...vazio.config.marketing, ...veio.config?.marketing } } }
 }
 
-export function rotasDoSistema(s: Servidor, comSessao: ComSessao, estado: Estado, db: Banda & { tranca: boolean }, o: { local: boolean; pasta: string; ligouEm: number }, depois: () => Promise<void>) {
+export function rotasDoSistema(s: Servidor, comSessao: ComSessao, estado: Estado, db: BancoAberto, o: { local: boolean; pasta: string; ligouEm: number }, depois: () => Promise<void>) {
   const admin = (eu: Membro) => { if (eu.tipo !== 'interno' || !eu.admin) throw new Recusa(403, 'Só um administrador faz isso.') }
   const anotar = (eu: Membro, acao: string, detalhe: string) => estado.gravar((b) => ({ banco: auditar(b, eu.nome, eu.contaId, acao, detalhe, 'acesso'), resposta: null }))
 
@@ -57,7 +57,7 @@ export function rotasDoSistema(s: Servidor, comSessao: ComSessao, estado: Estado
     const [n] = await db.consultar<{ n: string }>('select count(*) as n from registros')
     const b = estado.banco
     return {
-      onde: o.local ? 'computador' : 'google', banco: db.tipo, tranca: db.tranca, registros: Number(n.n), ligouEm: new Date(o.ligouEm).toISOString(), versaoNode: process.versions.node,
+      onde: o.local ? 'computador' : 'google', banco: db.tipo, tranca: !!db.tranca, registros: Number(n.n), ligouEm: new Date(o.ligouEm).toISOString(), versaoNode: process.versions.node,
       exemplos: b.membros.some((m) => m.email.endsWith('.exemplo')), copias: o.local ? listar(o.pasta) : [], pasta: o.local ? join(o.pasta, 'copias') : null,
     }
   }))

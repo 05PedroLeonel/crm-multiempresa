@@ -15,7 +15,7 @@ WHATSAPP_BRL = 0.0350             # atendimento e utilidade
 WHATSAPP_MARKETING_BRL = 0.3217   # campanha, retomada de venda
 WHATSAPP_GRATIS_MES = 1000
 IMPOSTO_TAXAS = 0.12              # suposição: imposto + taxa de cobrança (confirmar com contador)
-# Plataforma fixa: Supabase Pro US$25 + servidor dos agentes ~US$20 (suposição), rateada por 20 contas
+# Plataforma fixa: reserva de US$45 para banco, servidor e folga no Google (suposição, acima do necessário no começo), rateada por 20 contas
 PLATAFORMA_BRL_MES = (25 + 20) * DOLAR
 CONTAS_RATEIO = 20
 RATEIO_CONTA = PLATAFORMA_BRL_MES / CONTAS_RATEIO
@@ -124,7 +124,7 @@ def escrever_doc(planos, meta, base):
         f'- Dólar: R$ {meta["dolar"]:.2f} (fechamento de 15/12/2026)'.replace('.', ','),
         *[f'- {m["nome"]}: US$ {num(m["in"])} entrada / US$ {num(m["out"])} saída / US$ {num(m["cache"])} em cache (por milhão de tokens)' for m in MODELOS.values()],
         f'- WhatsApp (Brasil): {r(WHATSAPP_BRL, 4)} por mensagem de atendimento ou utilidade e {r(WHATSAPP_MARKETING_BRL, 4)} por mensagem de marketing. A Meta cobra por mensagem desde 01/10/2026, e as {WHATSAPP_GRATIS_MES} primeiras de atendimento de cada número são grátis no mês (não descontadas aqui)',
-        f'- Plataforma: {r(meta["plataforma_brl_mes"])} por mês (Supabase Pro + servidor dos agentes), dividida por {meta["contas_rateio"]} contas',
+        f'- Plataforma: {r(meta["plataforma_brl_mes"])} por mês de reserva para banco e servidor no Google, dividida por {meta["contas_rateio"]} contas',
         f'- Imposto + taxa de cobrança: {int(meta["imposto_taxas"]*100)}% do preço (suposição — confirmar com contador)',
         '- Custo calculado com a franquia usada inteira (pior caso). Tamanho das conversas é estimativa até o CRM medir de verdade.',
         f'- Excedente: {r(meta["excedente"]["crm_site"])} por resposta no CRM/site e {r(meta["excedente"]["whatsapp"])} no WhatsApp', '',

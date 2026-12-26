@@ -4,13 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "montar": "node scripts/montar.mjs",
+    "trabalhar": "node scripts/trabalhar.mjs",
+    "test": "tsc -b && node scripts/testar.mjs regras operacao edicoes:2 servidor:2 agentes:2 gestao:2 && node scripts/montar.mjs && node scripts/conferir-pronto.mjs",
     "dev": "vite",
     "dev:uai": "vite --mode uai",
-    "test": "node scripts/testar.mjs regras operacao edicoes:2 servidor:2 agentes:2 gestao:2",
     "build": "tsc -b && vite build && vite build --mode uai",
     "lint": "oxlint",
-    "preview": "vite preview",
-    "montar": "node scripts/montar.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -31,5 +32,8 @@
     "rolldown": "^1.5.1",
     "typescript": "~7.1.2",
     "vite": "^8.4.5"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

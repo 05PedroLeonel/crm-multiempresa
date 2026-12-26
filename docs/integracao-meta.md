@@ -19,7 +19,7 @@ O Facebook manda o navegador recusar a própria tela dentro de outro site (cabe�
 | Fase | O que passa a funcionar | O que precisa |
 |---|---|---|
 | 0 (agora) | Planejar aqui, criar lá à mão | Nada |
-| 1 | Gasto, exibições, cliques e contatos entram sozinhos | Servidor (Supabase), aplicativo nosso no Meta, permissão `ads_read` |
+| 1 | Gasto, exibições, cliques e contatos entram sozinhos | O CRM publicado no Google, aplicativo nosso no Meta, permissão `ads_read` |
 | 2 | Campanha aprovada nasce **pausada** no Meta; pausar e mudar a verba pelo CRM | Permissão `ads_management` |
 | 3 | Formulário do Meta caindo no CRM; avisar o Meta quando um contato virou venda | Análise do Meta para `leads_retrieval`; API de Conversões |
 
@@ -31,7 +31,7 @@ Para usar só a **nossa própria** conta de anúncios, o acesso padrão basta e 
 ## Como vai ligar (fase 1)
 
 ```
-Tarefa agendada no servidor (algumas vezes por dia)
+Rotina do servidor (algumas vezes por dia)
   → lê a chave no cofre de segredos
   → GET /act_<conta>/insights?level=ad&time_increment=1
       campos: spend, impressions, clicks, actions
@@ -39,7 +39,7 @@ Tarefa agendada no servidor (algumas vezes por dia)
   → a tela lê a mesma tabela que hoje tem os dados de exemplo
 ```
 
-A chave **nunca** vai para a página: quem abre o site consegue ler tudo que está nela. Enquanto o CRM estiver só no GitHub Pages, a ligação não é possível.
+A chave **nunca** vai para a página: quem abre o site consegue ler tudo que está nela. A demonstração no GitHub não tem servidor, então a ligação só funciona no CRM instalado.
 
 Na fase 2, a campanha é criada com `status: PAUSED`. Alguém confere no Gerenciador e liga. O CRM nunca começa a gastar sozinho.
 
