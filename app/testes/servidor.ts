@@ -11,6 +11,7 @@ import { igual } from '../src/lib/igual'
 import type { Banco } from '../src/types'
 import { ligar, type Opcoes } from '../servidor/principal'
 import { codigo2f, passo2f } from '../servidor/seguranca'
+import { zerar } from './zerar'
 
 const SENHA = 'girafa verde no parque'
 let certas = 0
@@ -19,7 +20,8 @@ const certo = (v: unknown, oque: string) => { if (v) certas++; else { erros.push
 
 const pasta = mkdtempSync(join(tmpdir(), 'crm-'))
 const PORTA = UAI ? 4902 : 4901, BASE = `http://localhost:${PORTA}`
-const opcoes: Opcoes = { porta: PORTA, endereco: '127.0.0.1', pasta, telas: join(process.cwd(), 'dist'), local: true, intervalo: 1000 }
+const opcoes: Opcoes = { porta: PORTA, endereco: '127.0.0.1', pasta, telas: join(process.cwd(), 'dist'), local: true, intervalo: 1000, semRotina: true, banco: process.env.BANCO_TESTE }
+if (opcoes.banco) await zerar(opcoes.banco)
 
 /** Uma pessoa com o próprio navegador. */
 class Navegador {

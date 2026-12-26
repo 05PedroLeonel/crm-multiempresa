@@ -17,6 +17,7 @@ import { deEnsaio } from '../servidor/agentes/mundo'
 import { interessa, parecidos, Pesquisa } from '../servidor/agentes/pesquisa'
 import { antes, depois, numeros } from '../servidor/agentes/travas'
 import { ligar } from '../servidor/principal'
+import { zerar } from './zerar'
 
 let certas = 0
 const erros: string[] = []
@@ -143,7 +144,8 @@ certo(interessa(['whatsapp', 'preços'], ['WhatsApp']) && !interessa(['esporte']
 
 // ---------- No servidor, pela rede ----------
 const pasta = mkdtempSync(join(tmpdir(), 'crm-ag-')), PORTA = UAI ? 4912 : 4911, BASE = `http://localhost:${PORTA}`, ia = new Simulada()
-const x = await ligar({ porta: PORTA, endereco: '127.0.0.1', pasta, telas: join(process.cwd(), 'dist'), local: true, intervalo: 1000, ia })
+if (process.env.BANCO_TESTE) await zerar(process.env.BANCO_TESTE)
+const x = await ligar({ porta: PORTA, endereco: '127.0.0.1', pasta, telas: join(process.cwd(), 'dist'), local: true, intervalo: 1000, banco: process.env.BANCO_TESTE, semRotina: true, ia })
 const inicial = bancoInicial()
 await x.estado.trocarTudo({ ...inicial, config: { ...inicial.config, politicas: { ...inicial.config.politicas, doisFatores: false } } })
 await x.agentes.marcar()

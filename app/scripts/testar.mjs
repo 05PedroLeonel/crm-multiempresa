@@ -1,4 +1,5 @@
-// Roda um arquivo de teste nas duas edições: node scripts/testar.mjs regras operacao edicoes:2 equipes servidor:2
+// Roda os testes, cada um nas edições que precisa: node scripts/testar.mjs regras operacao edicoes:2 servidor:2 agentes:2 gestao:2
+// Com BANCO_TESTE=postgres://…, os do servidor usam um Postgres de verdade. ATENÇÃO: ele é apagado antes de cada rodada.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync } from 'node:fs'
 import { build } from 'rolldown'

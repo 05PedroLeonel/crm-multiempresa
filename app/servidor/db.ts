@@ -64,6 +64,7 @@ const ESQUEMA = [
 // Mesmo que o código erre, o próprio banco recusa linha de outra empresa.
 const TRANCA = [
   `do $$ begin create role crm_portal nologin; exception when duplicate_object then null; end $$`,
+  `do $$ begin execute format('grant usage on schema %I to crm_portal', current_schema()); end $$`,
   `grant select, insert, update, delete on registros to crm_portal`,
   `alter table registros enable row level security`,
   `drop policy if exists portal on registros`,
@@ -77,7 +78,7 @@ export async function abrirBanco(o: { endereco?: string; pasta: string }): Promi
   let tranca = true
   try {
     for (const s of TRANCA) await db.consultar(s)
-    await db.transacao(async (t) => { await t.consultar('set local role crm_portal'); await t.consultar('reset role') })
+    await db.transacao(async (t) => { await t.consultar('set local role crm_portal'); await t.consultar('select 1 from registros limit 1'); await t.consultar('reset role') })
   } catch (e) { tranca = false; console.warn('Banco: a segunda tranca ficou desligada, porque este usuário não pode criar papéis.', (e as Error).message) }
   return { ...db, tranca }
 }

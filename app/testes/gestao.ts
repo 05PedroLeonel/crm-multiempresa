@@ -13,6 +13,7 @@ import { novosDe, olhar, registrarRonda, rondar, SENTINELAS, ultimaRonda } from 
 import type { Banco, Membro } from '../src/types'
 import { Simulada } from '../servidor/agentes/ia'
 import { ligar } from '../servidor/principal'
+import { zerar } from './zerar'
 
 let certas = 0
 const erros: string[] = []
@@ -79,7 +80,8 @@ certo(!JSON.stringify(olhar(B, 'gestao')).includes('puxando') && !JSON.stringify
 
 // ---------- No servidor ----------
 const pasta = mkdtempSync(join(tmpdir(), 'crm-ge-')), PORTA = UAI ? 4922 : 4921, ia = new Simulada()
-const x = await ligar({ porta: PORTA, endereco: '127.0.0.1', pasta, telas: pasta, local: true, intervalo: 1000, ia, semRotina: true, rotinas: 'chave-das-rotinas' })
+if (process.env.BANCO_TESTE) await zerar(process.env.BANCO_TESTE)
+const x = await ligar({ porta: PORTA, endereco: '127.0.0.1', pasta, telas: pasta, local: true, intervalo: 1000, banco: process.env.BANCO_TESTE, ia, semRotina: true, rotinas: 'chave-das-rotinas' })
 await x.estado.trocarTudo({ ...B, config: { ...B.config, politicas: { ...B.config.politicas, doisFatores: false } } })
 await x.agentes.marcar()
 type R = Record<string, unknown> & { status: number }
