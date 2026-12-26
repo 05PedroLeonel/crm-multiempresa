@@ -52,13 +52,13 @@ if [ -z "${INSTANCIA:-}" ]; then
   diga "Enquanto houver crédito de teste, sai dele. Depois é cobrado no cartão."
   confirma "Criar $INSTANCIA?" || { diga "Parei aqui. Nada que custe foi criado."; exit 0; }
   gcloud sql instances create "$INSTANCIA" --project "$PROJETO" --region "$REGIAO" --database-version=POSTGRES_16 --edition=enterprise --tier=db-f1-micro \
-    --storage-type=SSD --storage-size=10GB --availability-type=zonal --backup-start-time=06:00 --deletion-protection --root-password="$(openssl rand -hex 24)"
+    --storage-type=SSD --storage-size=10GB --availability-type=zonal --backup-start-time=06:00 --deletion-protection --root-password="Aa1-$(openssl rand -hex 24)"
 fi
 LIGACAO="$(gcloud sql instances describe "$INSTANCIA" --project "$PROJETO" --format='value(connectionName)')"
 
 if ! existe gcloud secrets describe "$SEGREDO" --project "$PROJETO"; then
   titulo "4. Banco do CRM e segredos"
-  SENHA="$(openssl rand -hex 24)"
+  SENHA="Aa1-$(openssl rand -hex 24)" # algumas instâncias exigem maiúscula, minúscula, número e símbolo
   existe gcloud sql databases describe "$BANCO" --instance "$INSTANCIA" --project "$PROJETO" || gcloud sql databases create "$BANCO" --instance "$INSTANCIA" --project "$PROJETO"
   if gcloud sql users list --instance "$INSTANCIA" --project "$PROJETO" --format='value(name)' | grep -qx "$BANCO"; then
     gcloud sql users set-password "$BANCO" --instance "$INSTANCIA" --project "$PROJETO" --password "$SENHA"
