@@ -89,10 +89,6 @@ Pode rodar o roteiro quantas vezes quiser. Ele não apaga nem recria banco e seg
 - **Voltar para a versão anterior:** *Cloud Run*, o serviço, *Revisões*, escolha a anterior, *Gerenciar tráfego*.
 - **Tirar do ar:** *Cloud Run*, marque o serviço, *Excluir*. Os dados continuam no banco. Apagar o banco é outra decisão: baixe uma cópia antes.
 
-## Situação
-
-O programa foi testado aqui imitando o Google: Postgres 16 de verdade, usuário comum, segredos em arquivo, sem disco. Cada comando do roteiro foi conferido com a ferramenta oficial. **Numa conta do Google de verdade ele ainda não rodou.**
-
 ## Ligar os agentes de outro sistema sem copiar chave
 
 Quando o agente roda em outro sistema (os da uAIInvest rodam no aplicativo dela), as chaves podem nascer e ficar no cofre do Google:
@@ -104,3 +100,10 @@ bash google/publicar.sh uai
 ```
 
 O outro sistema lê as chaves do segredo `crm-agents`. O CRM recebe só o resumo de cada uma. Ninguém vê nem copia nada. Se alguém trocar a chave pela tela depois, vale a da tela.
+
+## Situação
+
+Os dois CRMs estão no ar no Google desde 26/12/2026, cada um no projeto da própria empresa, com banco e segredos separados. O da uAIInvest usa um banco dentro do servidor que ela já tinha. O da LN tem servidor próprio.
+
+- **Versão nova:** no Cloud Shell, `cd ~/crm && git pull && PROJETO=codigo-do-projeto bash google/publicar.sh uai` (ou `ln`).
+- **O Cloud Shell desliga sozinho** depois de um tempo parado. Ao voltar, clique em *Reconectar* e em *Autorizar*.
