@@ -173,7 +173,7 @@ export function AgentesPortal() {
               <div className="cartao-topo estatico">
                 <div>
                   <strong>{a.nome}</strong>
-                  <div className="linha-tags"><Tag>{planoPorId(a.planoId)?.nome}</Tag><Tag>{nomeCanal(a.canal)}</Tag><Tag cor={COR_STATUS_AGENTE[a.status]}>{a.status === 'rascunho' ? 'Em preparação' : NOME_STATUS_AGENTE[a.status]}</Tag></div>
+                  <div className="linha-tags"><Tag>{planoPorId(a.planoId)?.nome}</Tag><Tag>{nomeCanal(a)}</Tag><Tag cor={COR_STATUS_AGENTE[a.status]}>{a.status === 'rascunho' ? 'Em preparação' : NOME_STATUS_AGENTE[a.status]}</Tag></div>
                 </div>
                 {pode && a.status === 'ativo' && <button className="perigo" onClick={() => mudar(a.id, a.nome, true)}>Pausar</button>}
                 {pode && a.status === 'pausado' && a.pausadoPor === 'cliente' && <button onClick={() => mudar(a.id, a.nome, false)}>Voltar a funcionar</button>}

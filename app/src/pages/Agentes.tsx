@@ -15,7 +15,7 @@ import { ListaIncidentes } from './IA'
 import type { Agente, CasoTeste, ConfigAgente, StatusAgente, VersaoAgente } from '../types'
 
 export const TagAgente = ({ a }: { a: Agente }) => <Tag cor={COR_STATUS_AGENTE[a.status]}>{NOME_STATUS_AGENTE[a.status]}</Tag>
-export const nomeCanal = (c: Agente['canal']) => ({ whatsapp: 'WhatsApp', crm: 'CRM', site: 'Site', 'crm+whatsapp': 'CRM e WhatsApp' })[c]
+export const nomeCanal = ({ canal, externo }: Agente) => { const casa = externo ? 'Aplicativo' : 'CRM'; return { whatsapp: 'WhatsApp', crm: casa, site: 'Site', 'crm+whatsapp': `${casa} e WhatsApp` }[canal] }
 
 export function AgentesIA({ abrirId }: { abrirId?: string }) {
   const { banco } = useDados()
@@ -45,8 +45,8 @@ export function AgentesIA({ abrirId }: { abrirId?: string }) {
                   <tr key={a.id} className="clicavel" onClick={() => setAberto(a.id)}>
                     <td><strong>{a.nome}</strong><div className="mini">{nomePlano(a)}{a.externo && ' · roda em outro sistema'}</div></td>
                     <td>{nomeConta(banco, a.contaId)}</td>
-                    <td>{nomeCanal(a.canal)}</td>
-                    <td className="nowrap">{a.versao ? `v${a.versao}` : '—'}{r && <div className="mini">v{r.numero} em rascunho</div>}</td>
+                    <td>{nomeCanal(a)}</td>
+                    <td className="nowrap">{a.versao && !a.externo ? `v${a.versao}` : '—'}{r && <div className="mini">v{r.numero} em rascunho</div>}</td>
                     <td className="nowrap">{placar === null ? '—' : <span className={placar < t.length ? 'neg' : 'pos'}>{placar} de {t.length}</span>}</td>
                     <td className="num">{fr.incluidas ? `${Math.round(fr.pct)}%` : '—'}</td>
                     <td className="num">{Math.round(gastoDe(banco, a).pct)}%</td>
@@ -79,7 +79,7 @@ function DetalheAgente({ agente: a, fechar }: { agente: Agente; fechar: () => vo
   const trabalho = rascunho ?? noAr
   return (
     <Gaveta aberta titulo={a.nome} sub={`${nomeConta(banco, a.contaId)} · ${nomePlano(a)}`} onFechar={fechar} largura={760}>
-      <div className="linha-tags espaco"><TagAgente a={a} /><Tag>{nomeCanal(a.canal)}</Tag>{a.versao > 0 && <Tag>v{a.versao} no ar</Tag>}{rascunho && <Tag cor="azul">v{rascunho.numero} em rascunho</Tag>}{a.modeloId && <Tag cor="roxo">Modelo {banco.modelosagente.find((m) => m.id === a.modeloId)?.nome}</Tag>}</div>
+      <div className="linha-tags espaco"><TagAgente a={a} /><Tag>{nomeCanal(a)}</Tag>{a.versao > 0 && !a.externo && <Tag>v{a.versao} no ar</Tag>}{rascunho && <Tag cor="azul">v{rascunho.numero} em rascunho</Tag>}{a.modeloId && <Tag cor="roxo">Modelo {banco.modelosagente.find((m) => m.id === a.modeloId)?.nome}</Tag>}</div>
       {a.externo && <Aviso>Este agente já está pronto e roda no código da {nomeConta(banco, a.contaId)}. Aqui ele só é acompanhado: ele avisa o que fez, e o CRM manda pausar ou parar no limite.</Aviso>}
       {a.status === 'pausado' && <Aviso tom="alerta">{a.pausadoPor === 'cliente' ? 'O cliente pausou este agente pelo portal.' : a.pausadoPor === 'limite' ? 'Parou sozinho ao chegar no limite de gasto.' : 'Pausado pela LN.'} {a.externo ? 'Enquanto isso, ele não trabalha nem gasta.' : 'Enquanto isso, toda mensagem vai para uma pessoa.'}</Aviso>}
       <div className="abas" role="tablist">{abas.map(([id, nome, n]) => <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'ativa' : ''} onClick={() => setAba(id)}>{nome}{n !== undefined && <span className="contagem">{n}</span>}</button>)}</div>
@@ -289,7 +289,7 @@ function Uso({ a }: { a: Agente }) {
       {fr.incluidas > 0 && <BarraUso pct={fr.pct} texto={`${numero(fr.usadas)} de ${numero(fr.incluidas)} respostas da franquia deste mês`} />}
       {fr.excedente > 0 && <p className="mini">{numero(fr.excedente)} respostas além da franquia, a {reais(fr.preco)} cada: {reais(fr.valorExcedente)} na próxima fatura.</p>}
       <div className="espaco-topo"><BarraUso pct={g.pct} texto={custo >= 2 ? `${reais(g.gasto)} de ${reais(a.limiteGasto)} do limite de gasto (últimos 30 dias)` : 'Limite de gasto (últimos 30 dias)'} /></div>
-      <p className="mini">Ao chegar no limite, o agente para sozinho e toda mensagem vai para uma pessoa.</p>
+      <p className="mini">{a.externo ? 'Ao chegar no limite, o agente para sozinho no outro sistema, em até um minuto.' : 'Ao chegar no limite, o agente para sozinho e toda mensagem vai para uma pessoa.'}</p>
       {pode && (
         <div className="form-linha espaco-topo">
           {custo >= 1 && <label className="campo curto">Limite em 30 dias (R$)<input inputMode="decimal" value={limite} onChange={(e) => setLimite(e.target.value)} /></label>}

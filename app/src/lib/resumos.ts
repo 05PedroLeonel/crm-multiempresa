@@ -189,7 +189,7 @@ export function contasDoMes(b: Banco) {
   const fixos = soma(b.custos, (c) => c.valorMensal)
   const anuncios = medir(noPeriodo(b, 30), b.config.marketing.impostoMeta).total
   const saidas = ia + whats + impostos + fixos + anuncios
-  return { contas, receita, ia, whats, impostos, fixos, anuncios, saidas, resultado: receita - saidas }
+  return { contas, receita, ia, whats, impostos, fixos, anuncios, saidas, resultado: Math.abs(receita - saidas) < 0.005 ? 0 : receita - saidas }
 }
 
 function financeiro(b: Banco, L: Leitor): ResumoArea {

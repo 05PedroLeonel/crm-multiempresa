@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
-import { reais, numero, dataHora, somaConsumo } from '../lib/formato'
+import { reais, numero, dataHora, plural, somaConsumo } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { atrasada, franquiaDe, gastoDe, nomeConta, somaUso } from '../lib/operacao'
 import { escondida } from '../data/edicao'
@@ -36,11 +36,11 @@ export function SaudeAgentes() {
     <>
       <Cabecalho titulo="Saúde dos agentes" sub="Tudo que está rodando, em um olhar" />
       <div className="grade-indicadores">
-        <Indicador rotulo="Agentes no ar" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.filter((a) => ['rascunho', 'teste'].includes(a.status)).length} em preparação, ${agentes.filter((a) => a.status === 'pausado').length} pausados`} />
+        <Indicador rotulo="Agentes no ar" valor={String(agentes.filter((a) => a.status === 'ativo').length)} detalhe={`${agentes.filter((a) => ['rascunho', 'teste'].includes(a.status)).length} em preparação, ${plural(agentes.filter((a) => a.status === 'pausado').length, 'pausado', 'pausados')}`} />
         <Indicador rotulo="Conversas sem pessoa (30 dias)" valor={uso.conversas ? `${Math.round(uso.pctResolvidas)}%` : '—'} detalhe={`${numero(uso.resolvidas)} de ${numero(uso.conversas)}`} />
         <Indicador rotulo="Incidentes abertos" valor={String(incAbertos.length)} tom={incAbertos.length ? 'ruim' : 'bom'} />
         {!escondida('implantacoes') && <Indicador rotulo="Implantações" valor={String(implantando.length)} detalhe={`${implantando.filter(atrasada).length} fora do prazo`} />}
-        <Indicador rotulo="Custo de IA e WhatsApp (30 dias)" valor={<Sensivel acesso={custo} mascara="R$ ••••">{reais(total.ia + total.whats)}</Sensivel>} detalhe={`${numero(total.respostas)} respostas`} />
+        <Indicador rotulo="Custo de IA e WhatsApp (30 dias)" valor={<Sensivel acesso={custo} mascara="R$ ••••">{reais(total.ia + total.whats)}</Sensivel>} detalhe={plural(total.respostas, 'resposta', 'respostas')} />
       </div>
       {limite.length > 0 && <Aviso tom="alerta">Perto do limite de gasto: {limite.map((l) => `${l.a.nome}, de ${nomeConta(banco, l.a.contaId)}: ${Math.round(l.g.pct)}%`).join('; ')}. Em 100% o agente para sozinho e chama uma pessoa.</Aviso>}
       {franquia.length > 0 && <Aviso tom="alerta">Franquia: {franquia.map((l) => `${l.a.nome}, de ${nomeConta(banco, l.a.contaId)}, usou ${Math.round(l.f.pct)}%`).join('; ')}. O cliente vê o aviso no portal. Vale o comercial oferecer o plano acima.</Aviso>}
@@ -52,9 +52,9 @@ export function SaudeAgentes() {
               <strong>{a.nome}</strong>
               <TagAgente a={a} />
             </div>
-            <span className="mini">{nomeConta(banco, a.contaId)} · {nomeCanal(a.canal)}</span>
+            <span className="mini">{nomeConta(banco, a.contaId)} · {nomeCanal(a)}</span>
             <div className="uso-barra"><div style={{ width: `${Math.min(100, uso)}%` }} className={uso >= 100 ? 'estourado' : uso >= 80 ? 'alto' : ''} /></div>
-            <span className="mini">{f.incluidas ? `${numero(f.usadas)} de ${numero(f.incluidas)} respostas` : `${numero(f.usadas)} respostas no mês, uso próprio`} · {Math.round(g.pct)}% do limite de gasto{abertos ? ` · ${abertos} incidente${abertos > 1 ? 's' : ''}` : ''}</span>
+            <span className="mini">{f.incluidas ? `${numero(f.usadas)} de ${numero(f.incluidas)} respostas` : `${plural(f.usadas, 'resposta', 'respostas')} no mês, uso próprio`} · {Math.round(g.pct)}% do limite de gasto{abertos ? ` · ${abertos} incidente${abertos > 1 ? 's' : ''}` : ''}</span>
           </a>
         ))}
       </div>

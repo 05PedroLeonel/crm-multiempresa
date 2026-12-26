@@ -77,12 +77,14 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
   const real = modo === 'real', ia = real && !!banco.config.agentes.iaLigada
   const [texto, setTexto] = useState('')
   const [avisos, setAvisos] = useState<string[]>([])
-  const [nota, setNota] = useState(false)
+  const [querNota, setNota] = useState(false)
   const [modeloId, setModeloId] = useState('')
   const [comoCliente, setComoCliente] = useState('')
   const [juntando, setJuntando] = useState(false)
   const agente = banco.agentes.find((a) => a.id === c.agenteId)
   const empresa = nomeConta(banco, c.contaId)
+  // A conversa acontece em outro sistema: o que alguém escreve aqui não chega à pessoa, então só dá para acompanhar e anotar
+  const deFora = real && !!agente?.externo, nota = querNota || deFora
   const jan = janela(c)
   const minha = c.situacao === 'pessoa' && c.assumidaPor === usuario?.id
   const modelos = banco.modelosmsg.filter((m) => m.contaId === c.contaId)
@@ -141,15 +143,16 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
       {real && c.canal === 'whatsapp' && !agente?.externo && <Aviso tom="alerta">O WhatsApp ainda não está ligado: o que for escrito aqui fica só no CRM, a pessoa não recebe.</Aviso>}
       {c.canal === 'whatsapp' && <p className="mini">{c.pediuParar ? 'Não mandamos mais nada para esta pessoa.' : jan.aberta ? `Dá para responder livremente até ${dataHora(jan.ate)}. Cada mensagem enviada é cobrada pela Meta.` : `A janela de 24 horas fechou em ${dataHora(jan.ate)}. Agora só mensagem com modelo aprovado${c.autorizou ? '' : ', e esta pessoa ainda não autorizou'}.`}</p>}
 
-      {pode && !minha && (
+      {deFora && <Aviso>{c.situacao === 'agente' ? `Esta conversa acontece no aplicativo da ${empresa}. Daqui dá para acompanhar, mas não para responder.` : `Esta conversa acontece no aplicativo da ${empresa}. O que você escrever aqui não chega à pessoa: fale com ela por e-mail ou telefone e anote aqui o que combinou.`}</Aviso>}
+      {pode && !minha && !(deFora && c.situacao === 'agente') && (
         <div className="form-linha">
           {c.situacao !== 'encerrada' && <button onClick={assumir}>{c.situacao === 'pessoa' ? `Assumir no lugar de ${quem}` : 'Assumir'}</button>}
           {c.situacao === 'agente' && <span className="mini">Assumir pausa o agente só nesta conversa.</span>}
         </div>
       )}
-      {pode && (minha || c.situacao === 'encerrada') && !c.pediuParar && (
+      {pode && (minha || (c.situacao === 'encerrada' && !deFora)) && !c.pediuParar && (
         <div className="compositor">
-          {c.situacao !== 'encerrada' && <Segmentado rotulo="Tipo" opcoes={[{ valor: 'r', nome: 'Responder' }, { valor: 'n', nome: 'Nota interna' }]} valor={nota ? 'n' : 'r'} onChange={(v) => setNota(v === 'n')} />}
+          {c.situacao !== 'encerrada' && !deFora && <Segmentado rotulo="Tipo" opcoes={[{ valor: 'r', nome: 'Responder' }, { valor: 'n', nome: 'Nota interna' }]} valor={nota ? 'n' : 'r'} onChange={(v) => setNota(v === 'n')} />}
           {soModelo && !nota ? (
             <>
               <select value={modeloId} aria-label="Mensagem aprovada" onChange={(e) => setModeloId(e.target.value)}><option value="">Escolher mensagem aprovada…</option>{modelos.map((m) => <option key={m.id} value={m.id} disabled={m.situacao !== 'aprovado'}>{m.nome}{m.situacao === 'em_analise' ? ' (em análise na Meta)' : m.situacao === 'reprovado' ? ' (reprovada)' : ''}</option>)}</select>
@@ -167,7 +170,7 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
           {minha && <div className="form-linha"><button className="secundario" onClick={() => soltar('agente')}>Devolver ao agente</button><button className="secundario" onClick={() => soltar('encerrada')}>Encerrar conversa</button></div>}
         </div>
       )}
-      {pode && !c.pediuParar && !c.quemId && (!real || (usuario?.tipo === 'interno' && !agente?.externo)) && (
+      {pode && !c.pediuParar && !c.quemId && (!real || (usuario?.tipo === 'interno' && !deFora)) && (
         <details className="simular">
           <summary>Escrever como se fosse {c.pessoa.split(' ')[0]}, para testar o agente</summary>
           {agente?.externo && <p className="mini">Este agente roda em outro sistema, então aqui ninguém responde.</p>}

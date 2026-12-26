@@ -74,7 +74,7 @@ function Inteligencia({ ia, mudou, admin }: { ia: SituacaoIA; mudou: () => Promi
             {admin && ia.deOnde === 'crm' && <><button className="secundario" onClick={() => setTrocando(true)}>Trocar a chave</button><button className="perigo" disabled={ocupado} onClick={() => confirm('Desligar a IA? Todos os agentes param de responder e passam as conversas para uma pessoa.') && void ligar('')}>Desligar</button></>}
           </div>}
           {ia.deOnde === 'arquivo' && <p className="mini">A chave está no arquivo .env, ao lado do programa. Para trocar, mude o arquivo e abra o CRM de novo.</p>}
-          {banco.config.agentes.iaLigada !== ia.ligada && <p className="mini">Atualizando…</p>}
+          {!!banco.config.agentes.iaLigada !== ia.ligada && <p className="mini">Atualizando…</p>}
         </div>
       </div>
     </Painel>

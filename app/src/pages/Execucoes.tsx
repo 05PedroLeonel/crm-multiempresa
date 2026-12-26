@@ -54,7 +54,7 @@ export function Execucoes({ abrirId }: { abrirId?: string } = {}) {
       <div className="barra-filtros">
         <select value={agente} onChange={(e) => setAgente(e.target.value)} aria-label="Agente"><option value="">Todos os agentes</option>{banco.agentes.filter((a) => a.versao > 0).map((a) => <option key={a.id} value={a.id}>{a.nome} ({nomeConta(banco, a.contaId)})</option>)}</select>
         <select value={resultado} onChange={(e) => setResultado(e.target.value as typeof resultado)} aria-label="Resultado"><option value="">Todos os resultados</option>{(Object.keys(RESULTADO) as ResultadoExecucao[]).map((r) => <option key={r} value={r}>{RESULTADO[r][0]}</option>)}</select>
-        <span className="mini">{lista.length} execuções</span>
+        <span className="mini">{lista.length} {lista.length === 1 ? 'execução' : 'execuções'}</span>
       </div>
       <Painel className="sem-padding rolagem">
         {lista.length === 0 ? <div className="vazio-grande">Nenhuma execução com esse filtro.</div> : (
@@ -65,7 +65,7 @@ export function Execucoes({ abrirId }: { abrirId?: string } = {}) {
                 <tr key={e.id} className="clicavel" onClick={() => setAberta(e.id)}>
                   <td className="nowrap">{dataHora(e.quando)}</td>
                   <td>{nomeAgente(e.agenteId)}<div className="mini">{nomeConta(banco, e.contaId)}</div></td>
-                  <td>v{e.versao}</td>
+                  <td>{e.versao ? `v${e.versao}` : '—'}</td>
                   <td><Tag cor={RESULTADO[e.resultado][1]}>{RESULTADO[e.resultado][0]}</Tag></td>
                   <td className="mini">{e.ferramentas.map(nomeFerramenta).join(', ') || '—'}</td>
                   <td className={`num ${e.duracaoMs > 10000 ? 'neg' : ''}`}>{(e.duracaoMs / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s</td>
@@ -83,7 +83,7 @@ export function Execucoes({ abrirId }: { abrirId?: string } = {}) {
             <dl className="ficha-dados compacta">
               <dt>Quando</dt><dd>{dataHora(x.quando)}</dd>
               <dt>Resultado</dt><dd><Tag cor={RESULTADO[x.resultado][1]}>{RESULTADO[x.resultado][0]}</Tag></dd>
-              <dt>Versão e modelo</dt><dd>v{x.versao}, {nomeModelo(x.modelo)}</dd>
+              <dt>{x.versao ? 'Versão e modelo' : 'Modelo'}</dt><dd>{x.versao ? `v${x.versao}, ` : ''}{nomeModelo(x.modelo)}</dd>
               <dt>Tokens</dt><dd>{numero(x.tokensEntrada)} de entrada ({numero(x.tokensCache)} do cache), {numero(x.tokensSaida)} de saída</dd>
               <dt>Mensagens no WhatsApp</dt><dd>{x.mensagensWhats}</dd>
               <dt>Custo</dt><dd><Sensivel acesso={custo} mascara="R$ ••••">{reaisFino(x.custo)}</Sensivel></dd>

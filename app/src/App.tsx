@@ -168,12 +168,12 @@ function IconeApps() {
 function SituacaoAgentes() {
   const { banco, modo } = useDados()
   const acesso = useAcesso()
-  const lista = acesso.filtrar('agentes', banco.agentes).filter((a) => ['ativo', 'pausado'].includes(a.status))
+  const lista = acesso.filtrar('agentes', banco.agentes).filter((a) => a.status === 'ativo' || (a.status === 'pausado' && a.pausadoPor === 'limite')) // pausado por alguém é escolha, não problema
   if (!lista.length || !acesso.temApp('ia')) return null
   const daqui = lista.some((a) => !a.externo), semIA = modo === 'real' && daqui && !banco.config.agentes.iaLigada
   if (semIA) return <a className="pilula-topo atencao" href={acesso.pode('configuracoes', 'ler') && acesso.temApp('acessos') ? '#/acessos/conexoes' : '#/ia/saude'}><i />IA desligada</a>
   const comProblema = new Set(banco.incidentes.filter((i) => !i.resolvido && i.tipo !== 'lentidao').map((i) => i.agenteId)), bem = lista.filter((a) => a.status === 'ativo' && !comProblema.has(a.id)).length
-  return <a className={`pilula-topo ${bem < lista.length ? 'atencao' : ''}`} href="#/ia/saude" title="Agentes no ar e sem incidente aberto"><i />{bem} de {lista.length} agentes bem</a>
+  return <a className={`pilula-topo ${bem < lista.length ? 'atencao' : ''}`} href="#/ia/saude" title="Agentes no ar e sem incidente aberto"><i />{bem < lista.length ? `${bem} de ${lista.length} agentes bem` : `${bem} ${bem === 1 ? 'agente' : 'agentes'} no ar`}</a>
 }
 
 function IconeOlho({ fechado }: { fechado: boolean }) {
