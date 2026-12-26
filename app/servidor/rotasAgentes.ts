@@ -1,7 +1,6 @@
 // Tudo que as telas pedem aos agentes, mais a conversa pública e o contrato para agentes que rodam em outro sistema.
 import type { Agente, Banco, Conversa, Membro, VersaoAgente } from '../src/types'
-import { EMPRESA_PRINCIPAL } from '../src/data/seed'
-import { criarDoModelo } from '../src/lib/operacao'
+import { prepararDemonstracao } from '../src/data/demonstracao'
 import { auditar } from '../src/lib/cadastros'
 import { podePortal } from '../src/lib/permissoes'
 import { mexeNoCaixa, nivelQ, pode, quemE } from '../src/lib/regras'
@@ -37,18 +36,19 @@ export function rotasDosAgentes(s: Servidor, comSessao: ComSessao, estado: Estad
   const versao = (b: Banco, a: Agente, id: unknown): VersaoAgente => { const v = b.versoes.find((x) => x.id === id && x.agenteId === a.id); if (!v) throw nao('Essa versão não existe mais.', 404); return v }
 
   // ---------- Montar e experimentar ----------
-  s.rota('POST', '/api/agentes/:id/experimentar', comSessao((eu, p) => {
+  s.rota('POST', '/api/agentes/:id/experimentar', comSessao(async (eu, p) => {
     const a = agente(eu, p.partes.id), texto = t(p.corpo.texto)
     if (!texto) throw nao('Escreva uma mensagem.', 400)
-    return agentes.experimentar(eu, a, versao(estado.banco, a, p.corpo.versaoId), t(p.corpo.ensaio, 40), texto)
+    const r = await agentes.experimentar(eu, a, versao(estado.banco, a, p.corpo.versaoId), t(p.corpo.ensaio, 40), texto)
+    return eu.tipo === 'cliente' ? { ...r, custo: 0 } : r // quanto custa é assunto da casa
   }))
-  // Um modelo que ainda não foi vendido: vira um agente só na memória, para mostrar ao cliente
+  // Um modelo que ainda não foi vendido: vira um agente só na memória, com o que a pessoa contou da empresa
   s.rota('POST', '/api/modelos/:id/experimentar', comSessao((eu, p) => {
     const b = estado.banco, m = b.modelosagente.find((x) => x.id === p.partes.id), texto = t(p.corpo.texto)
     if (!m || eu.tipo !== 'interno' || nivelQ(quemE(b, eu), 'modelos', 'ler') === 0) throw nao('Você não vê os modelos.')
     if (!texto) throw nao('Escreva uma mensagem.', 400)
-    const { agente: a, versao: v } = criarDoModelo(b, { contaId: EMPRESA_PRINCIPAL, contratoId: '', planoId: m.planoId, modeloId: m.id, autor: eu.nome })
-    return agentes.experimentar(eu, { ...a, id: `modelo-${m.id}`, status: 'teste' }, { ...v, id: `modelo-${m.id}` }, t(p.corpo.ensaio, 40), texto)
+    const d = prepararDemonstracao(b, m, { empresa: t(p.corpo.empresa, 60), base: t(p.corpo.base, 6000) })
+    return agentes.experimentar(eu, d.agente, d.versao, t(p.corpo.ensaio, 40), texto, d.banco)
   }))
   s.rota('POST', '/api/agentes/:id/testar', comSessao(async (eu, p) => {
     const a = agente(eu, p.partes.id, 'editar'), r = await agentes.testar(a, versao(estado.banco, a, p.corpo.versaoId))

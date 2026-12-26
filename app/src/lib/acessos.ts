@@ -171,6 +171,7 @@ const TODOS_APPS: InfoApp[] = [
       { id: 'recorrente', nome: 'Receita recorrente', tabela: 'faturas' },
       { id: 'faturas', nome: 'Faturas', tabela: 'faturas' },
       { id: 'inadimplencia', nome: 'Inadimplência', tabela: 'faturas' },
+      { id: 'caixa', nome: 'Caixa', tabela: 'custos' },
       { id: 'custos', nome: 'Custos fixos', tabela: 'custos' },
       { id: 'consumo', nome: 'Consumo de IA', tabela: 'consumo' },
     ],
@@ -202,6 +203,7 @@ const TODOS_APPS: InfoApp[] = [
       { id: 'equipes', nome: 'Equipes', tabela: 'equipes' },
       { id: 'solicitacoes', nome: 'Pedidos de acesso', tabela: 'usuarios' },
       { id: 'seguranca', nome: 'Regras de segurança', tabela: 'configuracoes' },
+      { id: 'conexoes', nome: 'Conexões', tabela: 'configuracoes' },
       { id: 'auditoria', nome: 'Auditoria', tabela: 'auditoria' },
     ],
   },
@@ -238,7 +240,7 @@ const TODAS_TABELAS: InfoTabela[] = [
   { id: 'metas', nome: 'Metas', descricao: 'Metas mensais de venda por pessoa', privilegios: ['ler', 'editar'] },
   { id: 'artigos', nome: 'Base de conhecimento', descricao: 'Artigos de ajuda e respostas prontas', privilegios: ['ler', 'criar', 'editar', 'apagar'] },
   { id: 'lgpd', nome: 'Pedidos de titulares', descricao: 'Pedidos de acesso, correção e exclusão de dados (LGPD)', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
-  { id: 'custos', nome: 'Custos fixos', descricao: 'Infraestrutura, ferramentas e outras despesas mensais', privilegios: ['ler', 'criar', 'apagar'] },
+  { id: 'custos', nome: 'Custos e caixa', descricao: 'Despesas mensais fixas e o caixa da empresa. Criar = lançar no caixa e conversar com o agente que cuida dele', privilegios: ['ler', 'criar', 'apagar'] },
   { id: 'implantacoes', nome: 'Implantações', descricao: 'Colocar um agente no ar para um cliente. Nascem sozinhas da proposta aceita', privilegios: ['ler', 'editar', 'atribuir'] },
   { id: 'incidentes', nome: 'Incidentes', descricao: 'Erros e falhas dos agentes', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'modelos', nome: 'Modelos de agente', descricao: 'O catálogo que é copiado em cada venda: instruções, ferramentas, checklist e testes', privilegios: ['ler', 'criar', 'editar'] },
@@ -254,7 +256,7 @@ const TODAS_TABELAS: InfoTabela[] = [
   { id: 'verbamkt', nome: 'Verba de marketing', descricao: 'Ver o teto do mês. Quem edita muda o teto e aprova campanha antes de gastar', privilegios: ['ler', 'editar'] },
   { id: 'integracoes', nome: 'Conexões externas', descricao: 'Ligação com o Meta e outros serviços', privilegios: ['ler', 'editar'] },
   { id: 'iniciogeral', nome: 'Início: geral da empresa', descricao: 'Resumo da empresa inteira na tela inicial, só com números somados', privilegios: ['ler'] },
-  { id: 'configuracoes', nome: 'Regras de segurança', descricao: 'Políticas de acesso, prazos e sessões', privilegios: ['ler', 'editar'] },
+  { id: 'configuracoes', nome: 'Regras e conexões', descricao: 'Políticas de acesso, prazos, sessões, gasto da IA e situação do sistema. A chave da IA e as cópias são só do administrador', privilegios: ['ler', 'editar'] },
 ]
 const TABELA_UAI: Partial<Record<TabelaId, string>> = {
   agentes: 'Os agentes da LN. Quem edita pausa e muda o limite de gasto',

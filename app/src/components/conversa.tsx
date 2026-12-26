@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useAcesso, useDados } from '../lib/store'
 import { dataHora, reaisFino } from '../lib/formato'
 import { responder, type EstadoConversa } from '../lib/motor'
-import type { Agente, Banco, ConfigAgente, Fala } from '../types'
+import { pedir } from '../lib/servidor'
+import { nomeFerramenta } from '../data/modelosAgente'
+import type { Agente, Banco, ConfigAgente, Fala, FerramentaId } from '../types'
 
 export function Baloes({ falas }: { falas: Fala[] }) {
   return (
@@ -23,15 +25,20 @@ export function Baloes({ falas }: { falas: Fala[] }) {
 interface Balao { de: 'cliente' | 'agente'; texto: string; nota?: string }
 const ESPERA_MS = 1600 // junta as mensagens que chegam seguidas e responde uma vez só
 
-export function TesteConversa({ agente, cfg, sugestoes = [] }: { agente: Agente; cfg: ConfigAgente; sugestoes?: string[] }) {
-  const { banco, usuario } = useDados()
+interface DoServidor { ensaio: string; textos: string[]; porque: string; ferramentas: FerramentaId[]; custo: number; duracaoMs: number }
+
+/** Com o servidor e a chave da IA, quem responde é a IA de verdade, por `rota`. Sem eles, um simulador lê a base. */
+export function TesteConversa({ agente, cfg, sugestoes = [], rota, versaoId, mais, noBanco }: { agente: Agente; cfg: ConfigAgente; sugestoes?: string[]; rota?: string; versaoId?: string; mais?: object; noBanco?: Banco }) {
+  const { banco: deVerdade, usuario, modo } = useDados()
+  const banco = noBanco ?? deVerdade
+  const ia = modo === 'real' && !!banco.config.agentes.iaLigada && !!rota
   const verCusto = useAcesso().campo('consumo.custo') >= 2 && usuario?.tipo === 'interno' // custo é assunto da LN, não do cliente
   const [baloes, setBaloes] = useState<Balao[]>([])
   const [texto, setTexto] = useState('')
   const [digitando, setDigitando] = useState(false)
   const [custo, setCusto] = useState(0)
   // Cópia só deste teste: marcar horário aqui não mexe na agenda de verdade
-  const sessao = useRef<{ b: Banco; estado: EstadoConversa; fila: string[]; timer?: ReturnType<typeof setTimeout> }>({ b: banco, estado: {}, fila: [] })
+  const sessao = useRef<{ b: Banco; estado: EstadoConversa; fila: string[]; ensaio?: string; timer?: ReturnType<typeof setTimeout> }>({ b: banco, estado: {}, fila: [] })
   const fim = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => clearTimeout(sessao.current.timer), [])
@@ -52,14 +59,26 @@ export function TesteConversa({ agente, cfg, sugestoes = [] }: { agente: Agente;
     setDigitando(true)
     clearTimeout(s.timer)
     s.timer = setTimeout(() => {
-      const juntas = s.fila.length
+      const juntas = s.fila.length, juntou = juntas > 1 && `juntou ${juntas} mensagens em uma resposta`
+      if (ia) {
+        const tudo = s.fila.join('\n')
+        s.fila = []
+        pedir<DoServidor>(rota!, { ...mais, versaoId, ensaio: s.ensaio, texto: tudo }).then((r) => {
+          if (sessao.current !== s) return // recomeçou no meio
+          s.ensaio = r.ensaio
+          setCusto((c) => c + r.custo)
+          const nota = [r.porque, r.ferramentas.length && r.ferramentas.map(nomeFerramenta).join(', ').toLowerCase(), juntou, `${(r.duracaoMs / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`].filter(Boolean).join(' · ')
+          setBaloes((l) => [...l, ...r.textos.map((x, i) => ({ de: 'agente' as const, texto: x, nota: i === r.textos.length - 1 ? nota : undefined }))])
+        }, (e: Error) => { if (sessao.current === s) setBaloes((l) => [...l, { de: 'agente', texto: 'Não consegui responder.', nota: e.message }]) }).finally(() => { if (sessao.current === s) setDigitando(false) })
+        return
+      }
       const r = responder(s.b, { ...agente, status: agente.status === 'pausado' ? 'pausado' : 'teste' }, cfg, s.estado, s.fila.join('. '))
       s.fila = []
       s.estado = r.estado
       if (r.mudar) s.b = r.mudar(s.b)
       setCusto((c) => c + r.uso.custo)
       setDigitando(false)
-      setBaloes((l) => [...l, ...r.textos.map((x, i) => ({ de: 'agente' as const, texto: x, nota: i === r.textos.length - 1 ? [r.porque, juntas > 1 && `juntou ${juntas} mensagens em uma resposta`].filter(Boolean).join(' · ') : undefined }))])
+      setBaloes((l) => [...l, ...r.textos.map((x, i) => ({ de: 'agente' as const, texto: x, nota: i === r.textos.length - 1 ? [r.porque, juntou].filter(Boolean).join(' · ') : undefined }))])
     }, ESPERA_MS)
   }
 
@@ -79,7 +98,7 @@ export function TesteConversa({ agente, cfg, sugestoes = [] }: { agente: Agente;
         <button disabled={!texto.trim()}>Enviar</button>
         {baloes.length > 0 && <button type="button" className="secundario" onClick={recomecar}>Recomeçar</button>}
       </form>
-      <p className="mini">Na maquete, um simulador lê a base do agente. No sistema real, quem escreve é o modelo de IA, com as mesmas travas.{verCusto && custo > 0 && ` Esta conversa custaria ${reaisFino(custo)}.`}</p>
+      <p className="mini">{ia ? <>Quem responde é a IA de verdade. Nada daqui fica guardado.{verCusto && custo > 0 && ` Esta conversa custou ${reaisFino(custo)}.`}</> : modo === 'real' && rota ? <>A IA ainda não está ligada, então um simulador lê a base do agente. Para ligar: Painel de Acessos, Conexões.</> : <>Nesta demonstração, um simulador lê a base do agente. No sistema de verdade quem escreve é a IA, com as mesmas travas.{verCusto && custo > 0 && ` Esta conversa custaria ${reaisFino(custo)}.`}</>}</p>
     </div>
   )
 }

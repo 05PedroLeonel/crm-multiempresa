@@ -5,6 +5,7 @@ import type { Agenda, Agendamento, Banco, Conversa, FerramentaId, FormaPagamento
 import { agoraEm, horariosLivres, ocupa, podeCancelarSozinho, porqueNaoMarca, quandoFalado, somarMin } from '../../src/lib/agenda'
 import { novoId } from '../../src/lib/datas'
 import { limpar } from '../../src/lib/texto'
+import { FORMAS_PAGAMENTO } from '../../src/lib/caixa'
 import type { Funcao } from './ia'
 import type { Mundo } from './mundo'
 import { PROMPTS } from './prompts'
@@ -128,14 +129,11 @@ const agenda: Modulo = {
 // ---------------------------------------------------------------------
 // Financeiro: a IA entende a frase, o código confere e soma. Se a pessoa não disse o valor, o dia ou a forma, ele pergunta.
 // ---------------------------------------------------------------------
-const FORMAS: Record<FormaPagamento, { nome: string; disse: RegExp }> = {
-  pix: { nome: 'Pix', disse: /\bpix\b/ }, debito: { nome: 'débito', disse: /debito/ }, credito: { nome: 'crédito', disse: /credito|cartao/ }, dinheiro: { nome: 'dinheiro', disse: /dinheiro|especie/ },
-  boleto: { nome: 'boleto', disse: /boleto/ }, outra: { nome: 'outra forma', disse: /transferencia|\bted\b|cheque|vale|deposito/ },
-}
-export const NOME_FORMA = (f: FormaPagamento) => FORMAS[f].nome
+// Como a pessoa costuma dizer cada forma. O nome que aparece vem de lib/caixa.ts
+const DISSE: Record<FormaPagamento, RegExp> = { pix: /\bpix\b/, debito: /debito/, credito: /credito|cartao/, dinheiro: /dinheiro|especie/, boleto: /boleto/, outra: /transferencia|\bted\b|cheque|vale|deposito/ }
 const DISSE_O_DIA = /\b(hoje|ontem|anteontem|agora|dia \d{1,2}|\d{1,2}\/\d{1,2}|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b/
 const reais = (c: number) => `${c < 0 ? '-' : ''}${(Math.abs(c) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ')}`
-const linha = (x: LancamentoCaixa) => `nº ${x.numero}: ${x.tipo} de ${reais(x.centavos)} em ${x.categoria}, ${FORMAS[x.forma].nome}, ${curta(x.dia)}${x.descricao ? ` (${x.descricao})` : ''}`
+const linha = (x: LancamentoCaixa) => `nº ${x.numero}: ${x.tipo} de ${reais(x.centavos)} em ${x.categoria}, ${FORMAS_PAGAMENTO[x.forma]}, ${curta(x.dia)}${x.descricao ? ` (${x.descricao})` : ''}`
 const vivos = (b: Banco, v: Vez) => b.caixa.filter((x) => x.contaId === v.contaId && x.agenteId === v.agenteId && !x.apagadoEm)
 function resumo(l: LancamentoCaixa[], de: string, ate: string, categoria?: string) {
   const dentro = l.filter((x) => x.dia >= de && x.dia <= ate && (!categoria || limpar(x.categoria) === limpar(categoria)))
@@ -152,10 +150,10 @@ const caixa: Modulo = {
     const nulo = (...l: string[]) => ({ type: ['string', 'null'], enum: [...l, null] })
     return [
       funcao('anotar', 'Anota entradas ou gastos que a pessoa contou. Só chame com valor, dia e forma ditos por ela. Se faltar algum, pergunte antes.', {
-        itens: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['tipo', 'valor', 'categoria', 'descricao', 'forma', 'dia'], properties: { tipo: opcao('Entrou ou saiu dinheiro', 'entrada', 'gasto'), valor: texto('Em reais, com ponto: 45.90'), categoria: texto('Ex.: Mercado, Aluguel, Transporte, Vendas'), descricao: texto('Curta. Pode ficar vazia'), forma: opcao('Como foi pago', ...Object.keys(FORMAS)), dia: texto(dia) } } },
+        itens: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['tipo', 'valor', 'categoria', 'descricao', 'forma', 'dia'], properties: { tipo: opcao('Entrou ou saiu dinheiro', 'entrada', 'gasto'), valor: texto('Em reais, com ponto: 45.90'), categoria: texto('Ex.: Mercado, Aluguel, Transporte, Vendas'), descricao: texto('Curta. Pode ficar vazia'), forma: opcao('Como foi pago', ...Object.keys(FORMAS_PAGAMENTO)), dia: texto(dia) } } },
         e_outro: { type: 'boolean', description: 'true só se a pessoa confirmou que não é o mesmo lançamento já anotado' } }),
       funcao('ver_extrato', 'Entradas, gastos e saldo de um período, somados pelo sistema.', { de: talvez(`${dia}. null = começo do mês`), ate: talvez(`${dia}. null = hoje`), categoria: talvez('null = todas') }),
-      funcao('corrigir', 'Muda um lançamento que já existe. Nunca apague e anote de novo.', { numero, valor: talvez('Novo valor, ou null'), categoria: talvez('Nova categoria, ou null'), forma: nulo(...Object.keys(FORMAS)), dia: talvez('Novo dia, ou null'), tipo: nulo('entrada', 'gasto') }),
+      funcao('corrigir', 'Muda um lançamento que já existe. Nunca apague e anote de novo.', { numero, valor: talvez('Novo valor, ou null'), categoria: talvez('Nova categoria, ou null'), forma: nulo(...Object.keys(FORMAS_PAGAMENTO)), dia: talvez('Novo dia, ou null'), tipo: nulo('entrada', 'gasto') }),
       funcao('apagar', 'Apaga um lançamento, quando a pessoa pedir.', { numero }),
     ]
   },
@@ -167,8 +165,8 @@ const caixa: Modulo = {
     if (nome === 'anotar') {
       const itens = (Array.isArray(d.itens) ? d.itens : []) as Record<string, unknown>[], faltas = new Set<string>()
       if (!itens.length || itens.length > 20) return 'Não entendi o que anotar. Pergunte de novo.'
-      const lidos = itens.map((x) => ({ tipo: x.tipo === 'entrada' ? 'entrada' as const : 'gasto' as const, centavos: valor(x.valor), categoria: t(x.categoria).slice(0, 40) || 'Outros', descricao: t(x.descricao).slice(0, 120), forma: (Object.hasOwn(FORMAS, t(x.forma)) ? t(x.forma) : 'outra') as FormaPagamento, dia: dia(x.dia) }))
-      for (const x of lidos) { if (x.centavos === null || !ditos.has(x.centavos)) faltas.add('o valor'); if (!x.dia || !DISSE_O_DIA.test(disse)) faltas.add('o dia'); if (!FORMAS[x.forma].disse.test(disse)) faltas.add('a forma de pagamento') }
+      const lidos = itens.map((x) => ({ tipo: x.tipo === 'entrada' ? 'entrada' as const : 'gasto' as const, centavos: valor(x.valor), categoria: t(x.categoria).slice(0, 40) || 'Outros', descricao: t(x.descricao).slice(0, 120), forma: (Object.hasOwn(FORMAS_PAGAMENTO, t(x.forma)) ? t(x.forma) : 'outra') as FormaPagamento, dia: dia(x.dia) }))
+      for (const x of lidos) { if (x.centavos === null || !ditos.has(x.centavos)) faltas.add('o valor'); if (!x.dia || !DISSE_O_DIA.test(disse)) faltas.add('o dia'); if (!DISSE[x.forma].test(disse)) faltas.add('a forma de pagamento') }
       if (faltas.size) return `Não anotei. A pessoa não disse ${[...faltas].join(' nem ')}. Pergunte, sem presumir.`
       if (lidos.some((x) => x.dia! > hoje)) return 'Não anotei. Esse dia ainda não chegou. Pergunte a data certa.'
       return v.mundo.gravar((b) => {
@@ -191,7 +189,7 @@ const caixa: Modulo = {
       if (nome === 'corrigir') {
         if (t(d.valor)) { const c = valor(d.valor); if (c === null || !ditos.has(c)) return 'Não corrigi. A pessoa não disse esse valor. Pergunte.'; muda.centavos = c }
         if (t(d.categoria)) muda.categoria = t(d.categoria).slice(0, 40)
-        if (Object.hasOwn(FORMAS, t(d.forma))) muda.forma = t(d.forma) as FormaPagamento
+        if (Object.hasOwn(FORMAS_PAGAMENTO, t(d.forma))) muda.forma = t(d.forma) as FormaPagamento
         if (dia(d.dia)) muda.dia = dia(d.dia)!
         if (d.tipo === 'entrada' || d.tipo === 'gasto') muda.tipo = d.tipo
         if (!Object.keys(muda).length) return 'Nada para mudar. Pergunte o que está errado.'

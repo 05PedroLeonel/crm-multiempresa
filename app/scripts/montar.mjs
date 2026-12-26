@@ -9,7 +9,7 @@ for (const ed of quais) {
   const mode = ed === 'uai' ? 'uai' : 'production', pasta = `pronto/${ed}`
   rmSync(pasta, { recursive: true, force: true })
   mkdirSync(pasta, { recursive: true })
-  await build({ mode, logLevel: 'warn', build: { outDir: `${pasta}/telas`, emptyOutDir: true } })
+  await build({ mode, logLevel: 'warn', build: { outDir: `${pasta}/telas`, emptyOutDir: true, rolldownOptions: { input: ['index.html', 'conversar.html'] } } })
   await build({ mode, logLevel: 'warn', publicDir: false, build: { ssr: 'servidor/iniciar.ts', outDir: pasta, emptyOutDir: false } })
   for (const f of ['pglite.wasm', 'pglite.data', 'initdb.wasm']) cpSync(`node_modules/@electric-sql/pglite/dist/${f}`, `${pasta}/${f}`)
   console.log(`Pronto: ${pasta}`)

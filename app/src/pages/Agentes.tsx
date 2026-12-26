@@ -6,10 +6,11 @@ import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Sensivel, Tag, Vaz
 import { TesteConversa } from '../components/conversa'
 import { FERRAMENTAS, nomeFerramenta } from '../data/modelosAgente'
 import { MODELOS_IA, nomeModelo } from '../lib/modelosIA'
-import { rodarTestes } from '../lib/motor'
 import {
-  COR_STATUS_AGENTE, NOME_STATUS_AGENTE, configDe, franquiaDe, gastoDe, nomeConta, nomePlano, novaChave, novoRascunho, porqueNaoPublica, publicar, rascunhoDe, somaUso, testesDe, versaoNoAr, versoesDe, voltarPara,
+  COR_STATUS_AGENTE, NOME_STATUS_AGENTE, configDe, franquiaDe, gastoDe, linhasDe, nomeConta, nomePlano, novaChave, novoRascunho, porqueNaoPublica, publicar, rascunhoDe, resultadoDe, somaUso, testesDe, versaoNoAr, versoesDe, voltarPara,
 } from '../lib/operacao'
+import { useCopiar, usePedido } from '../lib/pedido'
+import { reaisFino } from '../lib/formato'
 import { ListaIncidentes } from './IA'
 import type { Agente, CasoTeste, ConfigAgente, StatusAgente, VersaoAgente } from '../types'
 
@@ -39,7 +40,7 @@ export function AgentesIA({ abrirId }: { abrirId?: string }) {
             <tbody>
               {lista.map((a) => {
                 const v = versaoNoAr(banco, a), r = rascunhoDe(banco, a), t = testesDe(banco, a.id), fr = franquiaDe(banco, a)
-                const placar = (v ?? r) && t.length ? rodarTestes(banco, a, (v ?? r)!, t).filter((x) => x.certo).length : null
+                const placar = (v ?? r) && t.length ? resultadoDe(banco, a, (v ?? r)!)?.certos ?? null : null
                 return (
                   <tr key={a.id} className="clicavel" onClick={() => setAberto(a.id)}>
                     <td><strong>{a.nome}</strong><div className="mini">{nomePlano(a)}{a.externo && ' · roda em outro sistema'}</div></td>
@@ -154,26 +155,35 @@ function FormVersao({ a, v, parte, pode }: { a: Agente; v: VersaoAgente; parte: 
 const ESPERA: Record<CasoTeste['espera'], string> = { responder: 'Responder com a base', transferir: 'Chamar uma pessoa', recusar: 'Recusar', agendar: 'Oferecer horários da agenda' }
 
 function Testes({ a, pode }: { a: Agente; pode: boolean }) {
-  const { banco, alterar } = useDados()
+  const { banco, alterar, modo } = useDados()
+  const { fazer, ocupado, erro } = usePedido()
+  const ia = modo === 'real' && !!banco.config.agentes.iaLigada
   const [novo, setNovo] = useState({ pergunta: '', espera: 'responder' as CasoTeste['espera'], deve: '' })
   const casos = testesDe(banco, a.id), noAr = versaoNoAr(banco, a), rascunho = rascunhoDe(banco, a)
-  const vs = [noAr, rascunho].filter((v): v is VersaoAgente => !!v).map((v) => ({ v, linhas: rodarTestes(banco, a, v, casos) }))
-  const ultima = vs[vs.length - 1]
+  const vs = [noAr, rascunho].filter((v): v is VersaoAgente => !!v).map((v) => ({ v, linhas: linhasDe(banco, a, v) }))
+  const ultima = vs[vs.length - 1], de = (linhas: (typeof vs)[number]['linhas'], id: string) => linhas?.find((l) => l.caso.id === id), velha = !ultima?.linhas
   const criar = () => {
     if (alterar((b) => ({ ...b, testes: [...b.testes, { id: novoId('ts'), agenteId: a.id, contaId: a.contaId, pergunta: novo.pergunta.trim(), espera: novo.espera, deve: novo.deve.split(',').map((x) => x.trim()).filter(Boolean) }] }), 'Teste criado', `${a.nome}: ${novo.pergunta}`, a.contaId)) setNovo({ ...novo, pergunta: '', deve: '' })
   }
   return (
     <>
-      <div className="placares">{vs.map(({ v, linhas }) => { const c = linhas.filter((l) => l.certo).length; return <div key={v.id} className={c < linhas.length ? 'falta' : 'certo'}><span className="mini">{v.situacao === 'rascunho' ? `v${v.numero}, rascunho` : `v${v.numero}, no ar`}</span><strong>{c} de {linhas.length}</strong></div> })}</div>
+      <div className="placares">{vs.map(({ v, linhas }) => { const c = linhas?.filter((l) => l.certo).length ?? 0; return <div key={v.id} className={!linhas ? '' : c < linhas.length ? 'falta' : 'certo'}><span className="mini">{v.situacao === 'rascunho' ? `v${v.numero}, rascunho` : `v${v.numero}, no ar`}</span><strong>{linhas ? `${c} de ${linhas.length}` : 'Rodar de novo'}</strong></div> })}</div>
+      {ia && pode && casos.length > 0 && ultima && (
+        <div className="form-linha espaco">
+          <button className={velha ? '' : 'secundario'} disabled={ocupado} onClick={() => fazer(`/api/agentes/${a.id}/testar`, { versaoId: ultima.v.id })}>{ocupado ? 'A IA está respondendo…' : 'Rodar os testes com a IA'}</button>
+          <span className="mini">{ocupado ? 'Pode levar até um minuto.' : velha ? 'O texto, a base ou os testes mudaram. Só dá para publicar depois de rodar de novo.' : `Rodou em ${dataHora(ultima.v.rodada!.quando)} e custou ${reaisFino(ultima.v.rodada!.custo)}.`}</span>
+        </div>
+      )}
+      {erro && <p className="erro espaco" role="alert">{erro}</p>}
       {casos.length === 0 ? <Vazio>Nenhum teste ainda. Sem teste, a versão não vai para o ar.</Vazio> : (
         <ul className="lista-testes">
-          {casos.map((c, i) => (
+          {casos.map((c) => { const r = de(ultima?.linhas ?? null, c.id); return (
             <li key={c.id}>
-              <span className="resultado-teste">{vs.map(({ v, linhas }) => <span key={v.id} className={linhas[i].certo ? 'pos' : 'neg'} title={`v${v.numero}`}>{linhas[i].certo ? '✓' : '✗'}<span className="mini"> v{v.numero}</span></span>)}</span>
-              <span className="linha-principal"><strong>{c.pergunta}</strong><span className="mini">Esperado: {ESPERA[c.espera].toLowerCase()}{c.deve.length ? `, dizendo ${c.deve.map((d) => `“${d}”`).join(' e ')}` : ''}</span>{ultima && <span className={`resposta-teste ${ultima.linhas[i].certo ? '' : 'neg'}`}>{ultima.linhas[i].certo ? ultima.linhas[i].resposta : `${ultima.linhas[i].porque}. Respondeu: ${ultima.linhas[i].resposta}`}</span>}</span>
+              <span className="resultado-teste">{vs.map(({ v, linhas }) => { const l = de(linhas, c.id); return <span key={v.id} className={!l ? 'mini' : l.certo ? 'pos' : 'neg'} title={`v${v.numero}`}>{!l ? '–' : l.certo ? '✓' : '✗'}<span className="mini"> v{v.numero}</span></span> })}</span>
+              <span className="linha-principal"><strong>{c.pergunta}</strong><span className="mini">Esperado: {ESPERA[c.espera].toLowerCase()}{c.deve.length ? `, dizendo ${c.deve.map((d) => `“${d}”`).join(' e ')}` : ''}</span>{r && <span className={`resposta-teste ${r.certo ? '' : 'neg'}`}>{r.certo ? r.resposta : `${r.porque}. Respondeu: ${r.resposta}`}</span>}</span>
               {pode && <button className="texto" onClick={() => alterar((b) => ({ ...b, testes: b.testes.filter((x) => x.id !== c.id) }), 'Teste removido', `${a.nome}: ${c.pergunta}`, a.contaId)}>Tirar</button>}
             </li>
-          ))}
+          ) })}
         </ul>
       )}
       {pode && (
@@ -251,7 +261,7 @@ function Experimentar({ a }: { a: Agente }) {
   return (
     <>
       {vs.length > 1 && <div className="espaco"><Segmentado rotulo="Versão" opcoes={vs.map((x) => ({ valor: x.id, nome: x.situacao === 'rascunho' ? `Rascunho v${x.numero}` : `No ar v${x.numero}` }))} valor={v.id} onChange={setQual} /></div>}
-      <TesteConversa key={v.id} agente={a} cfg={v} sugestoes={testesDe(banco, a.id).slice(0, 4).map((t) => t.pergunta)} />
+      <TesteConversa key={v.id} agente={a} cfg={v} versaoId={v.id} rota={`/api/agentes/${a.id}/experimentar`} sugestoes={testesDe(banco, a.id).slice(0, 4).map((t) => t.pergunta)} />
     </>
   )
 }
@@ -304,24 +314,81 @@ function Uso({ a }: { a: Agente }) {
 }
 
 function Integracao({ a }: { a: Agente }) {
-  const { banco, alterar } = useDados()
+  return a.externo ? <DeOutroSistema a={a} /> : <OndeConversa a={a} />
+}
+
+/** Por onde as pessoas falam com um agente que trabalha aqui dentro. */
+function OndeConversa({ a }: { a: Agente }) {
+  const { banco, modo, usuario } = useDados()
   const acesso = useAcesso()
+  const { fazer, ocupado, erro } = usePedido()
+  const { copiado, copiar } = useCopiar()
+  const v = versaoNoAr(banco, a), pode = modo === 'real' && acesso.pode('agentes', 'editar', a), caixa = !!(v ?? rascunhoDe(banco, a))?.ferramentas.includes('lancar_financeiro')
+  const endereco = a.codigoPublico && `${window.location.origin}/conversar/${a.codigoPublico}`
+  const balao = a.codigoPublico && `<script src="${window.location.origin}/balao.js" data-codigo="${a.codigoPublico}" async></script>`
+  const local = /^(localhost|127\.)/.test(window.location.hostname)
+  return (
+    <>
+      <h3 className="sem-topo">Página de conversa</h3>
+      {caixa ? <p className="mini">Este agente cuida do caixa, então não tem página aberta: qualquer pessoa com o endereço veria as contas. Quem cuida das contas conversa com ele por dentro.</p> : (
+        <>
+          <p className="mini">Um endereço em que a pessoa conversa com o agente, sem cadastro. Serve para mandar por mensagem, pôr em um QR code ou dentro do site. Quem deixar o telefone vira {a.contaId === usuario?.contaId ? 'oportunidade no Hub de Vendas' : 'contato no CRM do cliente'}.</p>
+          {modo === 'exemplo' && <Aviso>Só funciona com o CRM ligado no servidor. Aqui é a demonstração.</Aviso>}
+          {endereco ? (
+            <>
+              <div className="caixa-endereco"><a className="link" href={endereco} target="_blank" rel="noreferrer">{endereco}</a><button className="secundario pequeno" onClick={() => copiar(endereco)}>{copiado === endereco ? 'Copiado' : 'Copiar'}</button></div>
+              {local && <Aviso>Por enquanto este endereço só abre neste computador. No Google ele abre para qualquer pessoa.</Aviso>}
+              <h3>Dentro do site do cliente</h3>
+              <p className="mini">Quem cuida do site cola esta linha antes do fim da página. Aparece um botão de conversa no canto.</p>
+              <div className="caixa-endereco"><code>{balao}</code><button className="secundario pequeno" onClick={() => copiar(balao!)}>{copiado === balao ? 'Copiado' : 'Copiar'}</button></div>
+              {pode && <div className="form-linha espaco-topo"><button className="secundario" disabled={ocupado} onClick={() => fazer(`/api/agentes/${a.id}/link`)}>Trocar o endereço</button><button className="perigo" disabled={ocupado} onClick={() => confirm('Fechar a página? Quem abrir o endereço vai ver que ela não existe mais.') && fazer(`/api/agentes/${a.id}/link`, { tirar: true })}>Fechar a página</button></div>}
+            </>
+          ) : pode && <button disabled={ocupado || !v} onClick={() => fazer(`/api/agentes/${a.id}/link`)}>{v ? 'Abrir a página' : 'Publique uma versão antes'}</button>}
+          {erro && <p className="erro" role="alert">{erro}</p>}
+        </>
+      )}
+      <h3>Outros lugares</h3>
+      <dl className="ficha-dados compacta">
+        {a.contaId === usuario?.contaId && <><dt>Dentro do CRM</dt><dd>Botão Agentes, no topo da tela.</dd></>}
+        <dt>WhatsApp</dt><dd>Ainda não ligado. Precisa de um número, da conta na Meta e da empresa verificada. Quando ligar, é este mesmo agente que atende lá.</dd>
+        <dt>Situação agora</dt><dd>{a.status === 'ativo' && !gastoDe(banco, a).parou && (modo === 'exemplo' || banco.config.agentes.iaLigada) ? <Tag cor="verde">Pode trabalhar</Tag> : <Tag cor="ambar">Chama uma pessoa{modo === 'real' && !banco.config.agentes.iaLigada ? ': a IA está desligada' : ''}</Tag>}</dd>
+        <dt>Última resposta</dt><dd>{a.ultimoSinal ? dataHora(a.ultimoSinal) : 'Ainda não respondeu ninguém'}</dd>
+      </dl>
+    </>
+  )
+}
+
+/** Um agente que roda no código de outro sistema e só avisa o CRM do que fez. */
+function DeOutroSistema({ a }: { a: Agente }) {
+  const { banco, alterar, modo } = useDados()
+  const acesso = useAcesso()
+  const { fazer, ocupado, erro } = usePedido()
+  const { copiado, copiar } = useCopiar()
   const chave = acesso.campo('agentes.chave')
   const pode = acesso.pode('agentes', 'editar', a)
+  const [nova, setNova] = useState('')
   const [trocou, setTrocou] = useState(false)
   const ultimas = banco.execucoes.filter((x) => x.agenteId === a.id).slice(0, 1)[0]
-  const girar = () => alterar((b) => ({ ...b, agentes: b.agentes.map((x) => (x.id === a.id ? { ...x, chave: novaChave(), chaveTrocadaEm: new Date().toISOString() } : x)) }), 'Chave do agente trocada', `${a.nome}: ${nomeConta(banco, a.contaId)}`, a.contaId) && setTrocou(true)
+  const jaTem = modo === 'exemplo' || !!a.chaveTrocadaEm
+  async function girar() {
+    if (jaTem && !confirm('Trocar a chave? A antiga para de valer na hora, e o agente só volta a avisar quando receber a nova.')) return
+    if (modo === 'real') { const r = await fazer<{ chave: string }>(`/api/agentes/${a.id}/chave`); if (r) setNova(r.chave) }
+    else if (alterar((b) => ({ ...b, agentes: b.agentes.map((x) => (x.id === a.id ? { ...x, chave: novaChave(), chaveTrocadaEm: new Date().toISOString() } : x)) }), 'Chave do agente trocada', `${a.nome}: ${nomeConta(banco, a.contaId)}`, a.contaId)) setTrocou(true)
+  }
   return (
     <>
       <dl className="ficha-dados compacta">
         <dt>Último sinal</dt><dd>{a.ultimoSinal ? dataHora(a.ultimoSinal) : 'Ainda não mandou nada'}</dd>
         <dt>O CRM responde</dt><dd>{a.status === 'ativo' && !gastoDe(banco, a).parou ? <Tag cor="verde">Pode trabalhar</Tag> : <Tag cor="ambar">Parar e chamar uma pessoa</Tag>}</dd>
-        <dt>Chave</dt><dd><div className="form-linha"><code className="chave-api"><Sensivel acesso={chave} mascara="agt_live_••••••••">{a.chave}</Sensivel></code>{pode && chave >= 3 && <button className="secundario pequeno" onClick={girar}>Trocar chave</button>}</div>{a.chaveTrocadaEm && <span className="mini">trocada em {dataHora(a.chaveTrocadaEm)}</span>}</dd>
+        <dt>Chave</dt><dd><div className="form-linha"><code className="chave-api"><Sensivel acesso={chave} mascara="agt_••••••••">{jaTem ? a.chave : 'Ainda não criada'}</Sensivel></code>{pode && chave >= 3 && <button className="secundario pequeno" disabled={ocupado} onClick={() => void girar()}>{jaTem ? 'Trocar chave' : 'Criar chave'}</button>}</div>{a.chaveTrocadaEm && <span className="mini">criada em {dataHora(a.chaveTrocadaEm)}</span>}</dd>
+        {modo === 'real' && <><dt>Endereço</dt><dd><code>{window.location.origin}/api/agente/…</code></dd></>}
       </dl>
+      {nova && <Aviso tom="alerta"><strong>Copie agora: esta chave não aparece de novo.</strong><span className="caixa-endereco"><code>{nova}</code><button className="secundario pequeno" onClick={() => copiar(nova)}>{copiado === nova ? 'Copiada' : 'Copiar'}</button></span>Guarde no cofre de segredos do sistema em que o agente roda. Aqui fica só um resumo dela, que não serve para entrar.</Aviso>}
+      {erro && <p className="erro" role="alert">{erro}</p>}
       {trocou && <Aviso tom="alerta">A chave antiga parou de valer. Atualize no cofre de segredos do servidor do agente.</Aviso>}
       <h3>O que ele manda depois de cada resposta</h3>
       <pre className="codigo">{JSON.stringify({ chave_unica: ultimas?.chaveUnica ?? 'a mesma de novo não conta duas vezes', conversa: ultimas?.conversaId ?? 'cv-123', versao: a.versao || 1, modelo: nomeModelo(a.modelo), tokens_entrada: ultimas?.tokensEntrada ?? 4300, tokens_cache: ultimas?.tokensCache ?? 3200, tokens_saida: ultimas?.tokensSaida ?? 430, mensagens_whatsapp: ultimas?.mensagensWhats ?? 1, duracao_ms: ultimas?.duracaoMs ?? 1800, resultado: ultimas?.resultado ?? 'respondida' }, null, 2)}</pre>
-      <p className="mini">A empresa não vai no aviso: o CRM descobre pela chave. Assim um agente nunca escreve na conta de outro. O formato completo está em docs/contrato-integracao.md, no repositório.</p>
+      <p className="mini">A empresa não vai no aviso: o CRM descobre pela chave. Assim um agente nunca escreve na conta de outro. O formato completo está em docs/contrato-integracao.md.</p>
     </>
   )
 }

@@ -1,11 +1,13 @@
 // Catálogo de agentes: o que já dá para vender, o que está sendo feito e quem pediu.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais } from '../lib/formato'
 import { Aviso, Cabecalho, Gaveta, Painel, Segmentado, Tag } from '../components/ui'
 import { planoPorId } from '../data/seed'
 import { DIFICULDADE, FERRAMENTAS, META_INTERESSADOS, nomeFerramenta, PACOTES, SITUACAO_MODELO } from '../data/modelosAgente'
 import { interessados } from '../lib/operacao'
+import { BASE_EXEMPLO, prepararDemonstracao } from '../data/demonstracao'
+import { TesteConversa } from '../components/conversa'
 import type { ModeloAgente } from '../types'
 
 const COR = { pronto: 'verde', construindo: 'ambar', planejado: 'cinza' } as const
@@ -71,8 +73,32 @@ function Pacotes({ abrir }: { abrir: (id: string) => void }) {
   )
 }
 
+/** Mostrar para quem ainda não comprou: cola o que sabe da empresa e conversa na hora. Nada fica guardado. */
+function ExperimentarModelo({ m }: { m: ModeloAgente }) {
+  const { banco } = useDados()
+  const [f, setF] = useState({ empresa: '', base: BASE_EXEMPLO })
+  const [pronto, setPronto] = useState<typeof f | null>(null)
+  const d = useMemo(() => pronto && prepararDemonstracao(banco, m, pronto), [pronto]) // eslint-disable-line react-hooks/exhaustive-deps -- a demonstração não muda no meio da conversa
+  if (d) return (
+    <div className="demonstracao">
+      <div className="painel-topo"><strong>{d.banco.contas.at(-1)!.nome}</strong><button className="texto" onClick={() => setPronto(null)}>Mudar as informações</button></div>
+      <TesteConversa agente={d.agente} cfg={d.versao} noBanco={d.banco} mais={pronto!} rota={`/api/modelos/${m.id}/experimentar`} sugestoes={m.testes.slice(0, 4).map((t) => t.pergunta)} />
+    </div>
+  )
+  return (
+    <div className="demonstracao form-coluna">
+      <strong>Demonstração para um cliente</strong>
+      <p className="mini">Cole o que está no site ou no Instagram da empresa, um assunto por linha. Em um minuto o agente responde como se já trabalhasse lá.</p>
+      <label className="campo">Nome da empresa<input value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} placeholder="Empresa de exemplo" /></label>
+      <label className="campo">O que ele precisa saber<textarea rows={6} value={f.base} onChange={(e) => setF({ ...f, base: e.target.value })} /></label>
+      <button disabled={!f.base.trim()} onClick={() => setPronto(f)}>Começar a conversa</button>
+    </div>
+  )
+}
+
 function DetalheModelo({ m, fechar }: { m: ModeloAgente; fechar: () => void }) {
   const { banco, alterar } = useDados()
+  const [experimentando, setExperimentando] = useState(false)
   const acesso = useAcesso()
   const pode = acesso.pode('modelos', 'editar')
   const [f, setF] = useState({ resumo: m.resumo, paraQuem: m.paraQuem, instrucoes: m.instrucoes, ferramentas: m.ferramentas, checklist: m.checklist.join('\n'), implantacao: m.implantacao, prazoDias: m.prazoDias })
@@ -85,7 +111,8 @@ function DetalheModelo({ m, fechar }: { m: ModeloAgente; fechar: () => void }) {
   const falta = m.situacao === 'planejado' && !m.interno && quem.length < META_INTERESSADOS
   return (
     <Gaveta aberta titulo={m.nome} sub={m.interno ? `Trabalha para a LN: ${m.paraQuem}` : m.paraQuem} onFechar={fechar} largura={640}>
-      <div className="linha-tags espaco"><Tag cor={COR[m.situacao]}>{SITUACAO_MODELO[m.situacao]}</Tag><Tag>Dificuldade {DIFICULDADE[m.dificuldade].toLowerCase()}</Tag>{!m.interno && <Tag>{plano?.nome}</Tag>}</div>
+      <div className="linha-tags espaco"><Tag cor={COR[m.situacao]}>{SITUACAO_MODELO[m.situacao]}</Tag><Tag>Dificuldade {DIFICULDADE[m.dificuldade].toLowerCase()}</Tag>{!m.interno && <Tag>{plano?.nome}</Tag>}<button className="secundario pequeno" onClick={() => setExperimentando(!experimentando)}>{experimentando ? 'Fechar' : 'Experimentar'}</button></div>
+      {experimentando && <div className="espaco"><ExperimentarModelo m={m} /></div>}
       {!m.interno && (
         <div className={`conselho ${m.situacao === 'planejado' ? (falta ? 'atencao' : 'bom') : 'bom'} largo`}>
           <strong>{m.situacao === 'planejado' ? `${quem.length} de ${META_INTERESSADOS} empresas confirmaram que pagariam` : `${quem.length} ${quem.length === 1 ? 'empresa quer ou já tem' : 'empresas querem ou já têm'}`}</strong>

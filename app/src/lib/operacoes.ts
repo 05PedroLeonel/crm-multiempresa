@@ -14,13 +14,14 @@ import { dia, novoId } from './datas'
 import { planoPorId } from '../data/seed'
 import { TITULO_MESTRE } from '../data/edicao'
 import { podePortal } from './permissoes'
-import { pode, quemE, type Quem } from './regras'
+import { mexeNoCaixa, pode, quemE, type Quem } from './regras'
+import { lancar, type DadosLancamento } from './caixa'
 import { igual } from './igual'
 
 type Efeitos = (keyof Banco)[]
-type Pode = (q: Quem) => boolean
-interface Operacao<A> { efeitos: Efeitos | ((a: A, b: Banco) => Efeitos); fazer: (b: Banco, a: A, eu: Membro) => Banco; soExemplo?: boolean; pode?: Pode }
-const op = <A,>(efeitos: Operacao<A>['efeitos'], fazer: Operacao<A>['fazer'], soExemplo = false, quem?: Pode): Operacao<A> => ({ efeitos, fazer, soExemplo, pode: quem })
+type Pode<A = unknown> = (q: Quem, a: A) => boolean
+interface Operacao<A> { efeitos: Efeitos | ((a: A, b: Banco) => Efeitos); fazer: (b: Banco, a: A, eu: Membro) => Banco; soExemplo?: boolean; pode?: Pode<A> }
+const op = <A,>(efeitos: Operacao<A>['efeitos'], fazer: Operacao<A>['fazer'], soExemplo = false, quem?: Pode<A>): Operacao<A> => ({ efeitos, fazer, soExemplo, pode: quem })
 const com = <T extends { id: string }>(l: T[], id: string, b: Banco, f: (x: T) => Banco) => { const x = l.find((y) => y.id === id); return x ? f(x) : b }
 const viraProjeto = (b: Banco, a: { id: string; mudanca: Partial<Chamado> }) => a.mudanca.status === 'entregue' && b.chamados.some((c) => c.id === a.id && c.tipo === 'sob_medida' && c.status !== 'entregue')
 const acaoDe = (tabela: string, acao: string) => COMPORTAMENTO[tabela]?.acoes.find((a) => a.id === acao && !a.soAbre)
@@ -50,6 +51,7 @@ export const OPERACOES = {
   }, false, (q) => q.eu.tipo === 'cliente' && podePortal(q.eu.papel, 'contratar')),
   mudarContrato: op<{ id: string; mudanca: Partial<Contrato> }>(EFEITOS_ASSINATURA, (b, { id, mudanca }) => com(b.contratos, id, b, (c) => mudarContrato(b, c, mudanca))),
   encaminharLead: op<{ id: string }>(['oportunidades', 'contatos'], (b, { id }, eu) => com(b.leadsmkt, id, b, (l) => encaminhar(b, l, eu, novoId))),
+  lancarNoCaixa: op<DadosLancamento>(['caixa'], (b, a, eu) => lancar(b, a, eu), false, (q, a) => (q.eu.tipo === 'cliente' ? a.contaId === q.eu.contaId && podePortal(q.eu.papel, 'ver_caixa') : mexeNoCaixa(q, a.contaId))),
   // Botões rápidos dos painéis (lib/acoes.ts)
   acaoPainel: op<{ tabela: string; acao: string; id: string }>((a) => acaoDe(a.tabela, a.acao)?.efeitos ?? [], (b, a, eu) => {
     const x = acaoDe(a.tabela, a.acao), r = tabelaMeta(a.tabela)?.linhas(b).find((y) => (y as { id: string }).id === a.id)
@@ -69,7 +71,8 @@ export const fazerOperacao = (nome: NomeOperacao, b: Banco, dados: unknown, eu: 
 // que passa (a proposta, o contrato, o chamado) ou dizer quem pode. Sem isto, repetir uma ação já feita furaria a regra.
 export function porqueNaoOpera(nome: NomeOperacao, antes: Banco, depois: Banco, dados: unknown, eu: Membro): string | null {
   const o = OPERACOES[nome] as Operacao<unknown>
-  if (o.pode) return o.pode(quemE(antes, eu)) ? null : 'O seu acesso não permite isso.'
+  if (o.pode && !o.pode(quemE(antes, eu), dados)) return 'O seu acesso não permite isso.'
+  if (o.pode) return antes === depois ? 'Não deu para salvar. Confira os dados.' : null
   const sozinho = new Set<keyof Banco>(efeitosDe(nome, dados, antes))
   return (Object.keys(depois) as (keyof Banco)[]).some((t) => !sozinho.has(t) && antes[t] !== depois[t] && !igual(antes[t], depois[t])) ? null : 'Isso não dá para fazer agora. Confira se alguém já fez.'
 }

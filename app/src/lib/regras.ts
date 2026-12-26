@@ -482,7 +482,7 @@ function conferirConsequencias(antes: Banco, depois: Banco, eu: Membro, efeitos:
   })
   ?? cada<LancamentoCaixa>('caixa', (a, d) => {
     if (!d) return 'Lançamento não some: ele é marcado como apagado.'
-    if (!a) return efeitos.includes('caixa') ? null : 'Quem anota é o agente.'
+    if (!a) return efeitos.includes('caixa') ? null : 'Use Lançar, no Caixa, ou conte ao agente.'
     return d.centavos > 0 && Number.isInteger(d.centavos) && a.contaId === d.contaId && a.numero === d.numero ? null : 'Confira o valor.'
   })
   ?? cada<EventoFila>('eventos', (a, d) => (a && d ? (mudados(a, d).every((c) => ['situacao', 'tentativas', 'proximaEm', 'resolvidoPor', 'erro'].includes(c)) ? null : 'O que falhou não é reescrito, só tentado de novo ou descartado.') : efeitos.includes('eventos') ? null : 'A lista de erros é escrita pelo sistema.'))

@@ -1,6 +1,6 @@
 // O servidor de verdade, ligado num banco vazio só para isto. Confere o que ninguém pode ver só olhando a tela:
 // quem entra, o que cada pessoa recebe, o que é recusado e se os dados continuam lá depois de desligar.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EDICAO, UAI } from '../src/data/edicao'
@@ -171,6 +171,15 @@ if (!UAI) {
     certo(!x.estado.banco.contatos.some((y) => y.id === 'ctt-x'), 'e nada fica na memória')
   } else certo(false, 'a segunda tranca está ligada')
 
+  // Caixa: quem cuida das contas lança; o servidor confere e numera
+  const hoje = new Date().toLocaleDateString('sv-SE'), gasto = { contaId: 'ln', tipo: 'gasto', centavos: 12990, categoria: 'Ferramentas', descricao: 'Editor', forma: 'credito', dia: hoje }
+  const carla = await como('carla@ln.exemplo'), maior = Math.max(...x.estado.banco.caixa.filter((y) => y.contaId === 'ln').map((y) => y.numero))
+  certo((await carla.operar('lancarNoCaixa', gasto)).ok && x.estado.banco.caixa.at(-1)!.numero === maior + 1 && x.estado.banco.caixa.at(-1)!.quem === 'Carla Dias', 'o financeiro lança no caixa')
+  certo((await julia.operar('lancarNoCaixa', gasto)).status === 403 && (await paula.operar('lancarNoCaixa', gasto)).status === 403, 'quem não cuida das contas não lança, nem o cliente no caixa da casa')
+  certo((await carla.operar('lancarNoCaixa', { ...gasto, centavos: -5 })).status === 403 && (await carla.operar('lancarNoCaixa', { ...gasto, dia: '2999-01-01' })).status === 403, 'valor negativo e dia que não chegou são recusados')
+  certo((await paula.operar('lancarNoCaixa', { ...gasto, contaId: 'clinica' })).ok && x.estado.banco.caixa.at(-1)!.contaId === 'clinica', 'cliente lança no próprio caixa')
+  certo((await carla.alterar((b) => ({ ...b, caixa: b.caixa.map((y) => (y.contaId === 'ln' ? { ...y, numero: 1 } : y)) }))).status === 403, 'ninguém renumera lançamento')
+
   // Ver como o cliente
   const v = await julia.pedir('/api/ver-como', { contaId: 'clinica' }) as unknown as { banco: Banco }
   certo(v.banco.contas.length === 1 && v.banco.contas[0].id === 'clinica', 'atendimento abre o portal como o cliente')
@@ -225,6 +234,29 @@ for (const t of Object.keys(guardado) as (keyof Banco)[]) if (Array.isArray(guar
 certo(igual(guardado.config, x.estado.banco.config), 'as regras voltam iguais')
 certo((await chefe.pedir('/api/estado')).status === 200, 'quem estava dentro continua dentro')
 await x.contas.limpar()
+
+// ---------- Cópia de segurança, volta e começo limpo ----------
+{
+  await chefe.abrir()
+  const gente = new Navegador()
+  certo((await new Navegador().pedir('/api/sistema')).status === 401 && (await joao.pedir('/api/sistema')).status === 403, 'cliente não vê como está o sistema')
+  const copia = await chefe.pedir('/api/sistema/copia') as unknown as { formato: string; edicao: string; banco: Banco; status: number }
+  certo(copia.status === 200 && copia.banco.membros.length === x.estado.banco.membros.length, 'administrador baixa a cópia')
+  const senhas = await x.db.consultar<{ resumo: string; segredo_2f: string | null }>('select resumo, segredo_2f from senhas'), inteira = JSON.stringify(copia)
+  certo(senhas.length > 2 && senhas.every((s) => !inteira.includes(s.resumo) && !(s.segredo_2f && inteira.includes(s.segredo_2f))), 'a cópia não leva senha')
+  certo((await joao.pedir('/api/sistema/copia')).status === 403 && (await joao.pedir('/api/sistema/limpar', { confirmo: 'LIMPAR' })).status === 403, 'só administrador mexe nas cópias')
+  certo((await chefe.pedir('/api/sistema/voltar', { copia: { ...copia, edicao: 'outra' } })).status === 400 && (await chefe.pedir('/api/sistema/voltar', { copia: { oi: 1 } })).status === 400, 'cópia de outro sistema é recusada')
+  certo((await chefe.pedir('/api/sistema/limpar', { confirmo: 'sim' })).status === 400, 'começar limpo pede a palavra certa')
+  const contasAntes = x.estado.banco.contas.length, email = x.estado.banco.membros.find((m) => m.id === chefe.eu)!.email
+  certo((await chefe.pedir('/api/sistema/limpar', { confirmo: 'LIMPAR' })).status === 200 && x.estado.banco.contas.length === 1 && x.estado.banco.membros.length === 1 && x.estado.banco.membros[0].admin === true, 'começa limpo, com o administrador')
+  certo((await chefe.pedir('/api/estado')).status === 401 && (await joao.pedir('/api/estado')).status === 401, 'todos precisam entrar de novo')
+  certo(readdirSync(join(opcoes.pasta, 'copias')).some((n) => n.includes('antes-da-troca')), 'guardou uma cópia antes de apagar')
+  const de2f = async (n: Navegador) => n.pedir('/api/entrar', { email, senha: SENHA, codigo: codigo2f(s2.segredo, passo2f() + 1) })
+  certo((await de2f(gente)).status === 200, 'a senha do administrador continua valendo')
+  await gente.abrir()
+  certo((await gente.pedir('/api/sistema/voltar', { copia: { formato: copia.formato, edicao: copia.edicao, versao: 1, quando: '2026-12-25', banco: copia.banco } })).status === 200, 'volta a cópia')
+  certo(x.estado.banco.contas.length === contasAntes && x.estado.banco.membros.filter((m) => m.email === email).length === 1 && igual(x.estado.banco.contatos, copia.banco.contatos), 'tudo volta como estava, sem repetir o administrador')
+}
 await x.fechar()
 rmSync(pasta, { recursive: true, force: true })
 

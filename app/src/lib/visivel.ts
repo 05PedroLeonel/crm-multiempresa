@@ -1,6 +1,6 @@
 // O que cada pessoa recebe do banco. O cliente só recebe a própria empresa, e sem o que é assunto da LN
 // (custo, chave, limite, instruções do agente). Função pura: o teste automático confere empresa por empresa.
-// No sistema real quem garante isto é o banco (supabase/schema.sql e operacao.sql), mesmo que a tela tenha erro.
+// No sistema real quem recorta é o servidor (recorte.ts), e o banco tem uma segunda tranca para o que vem do portal.
 import type { Banco, Membro } from '../types'
 
 // Tabelas internas: o portal do cliente nem recebe
@@ -23,7 +23,7 @@ export function visivelPara(b: Banco, u: Membro | null): Banco {
     // Da falha, o cliente lê só o aviso escrito para ele
     incidentes: da(b.incidentes).filter((i) => i.aviso).map((i) => ({ id: i.id, agenteId: i.agenteId, contaId: i.contaId, quando: i.quando, tipo: i.tipo, descricao: '', resolvido: i.resolvido, aviso: i.aviso, resolvidoEm: i.resolvidoEm })),
     agentes: da(b.agentes).map((a) => ({ ...a, chave: '', limiteGasto: 0 })),
-    versoes: da(b.versoes).map((v) => ({ ...v, instrucoes: '' })),
+    versoes: da(b.versoes).map((v) => ({ ...v, instrucoes: '', ...(v.rodada ? { rodada: { ...v.rodada, custo: 0 } } : {}) })),
     testes: da(b.testes),
     consumo: da(b.consumo).map((x) => ({ ...x, custoIA: 0, custoWhats: 0 })),
     conversas: da(b.conversas),

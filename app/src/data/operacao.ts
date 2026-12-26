@@ -151,6 +151,9 @@ const agendasIniciais = (): Agenda[] => [
   },
 ]
 
+/** Uma agenda pronta para mostrar a quem ainda não é cliente. */
+export const agendaDeExemplo = (contaId: string, agenteId: string): Agenda => ({ ...agendasIniciais()[0], id: 'agd-demonstracao', contaId, agenteId })
+
 const NOMES = ['Sônia Prado', 'Tiago Alves', 'Helena Dias', 'Marta Coelho', 'Igor Bastos', 'Lúcia Freire', 'Caio Moura', 'Débora Pinho', 'Nilton Sá', 'Rosa Lemos', 'Edson Viana', 'Clara Teles', 'Fábio Rocha', 'Lena Duarte', 'Otto Neves']
 const telefone = (i: number) => `(31) 9${8100 + ((i * 37) % 800)}-${String(1000 + ((i * 613) % 9000))}`
 

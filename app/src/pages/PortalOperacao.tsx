@@ -7,8 +7,7 @@ import { data, dataHora, numero, reais } from '../lib/formato'
 import { dia, isoLocal } from '../lib/datas'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, Vazio } from '../components/ui'
 import { TesteConversa } from '../components/conversa'
-import { MINUTOS_POR_CONVERSA, rascunhoDe, resultadosDe, testesDe, versaoNoAr } from '../lib/operacao'
-import { rodarTestes } from '../lib/motor'
+import { linhasDe, MINUTOS_POR_CONVERSA, rascunhoDe, resultadosDe, testesDe, versaoNoAr } from '../lib/operacao'
 import { ListaConversas } from './Conversas'
 import { AgendaDaConta } from './Agenda'
 import type { Implantacao, SolicitacaoLgpd } from '../types'
@@ -85,20 +84,20 @@ function Aprovar({ i }: { i: Implantacao }) {
   const v = agente && (rascunhoDe(banco, agente) ?? versaoNoAr(banco, agente))
   const pode = podePortal(usuario?.papel, 'homologar') && !espiando
   if (!agente || !v) return null
-  const testes = rodarTestes(banco, agente, v, testesDe(banco, agente.id))
+  const casos = testesDe(banco, agente.id), testes = linhasDe(banco, agente, v)
   const responder = (situacao: 'aprovada' | 'ajustes') => alterar((b) => ({ ...b, implantacoes: b.implantacoes.map((x) => (x.id === i.id ? { ...x, homologacao: { situacao, quando: new Date().toISOString(), por: usuario!.nome, comentario: comentario.trim() || undefined } } : x)) }), situacao === 'aprovada' ? 'Aprovou o agente' : 'Pediu ajustes no agente', `${agente.nome}${comentario.trim() ? `: ${comentario.trim()}` : ''}`) && (setAjustes(false), setComentario(''))
   return (
     <>
       {i.homologacao?.situacao !== 'pedida' && <Aviso tom={i.homologacao?.situacao === 'aprovada' ? 'ok' : 'alerta'}>{i.homologacao?.situacao === 'aprovada' ? 'Você aprovou. A LN está terminando os últimos itens e avisa quando ele entrar no ar.' : 'Pedido de ajustes enviado. A LN avisa quando estiver pronto para ver de novo.'}</Aviso>}
       <div className="duas-colunas alinhar-topo">
-        <Painel titulo={`Converse com ${agente.nome}`}><TesteConversa agente={agente} cfg={v} sugestoes={testes.slice(0, 4).map((t) => t.caso.pergunta)} /></Painel>
+        <Painel titulo={`Converse com ${agente.nome}`}><TesteConversa agente={agente} cfg={v} versaoId={v.id} rota={`/api/agentes/${agente.id}/experimentar`} sugestoes={casos.slice(0, 4).map((t) => t.pergunta)} /></Painel>
         <div>
           <Painel titulo="O que ele sabe">
             <dl className="lista-base">{v.base.map((x) => <div key={x.id}><dt>{x.titulo}</dt><dd>{x.texto}</dd></div>)}</dl>
             <p className="mini">Se algo estiver errado, peça ajuste. O que não está aqui, ele não responde: chama uma pessoa da sua equipe.</p>
           </Painel>
           <Painel titulo="Sua decisão">
-            <p>Ele passou em {testes.filter((t) => t.certo).length} de {testes.length} testes da LN.</p>
+            <p>{testes ? `Ele passou em ${testes.filter((t) => t.certo).length} de ${testes.length} testes da LN.` : 'A LN está testando esta versão.'}</p>
             {!pode && <p className="mini">Só o administrador da sua empresa aprova.</p>}
             {pode && i.homologacao?.situacao !== 'aprovada' && (
               <div className="form-coluna">

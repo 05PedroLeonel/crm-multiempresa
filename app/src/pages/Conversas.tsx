@@ -7,6 +7,7 @@ import { dataHora } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Segmentado, Sensivel, Tag } from '../components/ui'
 import { Baloes } from '../components/conversa'
 import { responder, type EstadoConversa } from '../lib/motor'
+import { usePedido } from '../lib/pedido'
 import { esperaMin, falasDe, janela, mudarConversa, nomeConta, NOME_MOTIVO, novaFala, porqueNaoEnvia, preencherModelo, tempoCurto, versaoNoAr } from '../lib/operacao'
 import { UAI } from '../data/edicao'
 import type { AcessoCampo } from '../lib/acessos'
@@ -16,9 +17,10 @@ const SITUACAO: Record<SituacaoConversa, string> = { esperando: 'Esperando', pes
 const COR = { esperando: 'ambar', pessoa: 'azul', agente: 'roxo', encerrada: 'cinza' } as const
 
 export function ConversasLN({ abrirId }: { abrirId?: string }) {
-  const { banco } = useDados()
+  const { banco, usuario } = useDados()
   const acesso = useAcesso()
-  const lista = acesso.filtrar('conversas', banco.conversas)
+  // O que alguém da equipe conversa com um agente da casa só aparece para os outros quando o agente chama uma pessoa
+  const lista = acesso.filtrar('conversas', banco.conversas).filter((c) => !c.quemId || c.quemId === usuario?.id || c.situacao === 'esperando' || c.situacao === 'pessoa')
   return (
     <>
       <Cabecalho titulo="Conversas dos agentes" sub={UAI ? 'O que os assinantes escreveram para os agentes' : 'O que as pessoas escreveram para os agentes de cada cliente'} />
@@ -70,8 +72,11 @@ export function ListaConversas({ banco, lista, abrirId, comCliente, podeAtender,
 const estados = new Map<string, EstadoConversa>() // em que ponto da marcação cada conversa simulada parou
 
 function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: Conversa; podeAtender: boolean; telefone: AcessoCampo; comCliente?: boolean; fechar: () => void }) {
-  const { banco, visivel, usuario, alterar, operar, espiando } = useDados()
+  const { banco, visivel, usuario, alterar, operar, espiando, modo } = useDados()
+  const { fazer, ocupado, erro } = usePedido()
+  const real = modo === 'real', ia = real && !!banco.config.agentes.iaLigada
   const [texto, setTexto] = useState('')
+  const [avisos, setAvisos] = useState<string[]>([])
   const [nota, setNota] = useState(false)
   const [modeloId, setModeloId] = useState('')
   const [comoCliente, setComoCliente] = useState('')
@@ -99,12 +104,18 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
   }
   const guardar = () => { const t = texto.trim(); if (t) alterar((b) => ({ ...b, prontas: [...b.prontas, { id: novoId('rp'), contaId: c.contaId, titulo: t.slice(0, 28), texto: t }] }), 'Resposta pronta guardada', t.slice(0, 60), c.contaId) }
 
-  // Só na maquete: faz o papel da pessoa do outro lado para ver o agente trabalhar
-  function simular() {
+  async function sugerir() {
+    const r = await fazer<{ texto: string; avisos: string[] }>(`/api/conversas/${c.id}/sugerir`)
+    if (r) { setTexto(r.texto); setAvisos(r.avisos) }
+  }
+
+  // Faz o papel da pessoa do outro lado, para ver o agente trabalhar. Com a IA ligada, quem responde é ela
+  async function simular() {
     const t = comoCliente.trim()
     if (!t || !agente) return
-    setComoCliente('')
     setJuntando(true)
+    if (real) { if (await fazer(`/api/conversas/${c.id}/como-cliente`, { texto: t })) setComoCliente(''); return setJuntando(false) }
+    setComoCliente('')
     setTimeout(() => {
       setJuntando(false)
       const cfg = versaoNoAr(banco, agente)
@@ -126,6 +137,8 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
         {c.pediuParar && <Tag cor="vermelho">Pediu para parar</Tag>}
       </div>
       <Baloes falas={falasDe(visivel, c.id)} />
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      {real && c.canal === 'whatsapp' && !agente?.externo && <Aviso tom="alerta">O WhatsApp ainda não está ligado: o que for escrito aqui fica só no CRM, a pessoa não recebe.</Aviso>}
       {c.canal === 'whatsapp' && <p className="mini">{c.pediuParar ? 'Não mandamos mais nada para esta pessoa.' : jan.aberta ? `Dá para responder livremente até ${dataHora(jan.ate)}. Cada mensagem enviada é cobrada pela Meta.` : `A janela de 24 horas fechou em ${dataHora(jan.ate)}. Agora só mensagem com modelo aprovado${c.autorizou ? '' : ', e esta pessoa ainda não autorizou'}.`}</p>}
 
       {pode && !minha && (
@@ -145,18 +158,20 @@ function JanelaConversa({ c, podeAtender, telefone, comCliente, fechar }: { c: C
           ) : <textarea rows={3} className={nota ? 'nota' : ''} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={nota ? 'Só a equipe vê' : 'Escreva a resposta'} aria-label={nota ? 'Nota interna' : 'Resposta'} />}
           {!nota && !soModelo && prontas.length > 0 && <div className="chips-escolha">{prontas.map((p) => <button key={p.id} type="button" className="chip" title={p.texto} onClick={() => setTexto(p.texto)}>{p.titulo}</button>)}</div>}
           <div className="form-linha">
-            <button onClick={enviar} disabled={!!nao || (soModelo && !nota ? !modelo : !texto.trim())}>{nota ? 'Guardar nota' : 'Enviar'}</button>
+            <button onClick={() => { enviar(); setAvisos([]) }} disabled={!!nao || (soModelo && !nota ? !modelo : !texto.trim())}>{nota ? 'Guardar nota' : 'Enviar'}</button>
+            {ia && !nota && !soModelo && <button className="secundario" disabled={ocupado} onClick={() => void sugerir()}>{ocupado ? 'Pensando…' : 'Sugerir resposta'}</button>}
             {!nota && !soModelo && texto.trim().length > 10 && !prontas.some((p) => p.texto === texto.trim()) && <button className="texto" onClick={guardar}>Guardar como resposta pronta</button>}
             {nao && (modelo || !soModelo) && <span className="mini neg">{nao}</span>}
           </div>
+          {avisos.length > 0 && !nota && <p className="mini neg">Confira antes de enviar: {avisos.join('; ')}.</p>}
           {minha && <div className="form-linha"><button className="secundario" onClick={() => soltar('agente')}>Devolver ao agente</button><button className="secundario" onClick={() => soltar('encerrada')}>Encerrar conversa</button></div>}
         </div>
       )}
-      {pode && !c.pediuParar && (
+      {pode && !c.pediuParar && !c.quemId && (!real || (usuario?.tipo === 'interno' && !agente?.externo)) && (
         <details className="simular">
-          <summary>Escrever como se fosse {c.pessoa.split(' ')[0]} (só na maquete)</summary>
+          <summary>Escrever como se fosse {c.pessoa.split(' ')[0]}, para testar o agente</summary>
           {agente?.externo && <p className="mini">Este agente roda em outro sistema, então aqui ninguém responde.</p>}
-          <form className="form-linha" onSubmit={(e) => { e.preventDefault(); simular() }}><input value={comoCliente} onChange={(e) => setComoCliente(e.target.value)} placeholder="Mensagem do cliente" aria-label="Escrever como o cliente" /><button className="secundario" disabled={!comoCliente.trim() || juntando}>{juntando ? 'Respondendo…' : 'Enviar'}</button></form>
+          <form className="form-linha" onSubmit={(e) => { e.preventDefault(); void simular() }}><input value={comoCliente} onChange={(e) => setComoCliente(e.target.value)} placeholder="Mensagem do cliente" aria-label="Escrever como o cliente" /><button className="secundario" disabled={!comoCliente.trim() || juntando}>{juntando ? 'Respondendo…' : 'Enviar'}</button></form>
         </details>
       )}
     </Gaveta>

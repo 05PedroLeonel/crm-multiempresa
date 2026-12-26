@@ -152,14 +152,14 @@ export class Agentes {
       return 'agente'
     })
   }
-  apresentar = (a: Agente) => this.estado.banco.config.agentes.avisoIA.replace('{empresa}', semExemplo(this.estado.banco.contas.find((c) => c.id === a.contaId)?.nome ?? 'empresa'))
+  apresentar = (a: Agente, b = this.estado.banco) => b.config.agentes.avisoIA.replace('{empresa}', semExemplo(b.contas.find((c) => c.id === a.contaId)?.nome ?? 'empresa'))
 
   // ---------- Experimentar: conversa de mentira com a IA de verdade. Nada fica guardado na empresa. ----------
-  async experimentar(eu: Membro, a: Agente, v: VersaoAgente, ensaio: string, texto: string) {
+  async experimentar(eu: Membro, a: Agente, v: VersaoAgente, ensaio: string, texto: string, noBanco?: Banco) {
     const ia = this.iaOuRecusa(), agora = Date.now(), inicio = agora
     for (const [k, e] of this.ensaios) if (e.ate < agora) this.ensaios.delete(k)
     let e = this.ensaios.get(ensaio)
-    if (!e || e.dono !== eu.id || e.versao !== v.id) { if (this.ensaios.size > 300) throw new Recusa(503, 'Gente demais experimentando agora. Tente em alguns minutos.'); e = { id: sorteio(12), dono: eu.id, versao: v.id, mundo: deEnsaio(this.estado.banco), falas: [], ate: 0 }; this.ensaios.set(e.id, e) }
+    if (!e || e.dono !== eu.id || e.versao !== v.id) { if (this.ensaios.size > 300) throw new Recusa(503, 'Gente demais experimentando agora. Tente em alguns minutos.'); e = { id: sorteio(12), dono: eu.id, versao: v.id, mundo: deEnsaio(noBanco ?? this.estado.banco), falas: [], ate: 0 }; this.ensaios.set(e.id, e) }
     e.ate = agora + 30 * 60_000
     const este = e, limpo = texto.trim().slice(0, LETRAS_DO_CLIENTE)
     return this.naVez(`ensaio-${este.id}`, async () => {
@@ -170,7 +170,7 @@ export class Agentes {
         throw new Recusa(502, er.message)
       }
       await this.gastar('testes', d.usos)
-      const primeira = !este.falas.some((f) => f.de === 'agente'), saida = (primeira ? this.apresentar(a) + ' ' : '') + d.texto
+      const primeira = !este.falas.some((f) => f.de === 'agente'), saida = (primeira ? this.apresentar(a, este.mundo.banco()) + ' ' : '') + d.texto
       este.falas.push({ de: 'cliente', texto: limpo }, { de: 'agente', texto: d.texto })
       return { ensaio: este.id, textos: [saida], resultado: d.resultado, motivo: d.motivo, ferramentas: d.ferramentas, porque: d.porque, custo: custoDe(d.usos), duracaoMs: Date.now() - inicio }
     })

@@ -58,7 +58,10 @@ export function RegrasSeguranca() {
             <Regra titulo="Aprovar cadastro de quem trabalha na LN" texto="Quem escolhe “Trabalho na LN” só entra depois que alguém liberar. Desligado, a pessoa entra na hora, mas sem nenhum aplicativo.">
               <input type="checkbox" className="chave" checked={p.aprovacaoInterna} disabled={!pode} onChange={(e) => set('aprovacaoInterna', e.target.checked)} aria-label="Aprovar cadastro interno" />
             </Regra>
-            <Regra titulo="Domínio do e-mail da empresa" texto="Na versão real, só e-mails deste domínio podem se cadastrar como equipe interna.">
+            <Regra titulo="Cliente novo cria a conta sozinho" texto="Pela página de entrada, em “Quero conhecer ou contratar”. Desligado, só entra quem receber o código da empresa.">
+              <input type="checkbox" className="chave" checked={p.cadastroAberto !== false} disabled={!pode} onChange={(e) => set('cadastroAberto', e.target.checked)} aria-label="Cadastro de cliente aberto" />
+            </Regra>
+            <Regra titulo="Domínio do e-mail da empresa" texto="Só e-mails deste domínio se cadastram como equipe interna. Vazio, qualquer e-mail pede para entrar.">
               <span className="com-prefixo"><span>@</span><input value={p.dominioInterno} disabled={!pode} onChange={(e) => set('dominioInterno', e.target.value.replace(/^@/, '').trim())} aria-label="Domínio interno" /></span>
             </Regra>
             <Regra titulo="Verificação em duas etapas" texto="Código do aplicativo autenticador além da senha. Obrigatória para quem tem acesso ao Financeiro ou ao Painel de Acessos.">
@@ -96,7 +99,7 @@ export function RegrasSeguranca() {
           <ul className="lista-riscos">{riscos.map((r) => <li key={r.t}><span className="marca-tom ambar" /><span className="linha-principal"><strong>{r.t}</strong><span className="mini">{r.d}</span></span></li>)}</ul>
         )}
       </Painel>
-      <Aviso>O que já vem pronto na versão real: senhas guardadas pelo Supabase (nunca pela LN), regras do banco que impedem um cliente de ver dados de outro mesmo se o site tiver erro, chaves secretas só no servidor e registro de tudo na auditoria.</Aviso>
+<Aviso>O que o servidor garante, mesmo se a tela tiver erro: a senha é guardada só como resumo, que não dá para desfazer. Cada pessoa recebe do banco só o que pode ver. O que um cliente grava passa por uma segunda tranca do próprio banco. Toda mudança, aceita ou barrada, fica na auditoria.</Aviso>
     </>
   )
 }

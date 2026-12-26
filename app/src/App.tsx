@@ -10,6 +10,10 @@ import type { Banco } from './types'
 import { Entrada } from './pages/Entrada'
 import { EntradaReal } from './pages/EntradaReal'
 import { MinhaConta } from './pages/MinhaConta'
+import { Conexoes } from './pages/Conexoes'
+import { CaixaInterno, CaixaPortal, temCaixa } from './pages/Caixa'
+import { Novidades } from './pages/Novidades'
+import { agentesParaMim, FalarComAgente } from './components/papo'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
 import { RegrasSeguranca } from './pages/Seguranca'
 import { Oportunidades } from './pages/Vendas'
@@ -109,6 +113,7 @@ const PAGINAS: Record<string, Pagina> = {
   'financeiro/recorrente': () => <ReceitaRecorrente />,
   'financeiro/faturas': () => <Faturas />,
   'financeiro/inadimplencia': () => <Inadimplencia />,
+  'financeiro/caixa': () => <CaixaInterno />,
   'financeiro/custos': () => <CustosFixos />,
   'financeiro/consumo': () => <ConsumoInterno />,
   'ia/saude': () => <SaudeAgentes />,
@@ -126,6 +131,7 @@ const PAGINAS: Record<string, Pagina> = {
   'acessos/equipes': () => <Equipes />,
   'acessos/solicitacoes': () => <Solicitacoes />,
   'acessos/seguranca': () => <RegrasSeguranca />,
+  'acessos/conexoes': () => <Conexoes />,
   'acessos/auditoria': () => <AuditoriaAcessos />,
 }
 
@@ -145,10 +151,16 @@ function IconeApps() {
   )
 }
 
+function IconeConversa() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.4 2.8A.4.4 0 0 1 3 13.5V11A1.5 1.5 0 0 1 2 9.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M5 5.5h6M5 7.8h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+}
+
 function Interno({ partes }: { partes: string[] }) {
   const acesso = useAcesso()
   const { usuario, sair, banco, modo } = useDados()
   const [menuApps, setMenuApps] = useState(false)
+  const [falando, setFalando] = useState(false)
+  const temAgente = agentesParaMim(banco, usuario).length > 0
   const apps = acesso.appsDisponiveis()
   const appId = partes[0] as AppId | undefined
   const app = apps.find((a) => a.id === appId)
@@ -188,6 +200,7 @@ function Interno({ partes }: { partes: string[] }) {
         </div>
         <BuscaGlobal />
         <div className="topo-direita">
+          {temAgente && <button className="botao-agentes" onClick={() => setFalando(true)} title="Falar com um agente"><IconeConversa /><span>Agentes</span></button>}
           <a className="botao-icone" href="#/ajuda" title="Central de ajuda interna" aria-label="Central de ajuda">?</a>
           <Sino />
           {usuario?.admin && <Tag cor="coral">Administrador</Tag>}
@@ -219,6 +232,7 @@ function Interno({ partes }: { partes: string[] }) {
           {ajuda ? <CentralAjuda /> : pagina ? pagina(semArea ? undefined : partes.slice(2).join('/') || undefined) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
         </main>
       </div>
+      {falando && <FalarComAgente fechar={() => setFalando(false)} />}
       <JanelaChamado />
       <JanelaProblema />
       <Bloqueio />
@@ -234,6 +248,8 @@ const AREAS_PORTAL: { id: string; nome: string; acao?: AcaoPortal; se?: (b: Banc
   { id: 'conversas', nome: 'Conversas', acao: 'ver_conversas' },
   { id: 'agenda', nome: 'Agenda', acao: 'ver_agenda', se: (b) => b.agendas.length > 0 },
   { id: 'crm', nome: 'CRM', acao: 'usar_crm' },
+  { id: 'caixa', nome: 'Caixa', acao: 'ver_caixa', se: temCaixa },
+  { id: 'novidades', nome: 'Novidades', acao: 'ver_agentes', se: (b) => b.achados.length > 0 },
   { id: 'resultados', nome: 'Resultados', acao: 'ver_resultados' },
   { id: 'agentes', nome: 'Meus agentes', acao: 'ver_agentes' },
   { id: 'consumo', nome: 'Consumo', acao: 'ver_consumo' },
@@ -258,6 +274,8 @@ function Portal({ partes }: { partes: string[] }) {
     conversas: <ConversasPortal key={partes[1] ?? 'lista'} abrirId={partes[1]} />,
     agenda: <AgendaPortal />,
     resultados: <ResultadosPortal />,
+    caixa: <CaixaPortal />,
+    novidades: <Novidades contaId={usuario!.contaId} portal />,
     privacidade: UAI ? <PrivacidadeAssinante /> : <PrivacidadePortal />,
     crm: <CrmPortal />,
     agentes: <AgentesPortal />,

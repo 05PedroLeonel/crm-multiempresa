@@ -15,6 +15,7 @@ import { rotasDosExternos } from './externos'
 import { Servidor } from './http'
 import { rotasDosAgentes } from './rotasAgentes'
 import { abrirCofre } from './seguranca'
+import { copiaDoDia, rotasDoSistema } from './sistema'
 
 export const aqui = dirname(fileURLToPath(import.meta.url))
 process.env.TZ ||= 'America/Sao_Paulo' // "hoje" é o dia de quem usa, não o do computador do Google
@@ -44,10 +45,11 @@ export async function ligar(o: Opcoes) {
   const comSessao = rotas(s, estado, contas, () => agentes.marcar())
   rotasDosAgentes(s, comSessao, estado, db, agentes, new Visitas(estado, db, agentes), pesquisa)
   rotasDosExternos(s, estado, db)
+  rotasDoSistema(s, comSessao, estado, db, { local: o.local, pasta: o.pasta, ligouEm: Date.now() }, () => { contas.esquecerSessoes(); return agentes.marcar() })
 
   const cuidar = setInterval(() => { estado.conferir().catch((e: Error) => console.error('Banco:', e.message)) }, 10_000)
   const diario = setInterval(() => { contas.limpar().catch((e: Error) => console.error('Limpeza:', e.message)) }, 6 * 3_600_000)
-  const rotina = setInterval(() => { agentes.cuidar().then(() => pesquisa.naHora()).catch((e: Error) => console.error('Rotina:', e.message)) }, 10 * 60_000)
+  const rotina = setInterval(() => { copiaDoDia(estado, o).then(() => agentes.cuidar()).then(() => pesquisa.naHora()).catch((e: Error) => console.error('Rotina:', e.message)) }, 10 * 60_000)
   const aberto = await s.abrir(o.porta, o.endereco)
   return {
     db, estado, contas, cofre, agentes, pesquisa,

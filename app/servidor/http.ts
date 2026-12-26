@@ -106,10 +106,13 @@ export class Servidor {
     const alvo = join(this.pasta, nome)
     if (!alvo.startsWith(this.pasta + sep) || !TIPOS[extname(alvo)] || !(await stat(alvo).then((s) => s.isFile(), () => false))) return this.mandar(req, res, 404, 'Página não encontrada.')
     let dados: Buffer | string = await readFile(alvo)
+    // A página de conversa pode aparecer dentro do site do cliente. O CRM, nunca
+    if (nome === 'conversar.html') { res.removeHeader('X-Frame-Options'); res.setHeader('Content-Security-Policy', PROTECAO['Content-Security-Policy'].replace("frame-ancestors 'none'", 'frame-ancestors *')) }
     res.setHeader('Content-Type', TIPOS[extname(alvo)])
     // Os arquivos da montagem têm o conteúdo no nome: podem ficar guardados no navegador para sempre
     res.setHeader('Cache-Control', nome.startsWith('assets') ? 'public, max-age=31536000, immutable' : 'no-cache')
-    if (extname(alvo) === '.html') dados = this.pagina(dados.toString('utf8'))
+    if (nome === 'conversar.html') dados = dados.toString('utf8').replace(/(href|src)="\.\//g, '$1="/')
+    else if (extname(alvo) === '.html') dados = this.pagina(dados.toString('utf8'))
     return this.mandar(req, res, 200, dados)
   }
 }

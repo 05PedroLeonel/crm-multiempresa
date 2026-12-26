@@ -62,6 +62,8 @@ export class Contas {
     if (!m || m.status !== 'ativo' || agora - s.criada > this.estado.banco.config.politicas.sessaoDias * DIA) { await this.db.consultar('delete from sessoes where resumo = $1', [r]); this.lembradas.delete(r); throw nao() }
     return m
   }
+  /** As sessões foram apagadas no banco (volta de uma cópia): não vale mais nada do que está lembrado. */
+  esquecerSessoes() { this.lembradas.clear() }
   private async encerrar(membro: string, menos?: string) {
     await this.db.consultar('delete from sessoes where membro = $1 and resumo <> $2', [membro, menos ?? ''])
     this.lembradas.clear()

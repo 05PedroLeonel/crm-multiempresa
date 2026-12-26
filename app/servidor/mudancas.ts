@@ -95,7 +95,7 @@ function soAqui(antes: Banco, depois: Banco, eu: Membro): string | null {
     if (quantos(antes) > 0 && quantos(depois) === 0) return 'Precisa sobrar pelo menos um administrador.'
     if (depois.membros.some((m) => { const a = antes.membros.find((x) => x.id === m.id); return a && (a.contaId !== m.contaId || a.tipo !== m.tipo) })) return 'Ninguém muda de empresa.'
   }
-  if (antes.agentes !== depois.agentes && depois.agentes.some((a) => { const x = antes.agentes.find((y) => y.id === a.id); return x && x.chave !== a.chave })) return 'A chave do agente é gerada pelo servidor.'
+  if (antes.agentes !== depois.agentes && depois.agentes.some((a) => { const x = antes.agentes.find((y) => y.id === a.id); return x && (x.chave !== a.chave || x.codigoPublico !== a.codigoPublico) })) return 'A chave e o endereço do agente são gerados pelo servidor.'
   if (antes.config !== depois.config && antes.config.agentes.iaLigada !== depois.config.agentes.iaLigada) return 'Quem liga a IA é a chave, em Painel de Acessos.'
   // A frase automática da conversa só fala de quem está fazendo
   if (antes.falas !== depois.falas) { const tinha = new Set(antes.falas); for (const f of depois.falas) if (!tinha.has(f) && f.de === 'sistema' && !antes.falas.some((x) => x.id === f.id) && !f.texto.startsWith(eu.nome + ' ')) return 'Ninguém escreve em nome do sistema.' }
