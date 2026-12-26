@@ -1,7 +1,7 @@
 // Os números que dizem se a empresa vai bem: negócio, agentes e equipe.
 // Tudo calculado do que já está no CRM. Quando falta dado, mostra "—" em vez de chutar.
 import type { Banco } from '../types'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { escondida } from '../data/edicao'
 import { margemDaConta } from './cobranca'
 import { sla } from './chamados'

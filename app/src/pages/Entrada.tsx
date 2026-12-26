@@ -3,7 +3,7 @@ import { useDados } from '../lib/store'
 import { NOME_PAPEL } from '../lib/permissoes'
 import { equipeDeAcesso } from '../lib/areas'
 import { Aviso, Avatar } from '../components/ui'
-import { NOME_EMPRESA, EMPRESA_PRINCIPAL } from '../data/seed'
+import { NOME_EMPRESA, EMPRESA_PRINCIPAL } from '../data/base'
 import { OFERTAS, OUTRA, UAI } from '../data/edicao'
 import { assinaturaDe } from '../lib/formato'
 
@@ -63,7 +63,7 @@ export function Entrada() {
           </>
         )}
         <Aviso>
-          <strong>Maquete:</strong> aqui não tem senha. Na versão real, quem trabalha na {NOME_EMPRESA} entra com a conta Microsoft ou Google da empresa, e cliente entra com e-mail e um link de acesso, com verificação em duas etapas. Depois do primeiro acesso, o aparelho fica lembrado e a pessoa entra direto.
+          <strong>Demonstração:</strong> aqui não tem senha e os dados são inventados. No CRM instalado cada pessoa entra com e-mail e senha, pode ligar a verificação em duas etapas, e o cliente recebe um link para criar a senha dele. O aparelho fica lembrado e ela entra direto.
         </Aviso>
         <p className="centro mini">Este é o CRM da {NOME_EMPRESA}. O da {OUTRA.nome} é igual, com banco e equipe separados. <a href={OUTRA.endereco}>Abrir o CRM da {OUTRA.nome}</a></p>
       </div>

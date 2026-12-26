@@ -10,7 +10,7 @@ import { verbaDoMes } from '../lib/marketing'
 import { atrasada, esperaMin } from '../lib/operacao'
 import { riscoDe } from '../lib/risco'
 import { atrasado, quandoFala, semAta, veCombinado, veReuniao } from '../lib/gestao'
-import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/base'
 import { UAI } from '../data/edicao'
 import { irPara } from './Clientes'
 

@@ -1,6 +1,6 @@
 // Da proposta ao contrato e à implantação. Funções puras: a tela chama, e o teste automático percorre o caminho inteiro.
 import type { Banco, Chamado, Contrato, EtapaOportunidade, Membro, Oportunidade, Plano, Proposta } from '../types'
-import { gerarCodigoConvite, planoPorId } from '../data/seed'
+import { gerarCodigoConvite, planoPorId } from '../data/base'
 import { TIPO_PADRAO, TITULO_MESTRE, UAI } from '../data/edicao'
 import { dia, novoId } from './datas'
 import { criarDoModelo } from './operacao'

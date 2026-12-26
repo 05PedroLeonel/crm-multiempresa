@@ -1,5 +1,5 @@
 import type { Banco, Conta, StatusChamado, TipoConta } from '../types'
-import { META, planoPorId } from '../data/seed'
+import { META, planoPorId } from '../data/base'
 import { UAI } from '../data/edicao'
 import { privado, VALOR_ESCONDIDO } from './privado'
 

@@ -875,7 +875,7 @@ export interface ConfigMarketing {
   custoLeadMax: number // alvo padrão
   impostoMeta: number // o Meta soma os impostos brasileiros na fatura
   encaminharSozinho: boolean // lead novo já vira oportunidade sem ninguém clicar
-  conectado: boolean // na maquete é sempre falso
+  conectado: boolean // falso até a ligação com o Meta existir
   etapas: { id: string; feita: boolean }[]
 }
 

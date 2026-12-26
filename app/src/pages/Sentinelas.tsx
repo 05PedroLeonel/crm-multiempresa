@@ -6,7 +6,7 @@ import { dataHora, plural, reaisFino } from '../lib/formato'
 import { ajuste, SENTINELAS, ultimaRonda, type InfoSentinela } from '../lib/sentinelas'
 import { Aviso, Cabecalho, Gaveta, Indicador, Vazio } from '../components/ui'
 import { Origem } from './Gestao'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 
 const cada = (m: number) => (m < 60 ? `a cada ${m} minutos` : `a cada ${m / 60} ${m === 60 ? 'hora' : 'horas'}`)
 const ha = (iso: string) => { const m = Math.max(0, Math.round((Date.now() - +new Date(iso)) / 60_000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.floor(m / 60)} h` : `há ${plural(Math.floor(m / 1440), 'dia', 'dias')}` }
@@ -33,7 +33,7 @@ export function Sentinelas() {
       </div>
       {erro && <Aviso tom="alerta">{erro}</Aviso>}
       <div className="grade-sentinelas">{SENTINELAS.map((s) => { const r = ultimaRonda(banco, s.id), a = ajuste(banco, s.id), graves = r?.pontos.filter((p) => p.tom === 'vermelho').length ?? 0; return (
-        <article key={s.id} className={`sentinela ${!a.ligada ? 'parada' : graves ? 'grave' : r?.pontos.length ? 'alerta' : 'calma'}`}>
+        <article key={s.id} className={`cartao-sentinela ${!a.ligada ? 'parada' : graves ? 'grave' : r?.pontos.length ? 'alerta' : 'calma'}`}>
           <header><strong>{s.nome}</strong><input type="checkbox" className="chave" checked={a.ligada} disabled={!pode} aria-label={`Ligar a sentinela ${s.nome}`} onChange={(e) => mudar(s, { ligada: e.target.checked })} /></header>
           <p className="mini">Olha {s.olha}. Passa {cada(s.minutos)}.</p>
           {!r ? <Vazio>Ainda não passou.</Vazio> : r.pontos.length === 0 ? <p className="calma-texto">Nada pedindo atenção.</p> : <ul>{r.pontos.slice(0, 3).map((p) => <li key={p.chave} className={p.tom}><a href={`#/${p.ir}`}>{p.texto}</a>{r.novos.includes(p.chave) && <span className="novo">novo</span>}</li>)}</ul>}

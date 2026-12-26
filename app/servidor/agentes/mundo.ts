@@ -1,7 +1,7 @@
 // Onde as ferramentas do agente leem e gravam. Na conversa de verdade é o banco; no teste é uma cópia só na memória:
 // o agente trabalha igual, e nada do que ele fizer fica guardado na empresa.
 import type { Banco } from '../../src/types'
-import { EMPRESA_PRINCIPAL } from '../../src/data/seed'
+import { EMPRESA_PRINCIPAL } from '../../src/data/base'
 import type { Estado } from '../estado'
 
 export interface Mundo {

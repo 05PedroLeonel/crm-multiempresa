@@ -4,7 +4,7 @@
 // Funções puras, usadas pela tela, pelo guarda (regras.ts) e pelos testes.
 // =====================================================================
 import type { Agente, Avaliacao, Banco, CasoTeste, ConfigAgente, Conversa, Execucao, Fala, Implantacao, MedidaPiloto, ModeloAgente, ModeloMensagem, MotivoTransferencia, Rodada, SituacaoConversa, StatusAgente, VersaoAgente } from '../types'
-import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/base'
 import { novoChamado } from './chamados'
 import { dia, isoLocal, mes, novoId } from './datas'
 import { PRECO_WHATS } from './modelosIA'

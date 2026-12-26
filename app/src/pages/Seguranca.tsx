@@ -5,7 +5,7 @@ import { contarAcessos } from '../lib/acessos'
 import { Aviso, Cabecalho, Indicador, Painel } from '../components/ui'
 import { COR_EQUIPE_HEX, dataHora } from '../lib/formato'
 import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import type { Banco, Configuracoes } from '../types'
 
 type Politicas = Configuracoes['politicas']

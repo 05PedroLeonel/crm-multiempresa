@@ -9,7 +9,7 @@ import { COR_STATUS_AGENTE, franquiaDe, NOME_STATUS_AGENTE, resultadosDe } from 
 import { SITUACAO_MODELO } from '../data/modelosAgente'
 import { BarraUso, nomeCanal } from './Agentes'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Tag, TagFatura, Vazio, Avatar } from '../components/ui'
-import { planoPorId, PLANOS, dia } from '../data/seed'
+import { planoPorId, PLANOS, dia } from '../data/base'
 import { UAI } from '../data/edicao'
 import { CartaoPlano } from './Comum'
 import { LinkDeAcesso } from './MinhaConta'

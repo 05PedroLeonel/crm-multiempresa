@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data, mesAno, receitaConta, precoCheioConta, custoConta, somaConsumo } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, dia } from '../data/base'
 import { CLIENTE_TIPICO } from '../data/edicao'
 import { mes } from '../lib/datas'
 import { medir, noPeriodo } from '../lib/marketing'
@@ -200,7 +200,7 @@ export function Faturas() {
           </table>
         )}
       </Painel>
-      <p className="mini">Na versão real, a cobrança (Pix, boleto, cartão) vem de um serviço de pagamento e a baixa é automática.</p>
+      <p className="mini">A cobrança (Pix, boleto, cartão) ainda não está ligada a um serviço de pagamento. Por enquanto a baixa é feita aqui, à mão.</p>
     </>
   )
 }
@@ -252,7 +252,7 @@ export function Inadimplencia() {
           </ul>
         )}
       </Painel>
-      <Aviso>Regra sugerida: lembrete automático no vencimento, aos 7 e aos 15 dias; com 30 dias o agente é pausado e o atendimento avisa o cliente. Sempre com respeito: sem ameaça e sem falar da dívida com outra pessoa. Configurável quando o sistema sair da maquete.</Aviso>
+      <Aviso>Regra sugerida: lembrete automático no vencimento, aos 7 e aos 15 dias; com 30 dias o agente é pausado e o atendimento avisa o cliente. Sempre com respeito: sem ameaça e sem falar da dívida com outra pessoa.</Aviso>
     </>
   )
 }

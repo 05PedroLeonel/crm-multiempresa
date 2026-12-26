@@ -5,7 +5,7 @@ import { data, somaConsumo, NOME_STATUS_CHAMADO, NOME_PRIORIDADE, COR_EQUIPE_HEX
 import { emAberto, novoChamado, passouDoPrazo, pertoDoPrazo, prazoDe, sla, COLUNAS_QUADRO } from '../lib/chamados'
 import { abrirChamado, appDaFila, nomeEquipe, CATEGORIAS_EXTERNAS, EQUIPE_N1 } from '../lib/areas'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, planoPorId, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, planoPorId, dia } from '../data/base'
 import { nomeCliente, nomeSolicitante, NOME_CANAL, TagPrioridade, TagSla } from './Chamado'
 import { irPara } from './Clientes'
 import type { Artigo, Chamado } from '../types'
@@ -268,7 +268,7 @@ export function PrazosSla() {
           )
         })}
       </div>
-      <Aviso>O prazo de solução para de correr enquanto o chamado está em Aguardando solicitante. Nesta maquete conta o dia inteiro; na versão real dá para contar só o horário comercial.</Aviso>
+      <Aviso>O prazo de solução para de correr enquanto o chamado está em Aguardando solicitante. Fora disso, conta o dia inteiro, inclusive noite e fim de semana.</Aviso>
     </>
   )
 }

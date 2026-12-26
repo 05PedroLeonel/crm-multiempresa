@@ -1,5 +1,5 @@
 // Ações em que o sistema mexe sozinho em outras tabelas ("proposta aceita cria o contrato e a implantação").
-// Têm nome porque, no sistema real, a tela não manda o resultado: manda o nome e os dados, e o servidor
+// Têm nome porque, com o servidor ligado, a tela não manda o resultado: manda o nome e os dados, e o servidor
 // refaz a conta com as mesmas funções. Assim ninguém forja um contrato mexendo no navegador.
 import type { Banco, Chamado, Conta, Contrato, EtapaOportunidade, Fala, LeadMkt, Membro, Proposta, SituacaoConversa, StatusProblema } from '../types'
 import { gerarFaturas } from './cobranca'
@@ -11,7 +11,7 @@ import { encaminhar, receberLead, simularDia } from './marketing'
 import { COMPORTAMENTO } from './acoes'
 import { tabelaMeta } from './metadados'
 import { dia, novoId } from './datas'
-import { planoPorId } from '../data/seed'
+import { planoPorId } from '../data/base'
 import { TITULO_MESTRE } from '../data/edicao'
 import { podePortal } from './permissoes'
 import { mexeNoCaixa, pode, quemE, type Quem } from './regras'

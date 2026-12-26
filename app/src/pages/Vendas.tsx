@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, ETAPAS_OPORTUNIDADE, NOME_TIPO, data } from '../lib/formato'
 import { Busca, Cabecalho, Gaveta, Sensivel, Tag, Aviso } from '../components/ui'
-import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, PLANOS, planoPorId, dia } from '../data/base'
 import type { EtapaOportunidade, Oportunidade, TipoConta } from '../types'
 
 function useInternos() {

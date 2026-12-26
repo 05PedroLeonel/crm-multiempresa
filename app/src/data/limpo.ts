@@ -6,7 +6,8 @@ import { UAI, escondida } from './edicao'
 import { modelosIniciais } from './modelosAgente'
 import { agentesIniciais, fornecedoresIniciais, testesIniciais, versoesIniciais } from './operacao'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
-import { configInicial, EMPRESA_PRINCIPAL, EQUIPES, NOME_EMPRESA, VERSAO_BANCO, dia } from './seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA, VERSAO_BANCO, dia } from './base'
+import { configInicial, EQUIPES } from './seed'
 import { agentesUai } from './seedUai'
 
 // Endereço público de RSS. Os outros a pessoa acrescenta na base do agente de pesquisa, separados por ponto e vírgula

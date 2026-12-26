@@ -9,7 +9,7 @@ import {
 } from '../lib/marketing'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
 import { ArteAnuncio, NOME_ARTE, PreviaAnuncio } from '../components/anuncio'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { irPara } from './Clientes'
 import { CaminhoLead, FaixaExemplo, Gasto, LinkFora } from './Marketing'
 import type { ArteCriativo, Campanha, Criativo, DestinoCampanha, LeadMkt, ObjetivoCampanha, StatusCampanha, StatusCriativo } from '../types'

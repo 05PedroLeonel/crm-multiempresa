@@ -5,7 +5,7 @@
 // conteúdo: é o mesmo que o resumo da conta já mostra.
 // =====================================================================
 import type { Banco, Conta } from '../types'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { dia, diasAte } from './datas'
 import { emAberto, passouDoPrazo } from './chamados'
 import { somaUso } from './operacao'

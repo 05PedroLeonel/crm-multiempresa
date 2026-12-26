@@ -3,10 +3,14 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync } from 'node:fs'
 import { build } from 'rolldown'
+import { ciclos } from './ciclos.mjs'
 
 // Os testes nunca enxergam a chave de verdade da IA: assim é impossível gastar sem querer
 const limpo = { ...Object.fromEntries(Object.entries(process.env).filter(([nome]) => !nome.startsWith('ANTHROPIC'))), TZ: 'America/Sao_Paulo' }
 const [pedidos, extra] = [process.argv.slice(2).filter((x) => !x.startsWith('--')), process.argv.slice(2).filter((x) => x.startsWith('--'))]
+const emCirculo = ciclos()
+if (emCirculo.length) { console.error('Arquivos que dependem uns dos outros em círculo:\n' + emCirculo.map((c) => c.join('\n')).join('\n\n')); process.exit(1) }
+
 for (const p of pedidos) {
   const [nome, vezes] = p.split(':'), pasta = `node_modules/.tmp/t-${nome}`
   await build({ input: `testes/${nome}.ts`, platform: 'node', external: ['pg-native'], logLevel: 'silent', output: { dir: pasta, format: 'esm', entryFileNames: 'teste.mjs', cleanDir: true } })

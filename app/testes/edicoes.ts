@@ -2,7 +2,8 @@
 // batem entre si, se nenhum cliente recebe o que é de outro, se o que foi escondido sumiu mesmo e se a conta do
 // resultado inclui o que os agentes da própria empresa gastam. Rodar: npm test.
 import { EDICAO, escondida, TABELAS_OCULTAS, UAI } from '../src/data/edicao'
-import { bancoInicial, EMPRESA_PRINCIPAL, NOME_EMPRESA, PLANOS } from '../src/data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA, PLANOS } from '../src/data/base'
+import { bancoInicial } from '../src/data/seed'
 import { APPS, CAMPOS, GRUPOS_TABELAS, TABELAS } from '../src/lib/acessos'
 import { faltaFaturar, gerarFaturas, totalItens, usoProprio } from '../src/lib/cobranca'
 import { dia, mes } from '../src/lib/datas'

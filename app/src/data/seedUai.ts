@@ -3,23 +3,13 @@
 // a equipe, os assinantes e os agentes dela. Pessoas, e-mails, preços e
 // números são inventados. Aqui "LN" é mesmo a LN, que fornece o CRM.
 // =====================================================================
-import type { Agente, Banco, Chamado, Conta, Contrato, Conversa, Fala, Membro, Plano, Problema } from '../types'
+import type { Agente, Banco, Chamado, Conta, Contrato, Conversa, Fala, Membro, Problema } from '../types'
 import { dia, hora, mes } from '../lib/datas'
+import { PLANOS_UAI } from './planosUai'
 import type { FonteMkt } from './marketing'
 
 const EU = 'ln' // código interno da empresa dona do CRM, igual nas duas edições
 const haMin = (n: number) => new Date(Date.now() - n * 60000).toISOString()
-
-const plano = (id: string, grupo: string, nome: string, inclui: string, preco: number): Plano => ({
-  id, grupo, nome, inclui, preco_mensal: preco, respostas_incluidas: 0, whatsapp: false, modelos: [], tokens_medios_por_resposta: null, custo_ia_por_resposta: 0, custo_whatsapp_por_resposta: 0,
-  custo_consumo_franquia_cheia: 0, rateio_plataforma: 0, impostos_e_taxas: preco * 0.12, custo_total_mes: preco * 0.12, margem_mes: preco * 0.88, margem_pct: preco ? 88 : 0,
-})
-export const PLANOS_UAI: Plano[] = [
-  plano('convidado', 'Grátis', 'Convidado', 'Copiloto e Financeiro durante o teste, sem cobrança', 0),
-  plano('copiloto', 'Assinaturas', 'Copiloto de Mercado', 'Notícias do que a pessoa acompanha e chat para tirar dúvida', 39),
-  plano('financas', 'Assinaturas', 'Agente Financeiro', 'Organiza renda, gastos e reservas', 19),
-  plano('completo', 'Assinaturas', 'Copiloto + Financeiro', 'Os três agentes na mesma conta', 49),
-]
 
 const ASSINANTES: [id: string, nome: string, planoId: string, entrou: number][] = [
   ['marina', 'Marina Torres', 'copiloto', 34], ['eduardo', 'Eduardo Pires', 'completo', 31], ['sofia', 'Sofia Nakamura', 'copiloto', 27], ['claudia', 'Cláudia Bastos', 'completo', 19],
@@ -175,7 +165,7 @@ export function bancoUai(h: Ajuda): Omit<Banco, 'versao' | 'equipes' | 'consumo'
       { id: 'au-6', quando: hora(6, 13), quem: 'Bianca Rios', contaId: 'claudia', acao: 'Chamado resolvido', detalhe: 'Como troco o que eu acompanho?', categoria: 'dados' },
       { id: 'au-2', quando: hora(10, 9), quem: 'Pedro', contaId: EU, acao: 'Equipes criadas', detalhe: 'Diretoria, Comercial, Marketing, Atendimento, Técnico de IA, Financeiro, Jurídico', categoria: 'acesso' },
       ...ASSINANTES.map(([id, nome, planoId, entrou]) => ({ id: `au-${id}`, quando: hora(entrou, 14), quem: nome, contaId: id, acao: 'Aceitou os termos e assinou', detalhe: PLANOS_UAI.find((p) => p.id === planoId)!.nome, categoria: 'dados' as const })),
-      { id: 'au-1', quando: hora(20, 9), quem: 'Sistema', contaId: EU, acao: 'Banco criado', detalhe: 'Maquete iniciada com dados de exemplo.', categoria: 'dados' },
+      { id: 'au-1', quando: hora(20, 9), quem: 'Sistema', contaId: EU, acao: 'Banco criado', detalhe: 'CRM iniciado com dados de exemplo.', categoria: 'dados' },
     ],
     atividades: [
       { id: 'at-1', tipo: 'reuniao', titulo: 'Fechar os detalhes com o Rui', contaId: 'pregao', oportunidadeId: 'op-2', donoId: 'u-luiza', quando: dia(-1), concluida: false },

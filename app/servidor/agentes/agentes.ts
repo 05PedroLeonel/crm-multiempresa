@@ -1,7 +1,7 @@
 // Os agentes trabalhando de verdade: atendem conversas, rodam os testes da versão e ajudam a equipe.
 // Aqui ficam a chave da IA, o dinheiro (limite de cada agente e teto do dia) e a ordem em que as mensagens são atendidas.
 import type { Agente, Banco, Conversa, Incidente, Membro, Rodada, VersaoAgente } from '../../src/types'
-import { EMPRESA_PRINCIPAL } from '../../src/data/seed'
+import { EMPRESA_PRINCIPAL } from '../../src/data/base'
 import { dia, novoId } from '../../src/lib/datas'
 import { falasDe, gastoDe, linhasDe, marcaDe, mudarConversa, novaFala, rascunhoDe, respondeu, somarNoDia, testesDe, versaoNoAr } from '../../src/lib/operacao'
 import { PRECO_WHATS } from '../../src/lib/modelosIA'

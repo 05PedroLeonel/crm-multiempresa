@@ -7,7 +7,7 @@ import {
 } from '../lib/acessos'
 import { Aviso, Avatar, Busca, Cabecalho, NivelIcone, Painel, Segmentado, Tag, Vazio, Sensivel } from '../components/ui'
 import { COR_EQUIPE_HEX, dataHora, data, NOME_STATUS_CHAMADO } from '../lib/formato'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { ehProtegida } from '../lib/regras'
 import { emAberto, mudarChamado, pedidosDeAcesso, resolver } from '../lib/chamados'
 import { abrirChamado, ASSUNTO_ACESSO, equipeDeAcesso, NOME_ATENDE, nomeEquipe } from '../lib/areas'

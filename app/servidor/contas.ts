@@ -1,7 +1,8 @@
 // Quem é quem: primeiro acesso, entrar, sair, cadastro, link de acesso, troca de senha e verificação em duas etapas.
 import qrcode from 'qrcode-generator'
 import type { Banco, Membro } from '../src/types'
-import { bancoInicial, dia, EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../src/data/seed'
+import { dia, EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../src/data/base'
+import { bancoInicial } from '../src/data/seed'
 import { bancoLimpo } from '../src/data/limpo'
 import { EDICAO } from '../src/data/edicao'
 import { ACESSO_VAZIO } from '../src/lib/acessos'

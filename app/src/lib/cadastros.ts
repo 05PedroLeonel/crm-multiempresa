@@ -1,6 +1,6 @@
 // Como alguém entra no sistema pela primeira vez. Usado pela tela (modo de exemplo) e pelo servidor.
 import type { Banco, Membro, TipoConta } from '../types'
-import { EMPRESA_PRINCIPAL, dia, gerarCodigoConvite } from '../data/seed'
+import { EMPRESA_PRINCIPAL, dia, gerarCodigoConvite } from '../data/base'
 import { TITULO_MESTRE } from '../data/edicao'
 import { ACESSO_VAZIO } from './acessos'
 import { novoChamado } from './chamados'

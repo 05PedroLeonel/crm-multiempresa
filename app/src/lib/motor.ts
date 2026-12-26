@@ -1,6 +1,6 @@
 // =====================================================================
 // Motor de agentes, em modo de exemplo.
-// No sistema real quem escreve a resposta é o modelo de IA. Aqui, sem gastar
+// Com o servidor ligado quem escreve a resposta é o modelo de IA. Aqui, sem gastar
 // nada, um simulador lê SÓ o que está na base daquela versão do agente. O que
 // vale igual nos dois são as travas em volta: limite de gasto, pausa, saída para
 // uma pessoa, texto do cliente tratado como dado e ferramentas conferidas pelo código.

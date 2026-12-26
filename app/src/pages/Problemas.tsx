@@ -7,7 +7,7 @@ import {
 } from '../lib/chamados'
 import { abrirChamado, abrirProblema, nomeEquipe, proximoNumero, EVENTO_PROBLEMA } from '../lib/areas'
 import { Aviso, Busca, Cabecalho, Gaveta, Painel, Segmentado, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { nomeCliente, nomeSolicitante, TagPrioridade, TagStatusChamado } from './Chamado'
 import type { Chamado, Problema } from '../types'
 

@@ -10,6 +10,7 @@ import { pedidosDeAcesso } from '../lib/chamados'
 import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
 import { indicadores } from '../lib/indicadores'
 import { Indicador, Painel, Tag } from '../components/ui'
+import { PrimeirosPassos } from '../components/comecar'
 import { GraficoBarras, GraficoColunas, GraficoLinha } from '../components/graficos'
 import { TONS } from '../components/anuncio'
 import { useContexto } from './Exibicoes'
@@ -65,6 +66,8 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
           <a className="botao-link" href="#/ajuda">Pedir ajuda a outra área</a>
         </div>
       </header>
+
+      <PrimeirosPassos />
 
       {abas.length > 1 && (
         <nav className="exibicoes-inicio" aria-label="Exibições do início">

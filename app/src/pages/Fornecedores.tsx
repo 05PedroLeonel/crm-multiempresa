@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { Aviso, Cabecalho, Gaveta, Painel, Segmentado, Tag } from '../components/ui'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { UAI } from '../data/edicao'
 import { dia } from '../lib/datas'
 import type { Fornecedor } from '../types'
@@ -40,7 +40,7 @@ export function Fornecedores() {
           <thead><tr><th>Cliente</th><th>Prazo</th><th>Vai ser apagado hoje</th></tr></thead>
           <tbody>{contas.map((c) => { const n = vencidas(c.id, c.guardaDias ?? guarda); return <tr key={c.id}><td>{c.nome}</td><td><select disabled={!pode} aria-label={`Prazo de ${c.nome}`} value={c.guardaDias ?? 0} onChange={(e) => alterar((b) => ({ ...b, contas: b.contas.map((x) => (x.id === c.id ? { ...x, guardaDias: Number(e.target.value) || undefined } : x)) }), 'Prazo de guarda do cliente alterado', `${c.nome}: ${Number(e.target.value) || guarda} dias`, c.id)}><option value={0}>Padrão ({guarda} dias)</option>{PRAZOS.map((p) => <option key={p} value={p}>{p} dias</option>)}</select></td><td>{n ? `${n} conversas` : 'Nada'}</td></tr> })}</tbody>
         </table>
-        <p className="mini">No sistema real, uma tarefa diária apaga o que passou do prazo. Contrato, fatura e auditoria seguem a lei e ficam mais tempo.</p>
+        <p className="mini">O servidor apaga sozinho o que passou do prazo. Contrato, fatura e auditoria seguem a lei e ficam mais tempo.</p>
       </Painel>
       <Gaveta aberta={!!aberto} titulo={aberto === 'novo' ? 'Incluir fornecedor' : f.nome} onFechar={() => setAberto(null)}>
         <div className="form-coluna">

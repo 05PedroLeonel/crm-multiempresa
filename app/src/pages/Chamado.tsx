@@ -9,7 +9,7 @@ import {
 } from '../lib/chamados'
 import { abrirProblema, assuntosDe, nomeEquipe, EQUIPE_N1, EQUIPE_N2, EVENTO_CHAMADO } from '../lib/areas'
 import { Aviso, Gaveta, Segmentado, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { EntregaAcesso } from './EntregaAcesso'
 import { NovoProblema } from './Problemas'
 import { irPara } from './Clientes'

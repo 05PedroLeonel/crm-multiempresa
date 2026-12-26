@@ -178,7 +178,7 @@ export function Incidentes({ abrirId }: { abrirId?: string }) {
   }
   return (
     <>
-      <Cabecalho titulo="Incidentes" sub="Erros, lentidão e respostas ruins dos agentes. Na versão real, os erros chegam sozinhos." acoes={<><Segmentado rotulo="Visão" opcoes={[{ valor: 'abertos', nome: 'Abertos' }, { valor: 'todos', nome: 'Todos' }]} valor={visao} onChange={setVisao} />{acesso.pode('incidentes', 'criar') && <button onClick={() => setNovo(true)}>Registrar incidente</button>}</>} />
+      <Cabecalho titulo="Incidentes" sub="Erros, lentidão e respostas ruins dos agentes. Quando um agente daqui falha, o incidente abre sozinho." acoes={<><Segmentado rotulo="Visão" opcoes={[{ valor: 'abertos', nome: 'Abertos' }, { valor: 'todos', nome: 'Todos' }]} valor={visao} onChange={setVisao} />{acesso.pode('incidentes', 'criar') && <button onClick={() => setNovo(true)}>Registrar incidente</button>}</>} />
       <Painel>{itens.length === 0 ? <Vazio>Nenhum incidente {visao === 'abertos' ? 'aberto' : ''}.</Vazio> : <ListaIncidentes itens={itens} abrirId={abrirId} />}</Painel>
       <Gaveta aberta={novo} titulo="Registrar incidente" onFechar={() => setNovo(false)}>
         <div className="form-coluna">

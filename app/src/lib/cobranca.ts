@@ -1,7 +1,7 @@
 // Fatura do mês (mensalidade + implantação única + excedente) e margem por cliente e por agente.
 // O valor sai sempre do contrato e do consumo medido, nunca digitado.
 import type { Agente, Banco, Conta, ItemFatura } from '../types'
-import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/seed'
+import { EMPRESA_PRINCIPAL, META, planoPorId } from '../data/base'
 import { CLIENTE_TIPICO } from '../data/edicao'
 import { novoId } from './datas'
 import { custoConta, mesAno, receitaConta, somaConsumo } from './formato'

@@ -8,7 +8,7 @@
 import type { Banco } from '../types'
 import type { AcessoCampo, AppId, CampoId, Privilegio, TabelaId } from './acessos'
 import type { Ponto } from '../components/graficos'
-import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/base'
 import { escondida } from '../data/edicao'
 import { usoProprio } from './cobranca'
 import { dia, diasAte } from './datas'

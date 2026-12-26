@@ -7,7 +7,7 @@ import { dataHora, numero, reais, reaisFino } from '../lib/formato'
 import { Aviso, Cabecalho, Painel, Tag } from '../components/ui'
 import { BarraUso } from './Agentes'
 import { UAI } from '../data/edicao'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 
 interface SituacaoIA { ligada: boolean; deOnde: 'arquivo' | 'crm' | null; dia: string; gasto: Record<'conversas' | 'testes' | 'gestao' | 'pesquisa', number>; total: number; teto: number }
 interface Sistema { onde: 'computador' | 'google'; banco: string; tranca: boolean; registros: number; ligouEm: string; versaoNode: string; exemplos: boolean; copias: { nome: string; tamanho: number; quando: string }[]; pasta: string | null }
@@ -133,7 +133,7 @@ function Banco({ sis, mudou, admin }: { sis: Sistema; mudou: () => Promise<void>
           <p className="mini">Uma cópia por dia fica guardada sozinha, das últimas duas semanas, na pasta <code>{sis.pasta}</code></p>
           {sis.copias.length > 0 && <ul className="simples espaco">{sis.copias.slice(0, 4).map((c) => <li key={c.nome} className="mini">{c.nome}, {tamanho(c.tamanho)}, {dataHora(c.quando)}</li>)}</ul>}
         </>
-      ) : <p className="mini">No Google, o próprio banco (Cloud SQL) faz uma cópia por dia. A cópia daqui serve para levar os dados com você.</p>}
+      ) : <p className="mini">No Google, a cópia de todo dia é a do próprio banco (Cloud SQL), com o backup ligado. A daqui serve para levar os dados com você.</p>}
       {admin && (
         <div className="form-linha">
           <button className="secundario" onClick={() => void baixar()}>Baixar uma cópia</button>

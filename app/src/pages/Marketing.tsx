@@ -12,7 +12,7 @@ import { porDia } from '../lib/resumos'
 import { Aviso, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag } from '../components/ui'
 import { GraficoColunas } from '../components/graficos'
 import { PreviaAnuncio, TONS } from '../components/anuncio'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { irPara } from './Clientes'
 import { AcaoConselho, BotaoNovaCampanha } from './MarketingCampanhas'
 import type { Anuncio, Campanha, CorEquipe, DesempenhoAnuncio, LeadMkt, ProjetoMkt, PublicoMkt } from '../types'
@@ -527,7 +527,7 @@ const ETAPAS: { id: string; nome: string; explica: string; quem: string }[] = [
   { id: 'pagina', nome: 'Página da empresa no Facebook e perfil comercial no Instagram', explica: 'É em nome dela que o anúncio aparece.', quem: 'Marketing' },
   { id: 'portfolio', nome: 'Portfólio de negócios no Meta', explica: 'O “guarda-chuva” que junta a página, a conta de anúncios e as pessoas. De graça.', quem: 'Marketing' },
   { id: 'conta', nome: 'Conta de anúncios com forma de pagamento', explica: 'Colocar saldo antes (pré-pago) ajuda a não gastar além do combinado.', quem: 'Financeiro' },
-  { id: 'servidor', nome: 'CRM no servidor, e não só no navegador', explica: 'A chave do Meta não pode ficar numa página aberta. Ela mora no servidor (Supabase), que já está desenhado.', quem: 'Desenvolvimento' },
+  { id: 'servidor', nome: 'CRM no servidor, e não só no navegador', explica: 'A chave do Meta não pode ficar numa página aberta. Ela mora no servidor do CRM.', quem: 'Desenvolvimento' },
   { id: 'aplicativo', nome: 'Aplicativo nosso cadastrado no Meta', explica: 'Só para a nossa própria conta de anúncios, então não precisa passar pela análise do Meta.', quem: 'Desenvolvimento' },
   { id: 'chave', nome: 'Chave de acesso guardada no servidor', explica: 'Com ela o CRM busca os números sozinho, algumas vezes por dia.', quem: 'Desenvolvimento' },
 ]

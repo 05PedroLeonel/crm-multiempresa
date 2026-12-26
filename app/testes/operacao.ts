@@ -1,6 +1,7 @@
 // Confere o que acontece por trás das telas: isolamento entre empresas, agenda, travas do agente,
 // versões, cobrança e o caminho inteiro da venda até a fatura. Rodar: npm test.
-import { bancoInicial, PLANOS } from '../src/data/seed'
+import { PLANOS } from '../src/data/base'
+import { bancoInicial } from '../src/data/seed'
 import { agoraEm, conflito, dataFalada, entenderQuando, horariosLivres, ocupa, porqueNaoMarca, quemEspera, somarDias, somarMin } from '../src/lib/agenda'
 import { excedenteDoMes, faltaFaturar, gerarFaturas, itensDaFatura, totalItens } from '../src/lib/cobranca'
 import { dia, mes } from '../src/lib/datas'

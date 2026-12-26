@@ -41,7 +41,7 @@ export async function ligar(o: Opcoes) {
   const cofre = abrirCofre(o.mestra, o.pasta)
   const contas = new Contas(db, estado, cofre, { local: o.local, codigo: o.codigo })
   const marca = `<meta name="crm-servidor" content='${JSON.stringify({ intervalo: o.intervalo })}'>`
-  const s = new Servidor({ local: o.local, pasta: o.telas, pagina: (h) => h.replace('</head>', `  ${marca}\n  </head>`).replace(' · maquete', '') })
+  const s = new Servidor({ local: o.local, pasta: o.telas, pagina: (h) => h.replace('</head>', `  ${marca}\n  </head>`).replace(' (demonstração)', '') })
   const agentes = new Agentes(estado, db, cofre, { chave: o.chaveIA, endereco: o.enderecoIA, ia: o.ia }), pesquisa = new Pesquisa(estado, db, agentes), vigia = new Vigia(estado, agentes)
   await agentes.iniciar()
   const comSessao = rotas(s, estado, contas, () => agentes.marcar())
@@ -50,15 +50,17 @@ export async function ligar(o: Opcoes) {
   rotasDaGestao(s, comSessao, estado, agentes, vigia)
   rotasDoSistema(s, comSessao, estado, db, { local: o.local, pasta: o.pasta, ligouEm: Date.now() }, () => { contas.esquecerSessoes(); return agentes.marcar() })
 
-  // O que roda sozinho: cópia do dia, conversa parada, rondas e pesquisa. Cada parte vê se já é hora dela
-  const rotinas = async () => { await copiaDoDia(estado, o); await agentes.cuidar(); await vigia.naHora(); await pesquisa.naHora() }
+  // O que roda sozinho. Cada parte vê se já é hora dela, e uma que falha não impede as outras
+  const partes: [string, () => Promise<unknown>][] = [
+    ['Cópia do dia', () => copiaDoDia(estado, o)], ['Conversas paradas e fora do prazo', () => agentes.cuidar()], ['Rondas das sentinelas', () => vigia.naHora()], ['Pesquisa', () => pesquisa.naHora()],
+  ]
+  const rotinas = async () => { let falhas = 0; for (const [nome, f] of partes) try { await f() } catch (e) { falhas++; console.error(`${nome}:`, (e as Error).message) } return falhas }
   // No Google o programa dorme quando ninguém usa. O agendador de lá chama este endereço, com a chave combinada
-  s.rota('POST', '/api/rotinas', async (p) => { if (!o.rotinas || !iguais(p.cabecalho('authorization'), `Bearer ${o.rotinas}`)) throw new Recusa(401, 'Chave errada.'); await rotinas(); return { ok: true } }, { livre: true })
+  s.rota('POST', '/api/rotinas', async (p) => { if (!o.rotinas || !iguais(p.cabecalho('authorization'), `Bearer ${o.rotinas}`)) throw new Recusa(401, 'Chave errada.'); return { ok: (await rotinas()) === 0 } }, { livre: true })
 
   const cuidar = setInterval(() => { estado.conferir().catch((e: Error) => console.error('Banco:', e.message)) }, 10_000)
   const diario = setInterval(() => { contas.limpar().catch((e: Error) => console.error('Limpeza:', e.message)) }, 6 * 3_600_000)
-  const deTempos = () => { rotinas().catch((e: Error) => console.error('Rotina:', e.message)) }
-  const rotina = setInterval(deTempos, 10 * 60_000), primeira = o.semRotina ? undefined : setTimeout(deTempos, 20_000)
+  const rotina = setInterval(rotinas, 10 * 60_000), primeira = o.semRotina ? undefined : setTimeout(rotinas, 20_000)
   const aberto = await s.abrir(o.porta, o.endereco)
   return {
     db, estado, contas, cofre, agentes, pesquisa, vigia, rotinas,

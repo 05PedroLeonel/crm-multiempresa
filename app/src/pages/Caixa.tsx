@@ -8,7 +8,7 @@ import { mexeNoCaixa, quemE } from '../lib/regras'
 import { podePortal } from '../lib/permissoes'
 import { Cabecalho, Indicador, Painel } from '../components/ui'
 import { agentesParaMim, cuidaDoCaixa, Papo } from '../components/papo'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import type { FormaPagamento, LancamentoCaixa } from '../types'
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']

@@ -3,7 +3,7 @@
 //  • Tudo no relógio do cliente ("2026-12-29T14:30"), sem converter fuso.
 //  • Reservar segura o horário por alguns minutos; ao confirmar, confere de novo.
 //  • Duas pessoas nunca ficam no mesmo horário do mesmo profissional.
-// No sistema real o banco repete a trava (supabase/operacao.sql, exclusão por período).
+// Com o servidor ligado, cada reserva passa por ele, uma de cada vez: dois pedidos juntos não pegam o mesmo horário.
 // Funções puras: a tela, o agente de teste e o guarda usam as mesmas.
 // =====================================================================
 import type { Agenda, Agendamento, EsperaAgenda, ProfissionalAgenda } from '../types'

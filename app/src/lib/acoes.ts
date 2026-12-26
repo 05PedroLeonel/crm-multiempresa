@@ -52,7 +52,7 @@ const assumir = (lista: keyof Banco, tabela: TabelaId, campo = 'responsavelId', 
 // Pedido de acesso não se resolve com um clique: quem entrega abre a ocorrência e escolhe as equipes
 const entregaAcesso = (a: Acesso, r: R) => ch.pedeAcesso(r) && a.pode('usuarios', 'atribuir') && a.pode('chamados', 'editar', r)
 
-// Zera a contagem e volta para a fila. No sistema real, quem tenta é o servidor.
+// Zera a contagem e volta para a fila. Com o servidor ligado, quem tenta é ele.
 export const tentarDeNovo = (e: { tentativas: number }) => ({ situacao: 'tentando' as const, tentativas: e.tentativas + 1, proximaEm: new Date(Date.now() + 60000).toISOString() })
 
 const ETAPAS_IMPL = ['configurar', 'testar', 'homologar', 'publicado']

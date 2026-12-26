@@ -1,7 +1,7 @@
 import { useAcesso, useDados } from '../lib/store'
 import { reais, reaisFino, numero, tokensCurto, somaConsumo, data } from '../lib/formato'
 import { Aviso, Barras, Cabecalho, Indicador, Painel, Sensivel, Tag } from '../components/ui'
-import { META, PLANOS } from '../data/seed'
+import { META, PLANOS } from '../data/base'
 import { UAI } from '../data/edicao'
 import { DIFICULDADE } from '../data/modelosAgente'
 import type { Plano } from '../types'

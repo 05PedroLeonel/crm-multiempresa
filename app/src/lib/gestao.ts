@@ -4,7 +4,7 @@ import type { Banco, Cobertura, Combinado, Iniciativa, ItemPauta, Membro, PlanoP
 import { dia, diasAte, isoLocal, novoId } from './datas'
 import { data, plural } from './formato'
 import { emAberto, passouDoPrazo } from './chamados'
-import { nivelQ, type Quem } from './regras'
+import { nivelQ, type Quem } from './quem'
 import { riscoDe } from './risco'
 
 export const TIPO_REUNIAO: Record<TipoReuniao, { nome: string; cor: 'roxo' | 'verde' | 'azul' | 'coral' | 'teal' | 'cinza'; para: string }> = {

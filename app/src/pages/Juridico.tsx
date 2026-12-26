@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAcesso, useDados, novoId } from '../lib/store'
 import { reais, data } from '../lib/formato'
 import { Aviso, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, NOME_EMPRESA, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, NOME_EMPRESA, dia } from '../data/base'
 import { UAI } from '../data/edicao'
 import { DOCUMENTOS_UAI } from '../data/documentosUai'
 import { isoLocal } from '../lib/datas'
@@ -147,7 +147,7 @@ function DetalheContrato({ contrato: c, fechar }: { contrato: Contrato; fechar: 
           {c.status === 'assinado' && <button className="perigo" onClick={() => mudar({ status: 'encerrado' }, 'Contrato encerrado')}>Encerrar</button>}
         </div>
       )}
-      <p className="mini">Na versão real, o envio e as assinaturas vêm de um serviço de assinatura eletrônica, e o PDF assinado fica guardado aqui.</p>
+      <p className="mini">O CRM ainda não está ligado a um serviço de assinatura eletrônica. Assine por fora e marque aqui quando cada lado assinar.</p>
     </Gaveta>
   )
 }

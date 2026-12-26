@@ -2,7 +2,7 @@
 // Agente de Pesquisa, em modo de exemplo. Feito do mesmo jeito do agente da
 // uAIInvest: lê as fontes, tira o repetido, cruza com os temas do cliente em
 // código e só entrega o que importa, sempre com a origem. Sem novidade, silêncio.
-// As notícias abaixo são inventadas. No sistema real vêm das fontes (agentes/).
+// As notícias abaixo são inventadas. Com o servidor ligado, vêm das fontes (servidor/agentes/pesquisa.ts).
 // =====================================================================
 import type { ConfigAgente } from '../types'
 import { limpar } from './texto'

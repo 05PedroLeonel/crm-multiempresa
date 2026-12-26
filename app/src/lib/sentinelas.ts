@@ -6,7 +6,7 @@ import { dia } from './datas'
 import { data, plural } from './formato'
 import { AREAS, LEITOR_TOTAL, NOME_AREA, resumirArea, type AppArea } from './resumos'
 import { ativos, cadencia, primeiroNome, saudeDaSemana } from './gestao'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 
 export interface InfoSentinela { id: string; nome: string; olha: string; app: AppId; minutos: number }
 const OLHA: Record<AppArea, string> = {

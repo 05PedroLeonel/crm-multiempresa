@@ -1,6 +1,6 @@
 // O que cada pessoa recebe do banco. O cliente só recebe a própria empresa, e sem o que é assunto da LN
 // (custo, chave, limite, instruções do agente). Função pura: o teste automático confere empresa por empresa.
-// No sistema real quem recorta é o servidor (recorte.ts), e o banco tem uma segunda tranca para o que vem do portal.
+// Com o servidor ligado, quem recorta é ele (recorte.ts), e o banco tem uma segunda tranca para o que vem do portal.
 import type { Banco, Membro } from '../types'
 
 // Tabelas internas: o portal do cliente nem recebe

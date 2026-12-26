@@ -2,7 +2,7 @@
 // O contrato está em docs/contrato-integracao.md. O agente nunca diz de qual empresa é: o CRM descobre pela chave,
 // então um agente não consegue escrever na conta de outra empresa. O mesmo aviso duas vezes conta uma vez só.
 import type { Agente, Banco, Conversa, Execucao, FerramentaId, Incidente, MotivoTransferencia, ResultadoExecucao } from '../src/types'
-import { EMPRESA_PRINCIPAL } from '../src/data/seed'
+import { EMPRESA_PRINCIPAL } from '../src/data/base'
 import { auditar } from '../src/lib/cadastros'
 import { dia, novoId } from '../src/lib/datas'
 import { PRECO_WHATS } from '../src/lib/modelosIA'

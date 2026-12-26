@@ -6,7 +6,7 @@ import type { Agente, Banco, Conta, Membro } from '../types'
 import { campoDe, mascarar, type CampoId, type TabelaId } from './acessos'
 import { podePortal, type AcaoPortal } from './permissoes'
 import { nivelQ, pode, porqueAcompanha, quemE, veCaixa, vePersonalizado, type Registro } from './regras'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { semAnotacoes, veCombinado, vePlano, veReuniao } from './gestao'
 import { PUBLICAS, SO_DA_LN, visivelPara } from './visivel'
 

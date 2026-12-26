@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { ProvedorDados, useAcesso, useDados } from './lib/store'
 import { type AppId } from './lib/acessos'
 import { podePortal, NOME_PAPEL, type AcaoPortal } from './lib/permissoes'
-import { NOME_EMPRESA } from './data/seed'
+import { NOME_EMPRESA } from './data/base'
 import { UAI, PORTAL } from './data/edicao'
 import { COR_EQUIPE_HEX } from './lib/formato'
 import { Avatar, Tag } from './components/ui'
@@ -17,7 +17,7 @@ import { agentesParaMim, FalarComAgente } from './components/papo'
 import { Combinados, MeuDia, Reunioes } from './pages/Gestao'
 import { Iniciativas, PessoasGestao, SaudeSemana } from './pages/GestaoPessoas'
 import { Sentinelas } from './pages/Sentinelas'
-import { EMPRESA_PRINCIPAL } from './data/seed'
+import { EMPRESA_PRINCIPAL } from './data/base'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
 import { RegrasSeguranca } from './pages/Seguranca'
 import { Oportunidades } from './pages/Vendas'
@@ -26,7 +26,8 @@ import { CatalogoInterno, ConsumoInterno } from './pages/Comum'
 import { ListaContas, UsuariosClientes } from './pages/Clientes'
 import { PainelAtendimento, FilaChamados, PrazosSla, BaseConhecimento, DadosClientes } from './pages/Atendimento'
 import { JanelaChamado } from './pages/Chamado'
-import { pedidosDeAcesso } from './lib/chamados'
+import { contar } from './lib/contadores'
+import { Lateral } from './components/lateral'
 import { JanelaProblema, Problemas } from './pages/Problemas'
 import { CentralAjuda } from './pages/Ajuda'
 import { PainelJuridico, ContratosJuridico, Renovacoes, Lgpd, Modelos } from './pages/Juridico'
@@ -152,7 +153,7 @@ function NomeNoTopo({ extra }: { extra?: string }) {
   const [aberta, setAberta] = useState(false)
   const nome = <><Avatar nome={usuario?.nome ?? ''} /> <span>{usuario?.nome}{extra ? `, ${extra}` : ''}</span></>
   if (modo === 'exemplo' || espiando) return <span className="nome-topo">{nome}</span>
-  return <><button className="nome-topo" onClick={() => setAberta(true)} title="Minha conta">{nome}</button>{aberta && <MinhaConta fechar={() => setAberta(false)} />}</>
+  return <><button className="nome-topo" onClick={() => setAberta(true)} title="Minha conta" aria-label="Minha conta">{nome}</button>{aberta && <MinhaConta fechar={() => setAberta(false)} />}</>
 }
 
 function IconeApps() {
@@ -161,6 +162,18 @@ function IconeApps() {
       {[0, 6, 12].flatMap((y) => [0, 6, 12].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" fill="currentColor" />))}
     </svg>
   )
+}
+
+/** No topo, o tempo todo: os agentes estão trabalhando? */
+function SituacaoAgentes() {
+  const { banco, modo } = useDados()
+  const acesso = useAcesso()
+  const lista = acesso.filtrar('agentes', banco.agentes).filter((a) => ['ativo', 'pausado'].includes(a.status))
+  if (!lista.length || !acesso.temApp('ia')) return null
+  const daqui = lista.some((a) => !a.externo), semIA = modo === 'real' && daqui && !banco.config.agentes.iaLigada
+  if (semIA) return <a className="pilula-topo atencao" href={acesso.pode('configuracoes', 'ler') && acesso.temApp('acessos') ? '#/acessos/conexoes' : '#/ia/saude'}><i />IA desligada</a>
+  const comProblema = new Set(banco.incidentes.filter((i) => !i.resolvido && i.tipo !== 'lentidao').map((i) => i.agenteId)), bem = lista.filter((a) => a.status === 'ativo' && !comProblema.has(a.id)).length
+  return <a className={`pilula-topo ${bem < lista.length ? 'atencao' : ''}`} href="#/ia/saude" title="Agentes no ar e sem incidente aberto"><i />{bem} de {lista.length} agentes bem</a>
 }
 
 function IconeOlho({ fechado }: { fechado: boolean }) {
@@ -182,7 +195,6 @@ function Interno({ partes }: { partes: string[] }) {
   const app = apps.find((a) => a.id === appId)
   const areas = app ? acesso.areasDe(app.id) : []
   const area = areas.find((a) => a.id === partes[1]) ?? areas[0]
-  const pedidos = pedidosDeAcesso(banco).length
   useEffect(() => setMenuApps(false), [appId])
 
   const ajuda = partes[0] === 'ajuda'
@@ -216,6 +228,7 @@ function Interno({ partes }: { partes: string[] }) {
         </div>
         <BuscaGlobal />
         <div className="topo-direita">
+          <SituacaoAgentes />
           {temAgente && <button className="botao-agentes" onClick={() => setFalando(true)} title="Falar com um agente"><IconeConversa /><span>Agentes</span></button>}
           <button className={`botao-icone ${privado ? 'ligado' : ''}`} aria-pressed={privado} onClick={trocarPrivado} title={privado ? 'Desligar o modo privado' : 'Modo privado: esconde nomes e valores para mostrar a tela a alguém'} aria-label="Modo privado"><IconeOlho fechado={privado} /></button>
           <a className="botao-icone" href="#/ajuda" title="Central de ajuda interna" aria-label="Central de ajuda">?</a>
@@ -232,16 +245,10 @@ function Interno({ partes }: { partes: string[] }) {
       {menuApps && <div className="fundo-invisivel" onClick={() => setMenuApps(false)} />}
       <div className={`corpo ${app ? '' : 'sem-lateral'}`}>
         {app && (
-          <nav className="lateral" aria-label={app.nome}>
-            <div className="lateral-app"><span className="app-sigla" style={{ background: app.cor }}>{app.sigla}</span>{app.nome}</div>
-            {areas.map((a) => (
-              <a key={a.id} href={`#/${app.id}/${a.id}`} className={a.id === area?.id ? 'ativo' : ''}>
-                {a.nome}
-                {a.id === 'solicitacoes' && pedidos > 0 && <span className="bolinha">{pedidos}</span>}
-              </a>
-            ))}
-            <a className="lateral-rodape" href="#/">← Início</a>
-          </nav>
+          <Lateral
+            rotulo={app.nome} atual={area?.id} voltar topo={<><span className="app-sigla" style={{ background: app.cor }}>{app.sigla}</span>{app.nome}</>}
+            itens={areas.map((a) => ({ id: a.id, nome: a.nome, grupo: a.grupo, href: `#/${app.id}/${a.id}`, contador: acesso.quem && contar(banco, acesso.quem, app.id, a.id) }))}
+          />
         )}
         <main className="conteudo">
           {modo === 'exemplo' && <div className="faixa-maquete">Demonstração. Os dados são inventados e ficam só neste navegador.</div>}
@@ -320,15 +327,10 @@ function Portal({ partes }: { partes: string[] }) {
         </div>
       </header>
       <div className="corpo">
-        <nav className="lateral" aria-label="Portal">
-          {areas.map((a) => (
-            <a key={a.id} href={`#/${a.id}`} className={a.id === area.id ? 'ativo' : ''}>
-              {a.nome}
-              {a.id === 'membros' && pendentes > 0 && <span className="bolinha">{pendentes}</span>}
-              {a.id === 'conversas' && esperando > 0 && podePortal(usuario?.papel, 'atender_conversas') && <span className="bolinha">{esperando}</span>}
-            </a>
-          ))}
-        </nav>
+        <Lateral rotulo="Portal" atual={area.id} itens={areas.map((a) => ({
+          id: a.id, nome: a.nome, href: `#/${a.id}`,
+          contador: a.id === 'membros' ? { n: pendentes } : a.id === 'conversas' && podePortal(usuario?.papel, 'atender_conversas') ? { n: esperando, urgente: true } : null,
+        }))} />
         <main className="conteudo">
           {modo === 'exemplo' && <div className="faixa-maquete">Demonstração. Aqui você só enxerga os {UAI ? 'seus dados' : 'dados da sua empresa'}.</div>}
           {paginas[area.id]}

@@ -2,7 +2,8 @@
 // Cada CRM guarda o seu: abrir um não mexe no outro.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Banco, Membro } from '../types'
-import { bancoInicial, VERSAO_BANCO } from '../data/seed'
+import { VERSAO_BANCO } from '../data/base'
+import { bancoInicial } from '../data/seed'
 import { EDICAO } from '../data/edicao'
 import { auditar, cadastrarCliente, cadastrarInterno, entrarComConvite, normalizar, porqueNaoEntra, type Cadastro } from './cadastros'
 import { comoQuem, Ctx, irParaInicio, type Categoria, type Contexto, type ResultadoEntrada } from './contexto'

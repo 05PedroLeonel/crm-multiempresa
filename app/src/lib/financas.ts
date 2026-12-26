@@ -2,7 +2,7 @@
 // Agente Financeiro, em modo de exemplo. Feito do mesmo jeito do agente da
 // uAIInvest: a IA só entende a frase, quem soma é o código, e nenhum valor
 // sai na resposta sem ter vindo de um lançamento. Aqui um leitor simples faz
-// o papel da IA. No sistema real, as contas são do banco (agentes/ e supabase/).
+// o papel da IA. Com o servidor ligado, quem entende a frase é a IA (servidor/agentes).
 // =====================================================================
 import { novoId } from './datas'
 import { limpar } from './texto'

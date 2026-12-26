@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { AcessoCampo, Nivel } from '../lib/acessos'
 import type { CorEquipe, Fatura } from '../types'
 
@@ -118,23 +119,34 @@ export function Segmentado<T extends string | number>({ opcoes, valor, onChange,
 const pilha: symbol[] = []
 
 export function Gaveta({ aberta, titulo, sub, onFechar, children, largura }: { aberta: boolean; titulo: string; sub?: string; onFechar: () => void; children: ReactNode; largura?: number }) {
-  const fecharRef = useRef(onFechar)
+  const fecharRef = useRef(onFechar), caixa = useRef<HTMLElement>(null)
   useEffect(() => { fecharRef.current = onFechar })
   useEffect(() => {
     if (!aberta) return
-    const eu = Symbol('gaveta')
+    const eu = Symbol('gaveta'), antes = document.activeElement as HTMLElement | null
     pilha.push(eu)
-    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && pilha[pilha.length - 1] === eu) fecharRef.current() }
+    if (!caixa.current?.contains(antes)) caixa.current?.focus({ preventScroll: true })
+    const tecla = (e: KeyboardEvent) => {
+      if (pilha[pilha.length - 1] !== eu) return
+      if (e.key === 'Escape') return fecharRef.current()
+      if (e.key !== 'Tab' || !caixa.current) return
+      // O Tab dá a volta dentro da gaveta, sem escapar para a página de trás
+      const l = [...caixa.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary')].filter((x) => x.offsetParent !== null)
+      const [primeiro, ultimo] = [l[0], l[l.length - 1]], dentro = caixa.current.contains(document.activeElement)
+      if (e.shiftKey && (document.activeElement === primeiro || document.activeElement === caixa.current || !dentro)) { e.preventDefault(); ultimo?.focus() } else if (!e.shiftKey && (document.activeElement === ultimo || !dentro)) { e.preventDefault(); primeiro?.focus() }
+    }
     window.addEventListener('keydown', tecla)
     return () => {
       window.removeEventListener('keydown', tecla)
       pilha.splice(pilha.indexOf(eu), 1)
+      if (antes?.isConnected) antes.focus({ preventScroll: true })
     }
   }, [aberta])
   if (!aberta) return null
-  return (
+  // Sai direto no corpo da página: assim não herda cor nem camada de quem abriu
+  return createPortal(
     <div className="gaveta-fundo" onClick={onFechar}>
-      <aside className="gaveta" style={largura ? { width: largura } : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
+      <aside ref={caixa} tabIndex={-1} className="gaveta" style={largura ? { width: largura } : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
         <div className="gaveta-topo">
           <div>
             <h2>{titulo}</h2>
@@ -144,8 +156,7 @@ export function Gaveta({ aberta, titulo, sub, onFechar, children, largura }: { a
         </div>
         <div className="gaveta-corpo">{children}</div>
       </aside>
-    </div>
-  )
+    </div>, document.body)
 }
 
 // Mostra um valor sensível conforme o acesso ao campo

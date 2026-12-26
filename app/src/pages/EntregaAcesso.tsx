@@ -9,7 +9,7 @@ import { ehProtegida } from '../lib/regras'
 import { nomeEquipe } from '../lib/areas'
 import { Aviso } from '../components/ui'
 import { COR_EQUIPE_HEX } from '../lib/formato'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import type { Banco, Chamado, Equipe, Membro } from '../types'
 
 const lista = (nomes: string[]) => (nomes.length < 2 ? nomes.join('') : `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`)

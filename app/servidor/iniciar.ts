@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { bancoVazio } from '../src/data/limpo'
-import { NOME_EMPRESA } from '../src/data/seed'
+import { NOME_EMPRESA } from '../src/data/base'
 import { Contas } from './contas'
 import { abrirBanco } from './db'
 import { Estado } from './estado'

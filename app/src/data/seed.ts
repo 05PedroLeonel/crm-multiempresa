@@ -1,9 +1,10 @@
+import { EMPRESA_PRINCIPAL, META, NOME_EMPRESA, planoPorId, VERSAO_BANCO } from './base'
+import planosJson from './planos.json'
 import { comLideres, gestaoInicial } from './gestao'
 import { rondasIniciais } from '../lib/sentinelas'
-import planosJson from './planos.json'
 import { escondida, TITULO_MESTRE, UAI } from './edicao'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
-import { agentesUai, bancoUai, MKT_UAI, PLANOS_UAI } from './seedUai'
+import { agentesUai, bancoUai, MKT_UAI } from './seedUai'
 import { configMarketing, contatosDasCampanhas, dadosMarketing } from './marketing'
 import { agentesIniciais, dadosOperacao, execucoesIniciais, implantacoesIniciais } from './operacao'
 import { aleatorio, dia, hora, mes } from '../lib/datas'
@@ -11,16 +12,6 @@ import { auditar } from '../lib/operacao'
 import { itensDaFatura, totalItens } from '../lib/cobranca'
 import type { Agente, Banco, Chamado, Consumo, Contato, Equipe, Fatura, Membro, Plano, Problema } from '../types'
 import { ACESSO_VAZIO, type Acessos, type AppId, type CampoId, type Nivel, type Privilegio, type TabelaId } from '../lib/acessos'
-
-export const PLANOS = (UAI ? PLANOS_UAI : planosJson.planos) as Plano[]
-export const META = planosJson.meta
-export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
-
-export const EMPRESA_PRINCIPAL = 'ln'
-export const NOME_EMPRESA = UAI ? 'uAIInvest' : 'LN'
-export const VERSAO_BANCO = 13
-
-export { dia } from '../lib/datas'
 
 function acessos(apps: AppId[], tabelas: Partial<Record<TabelaId, Partial<Record<Privilegio, Nivel>>>>, campos: Partial<Record<CampoId, 0 | 1 | 2 | 3>> = {}): Acessos {
   return { apps, tabelas, campos }
@@ -471,7 +462,7 @@ function auditoriaInicial(): Banco['auditoria'] {
     { id: 'au-4', quando: hora(3, 10), quem: 'Bruna Costa', contaId: 'loja', acao: 'Proposta enviada', detalhe: 'PRO-0003 · Loja Ponto Certo', categoria: 'dados' },
     { id: 'au-3', quando: hora(9, 15), quem: 'Dra. Paula', contaId: 'clinica', acao: 'Contrato assinado', detalhe: 'Contrato-mestre — Clínica Bem Viver', categoria: 'dados' },
     { id: 'au-2', quando: hora(10, 9), quem: 'Pedro', contaId: EMPRESA_PRINCIPAL, acao: 'Equipes criadas', detalhe: 'Diretoria, Comercial, Marketing, Atendimento, Técnico de IA, Financeiro, Jurídico', categoria: 'acesso' },
-    { id: 'au-1', quando: hora(20, 9), quem: 'Sistema', contaId: EMPRESA_PRINCIPAL, acao: 'Banco criado', detalhe: 'Maquete iniciada com dados de exemplo.', categoria: 'dados' },
+    { id: 'au-1', quando: hora(20, 9), quem: 'Sistema', contaId: EMPRESA_PRINCIPAL, acao: 'Banco criado', detalhe: 'CRM iniciado com dados de exemplo.', categoria: 'dados' },
   ]
 }
 
@@ -528,8 +519,8 @@ function extras(): Pick<Banco, 'atividades' | 'propostas' | 'metas' | 'artigos' 
       { id: 'lg-2', contaId: 'uai', titular: 'Carlos Menezes', email: 'carlos@exemplo.com', tipo: 'acesso', status: 'aberta', abertaEm: dia(1), prazo: dia(-14) },
     ],
     custos: [
-      { id: 'cu-1', descricao: 'Supabase Pro (banco e login)', categoria: 'infra', valorMensal: 144.25, desde: dia(40) },
-      { id: 'cu-2', descricao: 'Servidor dos agentes', categoria: 'infra', valorMensal: 115.4, desde: dia(40) },
+      { id: 'cu-1', descricao: 'Google Cloud: banco de dados', categoria: 'infra', valorMensal: 144.25, desde: dia(40) },
+      { id: 'cu-2', descricao: 'Google Cloud: servidor do CRM e dos agentes', categoria: 'infra', valorMensal: 115.4, desde: dia(40) },
       { id: 'cu-3', descricao: 'Domínio e e-mail', categoria: 'ferramenta', valorMensal: 45, desde: dia(40) },
       { id: 'cu-4', descricao: 'Assinatura eletrônica de contratos', categoria: 'ferramenta', valorMensal: 89, desde: dia(40) },
       { id: 'cu-5', descricao: 'Contador', categoria: 'outros', valorMensal: 450, desde: dia(40) },
@@ -557,9 +548,3 @@ export const configInicial = (): Banco['config'] => ({
     avisoIA: 'Oi! Sou o assistente virtual da {empresa}. Se preferir falar com uma pessoa, é só pedir.',
   },
 })
-
-export function gerarCodigoConvite(nome: string) {
-  const letras = nome.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3).padEnd(3, 'X')
-  const sufixo = Math.random().toString(36).slice(2, 6).toUpperCase()
-  return `${letras}-${sufixo}`
-}

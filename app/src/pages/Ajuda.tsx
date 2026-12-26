@@ -6,7 +6,7 @@ import { data } from '../lib/formato'
 import { emAberto, novoChamado } from '../lib/chamados'
 import { nomeEquipe } from '../lib/areas'
 import { Aviso, Cabecalho, Painel, Segmentado, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 import { ConversaSolicitante, statusParaQuemPediu } from './Chamado'
 import type { Chamado } from '../types'
 

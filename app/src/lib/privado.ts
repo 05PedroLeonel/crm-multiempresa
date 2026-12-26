@@ -1,7 +1,7 @@
 // Modo privado: para mostrar a tela com alguém do lado. Os nomes viram "Cliente 1", os valores somem e os textos das conversas também.
 // Troca os dados antes de chegarem às telas, então vale para todas de uma vez. Enquanto está ligado, nada é gravado.
 import type { Banco } from '../types'
-import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { EMPRESA_PRINCIPAL } from '../data/base'
 
 let ligado = false
 export const privado = () => ligado

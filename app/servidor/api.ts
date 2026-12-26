@@ -1,6 +1,6 @@
 // As rotas do CRM. Cada uma diz quem pode chamar; o que muda dado passa sempre por mudancas.ts.
 import type { Banco, Membro } from '../src/types'
-import { EMPRESA_PRINCIPAL } from '../src/data/seed'
+import { EMPRESA_PRINCIPAL } from '../src/data/base'
 import { auditar } from '../src/lib/cadastros'
 import { recortar } from '../src/lib/recorte'
 import { nivelQ, quemE } from '../src/lib/regras'

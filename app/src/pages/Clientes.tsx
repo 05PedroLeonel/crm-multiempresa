@@ -6,7 +6,7 @@ import {
   assinaturaDe, plural, reais, data, dataHora, numero, receitaConta, custoConta, NOME_TIPO, NOME_PRIORIDADE, mesAno,
 } from '../lib/formato'
 import { Aviso, Avatar, Busca, Cabecalho, Gaveta, Indicador, Painel, Segmentado, Sensivel, Tag, TagFatura, Vazio } from '../components/ui'
-import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/seed'
+import { EMPRESA_PRINCIPAL, planoPorId, gerarCodigoConvite, dia } from '../data/base'
 import { TIPO_PADRAO, UAI } from '../data/edicao'
 import { emAberto, novoChamado } from '../lib/chamados'
 import { abrirChamado, nomeEquipe, EQUIPE_N1 } from '../lib/areas'
@@ -424,7 +424,7 @@ function LinhaUsuarioCliente({ m, mostrarConta, extra }: { m: Membro; mostrarCon
 }
 
 function ConvidarUsuario({ aberto, fechar, contaId }: { aberto: boolean; fechar: () => void; contaId: string }) {
-  const { banco, alterar } = useDados()
+  const { banco, alterar, modo } = useDados()
   const [f, setF] = useState({ nome: '', email: '', papel: 'operador' as PapelCliente })
   const [erro, setErro] = useState('')
   const conta = banco.contas.find((c) => c.id === contaId)
@@ -444,7 +444,7 @@ function ConvidarUsuario({ aberto, fechar, contaId }: { aberto: boolean; fechar:
         <label className="campo">E-mail<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
         <label className="campo">Perfil<select value={f.papel} onChange={(e) => setF({ ...f, papel: e.target.value as PapelCliente })}>{PAPEIS_CLIENTE.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}</select></label>
         {erro && <p className="erro" role="alert">{erro}</p>}
-        <p className="mini">Na versão real, a pessoa recebe um e-mail com o link de acesso.</p>
+        <p className="mini">{modo === 'real' ? 'Depois de convidar, abra a pessoa e clique em Gerar link de acesso. Mande o link só para ela: com ele, a pessoa cria a própria senha.' : 'No CRM instalado, a pessoa recebe um link para criar a própria senha.'}</p>
         <button onClick={criar}>Convidar</button>
       </div>
     </Gaveta>

@@ -9,7 +9,7 @@
 //  • Administrador acessa tudo.
 // Aqui fica o CATÁLOGO (o que existe para liberar) e a conta de quanto cada um tem.
 // As regras de uso (quem pode criar, assumir, passar adiante…) ficam em regras.ts.
-// No sistema real, essas mesmas regras são aplicadas pelo banco de dados.
+// O servidor confere tudo de novo com estes mesmos arquivos antes de gravar.
 //
 // Só entra na lista de privilégios o que existe de verdade no sistema:
 // se a célula aparece no Painel de Acessos, algum botão depende dela.
@@ -93,6 +93,7 @@ export interface AreaApp {
   nome: string
   tabela: TabelaId // precisa poder LER esta tabela para a área aparecer
   comFila?: boolean // e também estar numa equipe que tenha fila neste aplicativo
+  grupo?: string // título na lateral. Sem grupo, segue o de cima
 }
 
 export interface InfoApp {
@@ -109,26 +110,26 @@ const TODOS_APPS: InfoApp[] = [
     id: 'gestao', nome: 'Gestão e Liderança', sigla: 'GL', cor: '#A8431C',
     descricao: 'O seu dia, reuniões com a pauta pronta, o que ficou combinado, pessoas e iniciativas.',
     areas: [
-      { id: 'meudia', nome: 'Meu dia', tabela: 'reunioes' },
+      { id: 'meudia', nome: 'Meu dia', tabela: 'reunioes', grupo: 'Hoje' },
       { id: 'reunioes', nome: 'Reuniões', tabela: 'reunioes' },
       { id: 'combinados', nome: 'Combinados', tabela: 'reunioes' },
-      { id: 'pessoas', nome: 'Pessoas', tabela: 'pessoas' },
+      { id: 'pessoas', nome: 'Pessoas', tabela: 'pessoas', grupo: 'Liderança' },
       { id: 'iniciativas', nome: 'Iniciativas', tabela: 'iniciativas' },
       { id: 'saude', nome: 'Saúde da semana', tabela: 'pessoas' },
-      { id: 'novidades', nome: 'Novidades', tabela: 'iniciativas' },
+      { id: 'novidades', nome: 'Novidades', tabela: 'iniciativas', grupo: 'Mercado' },
     ],
   },
   {
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
     descricao: 'Atividades, funil, propostas, contas, metas, agentes para vender e preços.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'oportunidades' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'oportunidades', grupo: 'Trabalho' },
       { id: 'resumo', nome: 'Resumo de vendas', tabela: 'oportunidades' },
       { id: 'atividades', nome: 'Atividades', tabela: 'atividades' },
       { id: 'oportunidades', nome: 'Oportunidades', tabela: 'oportunidades' },
       { id: 'propostas', nome: 'Propostas', tabela: 'propostas' },
-      { id: 'contas', nome: 'Contas', tabela: 'contas' },
-      { id: 'metas', nome: 'Metas', tabela: 'metas' },
+      { id: 'contas', nome: 'Contas', tabela: 'contas', grupo: 'Clientes' },
+      { id: 'metas', nome: 'Metas', tabela: 'metas', grupo: 'Referência' },
       { id: 'modelos', nome: 'Agentes e pacotes', tabela: 'modelos' },
       { id: 'catalogo', nome: 'Catálogo e preços', tabela: 'planos' },
     ],
@@ -137,15 +138,15 @@ const TODOS_APPS: InfoApp[] = [
     id: 'marketing', nome: 'Hub de Marketing', sigla: 'HM', cor: '#993556',
     descricao: 'Campanhas, anúncios no Meta (Facebook e Instagram), criativos, leads e verba.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'campanhas' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'campanhas', grupo: 'Trabalho' },
       { id: 'resumo', nome: 'Resumo das campanhas', tabela: 'campanhas' },
       { id: 'projetos', nome: 'O que divulgamos', tabela: 'campanhas' },
       { id: 'campanhas', nome: 'Campanhas', tabela: 'campanhas' },
       { id: 'meta', nome: 'Visão do Meta', tabela: 'campanhas' },
       { id: 'criativos', nome: 'Criativos', tabela: 'criativos' },
-      { id: 'publicos', nome: 'Públicos', tabela: 'campanhas' },
+      { id: 'publicos', nome: 'Públicos', tabela: 'campanhas', grupo: 'Anúncios' },
       { id: 'leads', nome: 'Leads', tabela: 'leadsmkt' },
-      { id: 'verba', nome: 'Verba', tabela: 'verbamkt' },
+      { id: 'verba', nome: 'Verba', tabela: 'verbamkt', grupo: 'Dinheiro' },
       { id: 'conexao', nome: 'Conexão com o Meta', tabela: 'integracoes' },
     ],
   },
@@ -153,15 +154,15 @@ const TODOS_APPS: InfoApp[] = [
     id: 'atendimento', nome: 'Atendimento', sigla: 'AT', cor: '#0F6E56',
     descricao: 'Painel do Agente por equipe, chamados, problemas, visão completa de cada cliente e “ver como o cliente”.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'chamados', comFila: true },
+      { id: 'paineis', nome: 'Painéis', tabela: 'chamados', comFila: true, grupo: 'Trabalho' },
       { id: 'painel', nome: 'Atendimento de hoje', tabela: 'chamados', comFila: true },
       { id: 'fila', nome: 'Fila de chamados', tabela: 'chamados', comFila: true },
       { id: 'problemas', nome: 'Problemas', tabela: 'problemas' },
-      { id: 'clientes', nome: 'Clientes', tabela: 'contas' },
+      { id: 'clientes', nome: 'Clientes', tabela: 'contas', grupo: 'Clientes' },
       { id: 'usuarios', nome: 'Usuários dos clientes', tabela: 'membrosclientes' },
-      { id: 'conhecimento', nome: 'Base de conhecimento', tabela: 'artigos' },
+      { id: 'conhecimento', nome: 'Base de conhecimento', tabela: 'artigos', grupo: 'Referência' },
       { id: 'sla', nome: 'Prazos (SLA)', tabela: 'chamados' },
-      { id: 'dados', nome: 'Dados dos clientes', tabela: 'dadosclientes' },
+      { id: 'dados', nome: 'Dados dos clientes', tabela: 'dadosclientes', grupo: 'Dados e agentes' },
       { id: 'conversas', nome: 'Conversas dos agentes', tabela: 'conversas' },
       { id: 'agendas', nome: 'Agendas dos clientes', tabela: 'agendas' },
     ],
@@ -170,25 +171,25 @@ const TODOS_APPS: InfoApp[] = [
     id: 'contratos', nome: 'Contratos e Jurídico', sigla: 'CJ', cor: '#854F0B',
     descricao: 'Contratos, assinaturas, renovações, pedidos de LGPD e quem recebe os dados.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'contratos' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'contratos', grupo: 'Trabalho' },
       { id: 'painel', nome: 'Pendências jurídicas', tabela: 'contratos' },
       { id: 'contratos', nome: 'Contratos', tabela: 'contratos' },
       { id: 'renovacoes', nome: 'Renovações', tabela: 'contratos' },
-      { id: 'lgpd', nome: 'LGPD: pedidos de titulares', tabela: 'lgpd' },
+      { id: 'lgpd', nome: 'LGPD: pedidos de titulares', tabela: 'lgpd', grupo: 'Dados pessoais' },
       { id: 'fornecedores', nome: 'Fornecedores e guarda', tabela: 'fornecedores' },
-      { id: 'modelos', nome: 'Modelos de documento', tabela: 'contratos' },
+      { id: 'modelos', nome: 'Modelos de documento', tabela: 'contratos', grupo: 'Referência' },
     ],
   },
   {
     id: 'financeiro', nome: 'Financeiro', sigla: 'FI', cor: '#3B6D11',
     descricao: 'Receita recorrente, faturas, inadimplência, custos e margem.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'faturas' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'faturas', grupo: 'Trabalho' },
       { id: 'resultado', nome: 'Resultado', tabela: 'faturas' },
       { id: 'recorrente', nome: 'Receita recorrente', tabela: 'faturas' },
-      { id: 'faturas', nome: 'Faturas', tabela: 'faturas' },
+      { id: 'faturas', nome: 'Faturas', tabela: 'faturas', grupo: 'Cobrança' },
       { id: 'inadimplencia', nome: 'Inadimplência', tabela: 'faturas' },
-      { id: 'caixa', nome: 'Caixa', tabela: 'custos' },
+      { id: 'caixa', nome: 'Caixa', tabela: 'custos', grupo: 'Gastos' },
       { id: 'custos', nome: 'Custos fixos', tabela: 'custos' },
       { id: 'consumo', nome: 'Consumo de IA', tabela: 'consumo' },
     ],
@@ -197,19 +198,19 @@ const TODOS_APPS: InfoApp[] = [
     id: 'ia', nome: 'Operação de IA', sigla: 'IA', cor: '#534AB7',
     descricao: 'Modelos, versões e testes dos agentes, implantações, conversas, agendas, erros, incidentes e consumo.',
     areas: [
-      { id: 'paineis', nome: 'Painéis', tabela: 'agentes' },
+      { id: 'paineis', nome: 'Painéis', tabela: 'agentes', grupo: 'Acompanhar' },
       { id: 'saude', nome: 'Saúde dos agentes', tabela: 'agentes' },
       { id: 'sentinelas', nome: 'Sentinelas', tabela: 'sentinelas' },
-      { id: 'agentes', nome: 'Agentes', tabela: 'agentes' },
+      { id: 'agentes', nome: 'Agentes', tabela: 'agentes', grupo: 'Montar' },
       { id: 'modelos', nome: 'Modelos de agente', tabela: 'modelos' },
       { id: 'implantacoes', nome: 'Implantações', tabela: 'implantacoes' },
-      { id: 'conversas', nome: 'Conversas', tabela: 'conversas' },
+      { id: 'desenvolvimento', nome: 'Desenvolvimento', tabela: 'personalizacao' },
+      { id: 'conversas', nome: 'Conversas', tabela: 'conversas', grupo: 'No ar' },
       { id: 'auditor', nome: 'Auditor de conversas', tabela: 'avaliacoes' },
       { id: 'agendas', nome: 'Agendas', tabela: 'agendas' },
       { id: 'execucoes', nome: 'Execuções e erros', tabela: 'execucoes' },
       { id: 'incidentes', nome: 'Incidentes', tabela: 'incidentes' },
-      { id: 'desenvolvimento', nome: 'Desenvolvimento', tabela: 'personalizacao' },
-      { id: 'consumo', nome: 'Consumo de tokens', tabela: 'consumo' },
+      { id: 'consumo', nome: 'Consumo de tokens', tabela: 'consumo', grupo: 'Custos' },
       { id: 'catalogo', nome: 'Planos e custos', tabela: 'planos' },
     ],
   },
@@ -217,10 +218,10 @@ const TODOS_APPS: InfoApp[] = [
     id: 'acessos', nome: 'Painel de Acessos', sigla: 'PA', cor: '#26215C',
     descricao: 'Usuários, equipes, pedidos de acesso, regras de segurança e auditoria.',
     areas: [
-      { id: 'usuarios', nome: 'Usuários', tabela: 'usuarios' },
+      { id: 'usuarios', nome: 'Usuários', tabela: 'usuarios', grupo: 'Gente' },
       { id: 'equipes', nome: 'Equipes', tabela: 'equipes' },
       { id: 'solicitacoes', nome: 'Pedidos de acesso', tabela: 'usuarios' },
-      { id: 'seguranca', nome: 'Regras de segurança', tabela: 'configuracoes' },
+      { id: 'seguranca', nome: 'Regras de segurança', tabela: 'configuracoes', grupo: 'Sistema' },
       { id: 'conexoes', nome: 'Conexões', tabela: 'configuracoes' },
       { id: 'auditoria', nome: 'Auditoria', tabela: 'auditoria' },
     ],
@@ -232,7 +233,9 @@ const DESCRICAO_UAI: Partial<Record<AppId, string>> = {
   vendas: 'Atividades, funil, propostas, contas, metas e preços.',
   ia: 'Saúde dos agentes, conversas, erros, incidentes e consumo.',
 }
-export const APPS: InfoApp[] = TODOS_APPS.map((a) => ({ ...a, descricao: (UAI && DESCRICAO_UAI[a.id]) || a.descricao, areas: a.areas.filter((ar) => !escondida(ar.tabela)) }))
+/** Cada área fica sabendo o grupo dela, mesmo que a primeira do grupo não esteja liberada para a pessoa. */
+function agrupar(l: AreaApp[]): AreaApp[] { let g: string | undefined; return l.map((a) => ({ ...a, grupo: (g = a.grupo ?? g) })) }
+export const APPS: InfoApp[] = TODOS_APPS.map((a) => ({ ...a, descricao: (UAI && DESCRICAO_UAI[a.id]) || a.descricao, areas: agrupar(a.areas).filter((ar) => !escondida(ar.tabela)) }))
 
 export const appPorId = (id: AppId) => APPS.find((a) => a.id === id)!
 
