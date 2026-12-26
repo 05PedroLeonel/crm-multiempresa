@@ -75,7 +75,7 @@ function Entrar({ irCadastro }: { irCadastro: () => void }) {
   const { banco, entrar, entrarComo, reiniciar } = useDados()
   const [email, setEmail] = useState('')
   const [erro, setErro] = useState('')
-  const [demo, setDemo] = useState(false)
+  const [demo, setDemo] = useState(true)
 
   async function enviar(e: FormEvent) {
     e.preventDefault()

@@ -35,6 +35,7 @@ Content-Type: application/json
 | `erro` | Algo quebrou no agente | `incidente`, `repetida` |
 | `contato` | Falou com alguém novo | `contato`, `repetido` |
 | `venda` | Fechou uma venda | `repetida` |
+| `assinante` | Alguém criou conta no aplicativo da empresa | `conta`, `repetido` |
 
 ### `mensagem`
 
@@ -82,6 +83,12 @@ Se vier `pode_responder: false`, o agente para. `motivo` diz por quê: `pausado_
 `{ "chave_unica": "ct-1", "nome": "Maria", "telefone": "5531988887777" }`
 
 `{ "chave_unica": "vd-1", "valor": 197.00, "descricao": "Plano mensal", "telefone": "5531988887777" }`
+
+### `assinante`
+
+`{ "codigo": "número da pessoa no aplicativo", "nome": "Maria", "email": "maria@exemplo.com" }`
+
+Só para os agentes da própria empresa dona do CRM. `codigo` impede cadastrar a mesma pessoa duas vezes.
 
 ## Quando dá errado
 

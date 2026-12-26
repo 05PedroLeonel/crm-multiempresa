@@ -276,6 +276,10 @@ if (!UAI) {
   igual(x.estado.banco.incidentes.find((i) => i.descricao === 'Número desconectado')?.vezes, 2, 'o mesmo erro soma no mesmo incidente')
   const conta = x.estado.banco.agentes.find((a) => a.id === id)!.contaId
   await pedir('/api/agente/contato', { chave_unica: 'c1', nome: 'Nina', telefone: '5531988880000' }, '', com); await pedir('/api/agente/venda', { chave_unica: 'v1', descricao: 'Assinatura', valor: 49.9, telefone: '5531988880000', conta: 'outra' }, '', com)
+  {
+    const q = { codigo: 'pessoa-1', nome: 'Nina Real', email: 'NINA@exemplo.com' }, r1 = await pedir('/api/agente/assinante', q, '', com), r2 = await pedir('/api/agente/assinante', { codigo: 'pessoa-1' }, '', com)
+    if (UAI) { certo(r1.repetido === false && r2.repetido === true && r1.conta === r2.conta, 'a mesma pessoa vira um assinante só'); certo(x.estado.banco.contas.filter((c) => c.nome === 'Nina Real' && c.observacao?.includes('nina@exemplo.com')).length === 1, 'com o nome e o e-mail dela') } else igual(r1.status, 403, 'agente de cliente não cadastra conta')
+  }
   certo(x.estado.banco.vendas[0].contaId === conta && x.estado.banco.vendas[0].contatoId !== '', 'contato e venda caem na empresa do agente')
   const nova = (await pedir(`/api/agentes/${id}/chave`, {}, tec)).chave as string
   certo((await pedir('/api/agente/situacao', {}, '', com)).status === 401 && (await pedir('/api/agente/situacao', {}, '', { Authorization: `Bearer ${nova}` })).status === 200, 'trocar a chave derruba a antiga')

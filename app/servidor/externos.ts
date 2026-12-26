@@ -1,7 +1,7 @@
 // Agentes que rodam em outro sistema (os da uAIInvest, por exemplo) e avisam o CRM do que fizeram.
 // O contrato está em docs/contrato-integracao.md. O agente nunca diz de qual empresa é: o CRM descobre pela chave,
 // então um agente não consegue escrever na conta de outra empresa. O mesmo aviso duas vezes conta uma vez só.
-import type { Agente, Banco, Conversa, Execucao, FerramentaId, Incidente, MotivoTransferencia, ResultadoExecucao } from '../src/types'
+import type { Agente, Banco, Conta, Conversa, Execucao, FerramentaId, Incidente, MotivoTransferencia, ResultadoExecucao } from '../src/types'
 import { EMPRESA_PRINCIPAL } from '../src/data/base'
 import { auditar } from '../src/lib/cadastros'
 import { dia, novoId } from '../src/lib/datas'
@@ -103,6 +103,18 @@ export function rotasDosExternos(s: Servidor, estado: Estado, db: Banda) {
       return { banco: { ...b, incidentes: [novo, ...b.incidentes] }, resposta: novo.id }
     })
     return { incidente: r, repetida: r === null }
+  })
+
+  // Quem criou conta no aplicativo da empresa vira cliente aqui. `codigo` é o número da pessoa lá: a mesma pessoa não entra duas vezes
+  rota('assinante', async (a, c) => {
+    if (a.contaId !== EMPRESA_PRINCIPAL) throw new Recusa(403, 'Só os agentes da própria empresa avisam sobre assinantes.')
+    const codigoDela = txt(c, 'codigo', 120), email = txt(c, 'email', 120, false).toLowerCase(), nome = txt(c, 'nome', 80, false) || email.split('@')[0] || 'Assinante sem nome', id = `as-${resumo(`${a.contaId}/${codigoDela}`).slice(0, 18)}`
+    const r = await estado.gravar((b) => {
+      if (b.contas.some((x) => x.id === id)) return { banco: b, resposta: { conta: id, repetido: true } }
+      const nova: Conta = { id, nome, tipo: 'direto', status: 'ativa', desconto: 0, criadaEm: dia(0), codigoConvite: '', segmento: 'investimentos', ...(email ? { observacao: `Entrou pelo aplicativo com ${email}` } : { observacao: 'Entrou pelo aplicativo' }) }
+      return { banco: auditar({ ...b, contas: [...b.contas, nova] }, a.nome, id, 'Assinante chegou pelo aplicativo', nome, 'dados'), resposta: { conta: id, repetido: false } }
+    })
+    return r ?? { conta: id, repetido: true }
   })
 
   rota('contato', async (a, c) => {
