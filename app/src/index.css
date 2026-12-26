@@ -1135,7 +1135,7 @@ input.invalido { border-color: var(--vermelho); background: var(--vermelho-claro
 .porta-dentro > .texto { align-self: flex-start; }
 .com-botao { display: flex; gap: 6px; align-items: center; }
 .com-botao input { flex: 1; }
-.codigo { font-variant-numeric: tabular-nums; letter-spacing: 0.3em; font-size: 20px !important; max-width: 220px; }
+input.codigo { font-variant-numeric: tabular-nums; letter-spacing: 0.3em; font-size: 20px !important; max-width: 220px; }
 .escolha-dados { border: 0; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 8px; }
 .escolha-dados legend { font-size: 13px; font-weight: 500; color: var(--texto-2); padding: 0; margin-bottom: 4px; }
 .escolha-dados label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--borda); border-radius: 10px; padding: 12px; cursor: pointer; }

@@ -18,8 +18,11 @@ export function PrimeirosPassos() {
   if (!ativo || fechado || duasEtapas === null) return null
 
   const casa = banco.agentes.filter((a) => a.contaId === EMPRESA_PRINCIPAL && !a.externo)
+  const deFora = banco.agentes.filter((a) => a.externo && a.status === 'ativo')
   const passos: { nome: string; texto: string; feito: boolean; onde?: string; botao: string }[] = [
-    { nome: 'Ligar a IA', texto: 'Com a chave da Anthropic, os agentes passam a responder de verdade.', feito: !!banco.config.agentes.iaLigada, onde: '#/acessos/conexoes', botao: 'Ligar' },
+    // Na uAIInvest, os agentes já respondem no aplicativo dela: aqui o passo é eles avisarem o CRM
+    ...(UAI ? [{ nome: 'Ligar os agentes do aplicativo', texto: 'Cada resposta passa a aparecer aqui, com custo e resultado.', feito: deFora.length > 0 && deFora.every((a) => !!a.ultimoSinal), onde: '#/ia/agentes', botao: 'Ver os agentes' }] : [
+    { nome: 'Ligar a IA', texto: 'Com a chave da Anthropic, os agentes passam a responder de verdade.', feito: !!banco.config.agentes.iaLigada, onde: '#/acessos/conexoes', botao: 'Ligar' }]),
     { nome: 'Proteger a sua conta', texto: 'Um código no celular, além da senha. Você é administrador e abre tudo.', feito: duasEtapas, botao: 'Ligar as duas etapas' },
     ...(casa.length && !UAI ? [{ nome: 'Pôr um agente numa página', texto: 'Você manda o endereço para alguém e a conversa cai no CRM.', feito: banco.agentes.some((a) => a.codigoPublico), onde: `#/ia/agentes/${casa[0].id}`, botao: 'Escolher o agente' }] : []),
     { nome: 'Trazer a equipe', texto: 'Cada pessoa entra com a própria senha e vê só o que a equipe dela libera.', feito: banco.membros.some((m) => m.tipo === 'interno' && m.id !== eu.id && m.status === 'ativo' && !m.email.endsWith('.exemplo')), onde: '#/acessos/usuarios', botao: 'Incluir gente' },

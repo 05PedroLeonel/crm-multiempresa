@@ -20,7 +20,10 @@ existe() { "$@" > /dev/null 2>&1; }
 ler() { gcloud secrets versions access latest --secret "$SEGREDO" --project "$PROJETO" | sed -n "s/^$1=//p"; }
 
 command -v gcloud > /dev/null || { echo "Este roteiro roda no Cloud Shell do Google, que já vem com o gcloud."; exit 1; }
-[ -f "$PASTA/servidor.mjs" ] || { titulo "Montando o programa"; (cd app && npm ci && npm run montar -- "$CRM"); }
+# Monta de novo quando o código é mais novo que o programa pronto
+if [ ! -f "$PASTA/servidor.mjs" ] || { [ -d app/src ] && [ -n "$(find app/src app/servidor app/package-lock.json -newer "$PASTA/servidor.mjs" -print -quit)" ]; }; then
+  titulo "Montando o programa"; (cd app && npm ci && npm run montar -- "$CRM")
+fi
 
 titulo "1. Onde vai ficar"
 PROJETO="${PROJETO:-$(gcloud config get-value project 2> /dev/null || true)}"

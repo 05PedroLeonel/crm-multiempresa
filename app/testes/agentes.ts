@@ -16,7 +16,9 @@ import { Claude, SemIA, Simulada } from '../servidor/agentes/ia'
 import { deEnsaio } from '../servidor/agentes/mundo'
 import { interessa, parecidos, Pesquisa } from '../servidor/agentes/pesquisa'
 import { antes, depois, numeros } from '../servidor/agentes/travas'
+import { chavesDoCofre } from '../servidor/chavesDoCofre'
 import { ligar } from '../servidor/principal'
+import { resumo } from '../servidor/seguranca'
 import { zerar } from './zerar'
 
 let certas = 0
@@ -283,6 +285,12 @@ if (!UAI) {
   certo(x.estado.banco.vendas[0].contaId === conta && x.estado.banco.vendas[0].contatoId !== '', 'contato e venda caem na empresa do agente')
   const nova = (await pedir(`/api/agentes/${id}/chave`, {}, tec)).chave as string
   certo((await pedir('/api/agente/situacao', {}, '', com)).status === 401 && (await pedir('/api/agente/situacao', {}, '', { Authorization: `Bearer ${nova}` })).status === 200, 'trocar a chave derruba a antiga')
+  // Chave criada pelo roteiro do Google: o CRM só conhece o resumo
+  const doCofre = `agt_${'c'.repeat(60)}`, vale = async (c: string) => (await pedir('/api/agente/situacao', {}, '', { Authorization: `Bearer ${c}` })).status, texto = `${id}:${resumo(doCofre)},nao-existe:${resumo('x')},torto`
+  igual([await chavesDoCofre(x.estado, x.db, texto), await vale(doCofre), await vale(nova)], [1, 200, 401], 'a chave do cofre entra e derruba a antiga')
+  igual(await chavesDoCofre(x.estado, x.db, texto), 0, 'a mesma chave do cofre entra uma vez só')
+  const daTela = (await pedir(`/api/agentes/${id}/chave`, {}, tec)).chave as string
+  igual([await chavesDoCofre(x.estado, x.db, texto), await vale(daTela), await vale(doCofre)], [0, 200, 401], 'trocada pela tela, a do cofre não volta')
 }
 
 await x.fechar()

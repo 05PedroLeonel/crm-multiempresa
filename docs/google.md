@@ -92,3 +92,15 @@ Pode rodar o roteiro quantas vezes quiser. Ele não apaga nem recria banco e seg
 ## Situação
 
 O programa foi testado aqui imitando o Google: Postgres 16 de verdade, usuário comum, segredos em arquivo, sem disco. Cada comando do roteiro foi conferido com a ferramenta oficial. **Numa conta do Google de verdade ele ainda não rodou.**
+
+## Ligar os agentes de outro sistema sem copiar chave
+
+Quando o agente roda em outro sistema (os da uAIInvest rodam no aplicativo dela), as chaves podem nascer e ficar no cofre do Google:
+
+```bash
+LEITORES="conta-do-outro-sistema@PROJETO.iam.gserviceaccount.com" \
+  bash google/chaves-agentes.sh uai crm-agents support=ag-atendimento finance=ag-financeiro research=ag-pesquisa
+bash google/publicar.sh uai
+```
+
+O outro sistema lê as chaves do segredo `crm-agents`. O CRM recebe só o resumo de cada uma. Ninguém vê nem copia nada. Se alguém trocar a chave pela tela depois, vale a da tela.
