@@ -379,6 +379,33 @@ for (const n of LN) {
   }
 }
 
+// ---------- Gestão e liderança ----------
+const reuniao = (m: Membro, x: object = {}) => ({ id: novoId('re'), contaId: 'ln', tipo: 'geral', titulo: 'Planejamento', quando: `${dia(-3)}T10:00`, duracaoMin: 30, donoId: m.id, pessoas: [], situacao: 'marcada', pauta: [], fatos: [], decisoes: [], ...x })
+caso('marcar a reunião que a pessoa conduz', TODOS, (b, m) => poe(b, 'reunioes', reuniao(m)))
+caso('marcar reunião em nome da Carla', ['pedro', 'helena', 'carla'], (b, m) => poe(b, 'reunioes', reuniao(m, { donoId: 'u-carla' })))
+caso('conversa a dois com mais gente', [], (b, m) => poe(b, 'reunioes', reuniao(m, { tipo: 'um_a_um', pessoas: ['u-joana', 'u-livia'] })))
+caso('remarcar a reunião da diretoria', ['pedro', 'helena'], (b) => muda(b, 'reunioes', 're-2', { quando: `${dia(-2)}T11:00` }))
+caso('remarcar o 1 a 1 do Pedro com o Leo', ['pedro'], (b) => muda(b, 'reunioes', 're-1', { quando: `${dia(-2)}T11:00` }))
+caso('remarcar o 1 a 1 da Helena com a Bruna (nem administrador)', [], (b) => muda({ ...b, reunioes: b.reunioes.map((r) => ({ ...r })) }, 'reunioes', 're-11', { quando: `${dia(-2)}T11:00` }))
+caso('pôr assunto próprio na pauta', ['pedro', 'leo'], (b, m) => muda(b, 'reunioes', 're-1', { pauta: [...b.reunioes.find((r) => r.id === 're-1')!.pauta, { id: 'pt-x', texto: 'Meu assunto', quem: m.id }] }))
+caso('pôr assunto em nome de outra pessoa', [], (b) => muda(b, 'reunioes', 're-1', { pauta: [...b.reunioes.find((r) => r.id === 're-1')!.pauta, { id: 'pt-x', texto: 'Assunto falso', quem: 'u-carla' }] }))
+caso('apagar reunião', [], (b) => tira(b, 'reunioes', 're-2'))
+const trato = (m: Membro, x: object = {}) => ({ id: novoId('cb'), contaId: 'ln', texto: 'Ligar para o cliente', donoId: m.id, situacao: 'aberto', origem: 'pessoa', criadoPorId: m.id, criadoEm: new Date().toISOString(), ...x })
+caso('criar combinado para si', TODOS, (b, m) => poe(b, 'combinados', trato(m)))
+caso('criar combinado para a Júlia', ['pedro', 'helena', 'julia'], (b, m) => poe(b, 'combinados', trato(m, { donoId: 'u-julia' })))
+caso('marcar como feito o combinado do Leo', ['pedro', 'helena', 'leo'], (b) => muda(b, 'combinados', 'cb-1', { situacao: 'feito' }))
+caso('passar o combinado do Leo para outra pessoa', ['pedro', 'helena'], (b) => muda(b, 'combinados', 'cb-1', { donoId: 'u-carla' }))
+caso('criar plano para a Carla', ['pedro', 'helena'], (b, m) => poe(b, 'desenvolvimento', { id: novoId('pd'), contaId: 'ln', pessoaId: 'u-carla', liderId: m.id, objetivo: 'Fechar o mês sozinha', porque: '', passos: [], ate: dia(-30), situacao: 'andando', criadoEm: dia(0) }))
+caso('marcar passo do plano do Leo', ['pedro', 'helena', 'leo'], (b) => muda(b, 'desenvolvimento', 'pd-1', { passos: [] }))
+caso('trocar o objetivo do plano do Leo', ['pedro', 'helena'], (b) => muda(b, 'desenvolvimento', 'pd-1', { objetivo: 'Outro' }))
+caso('dizer quem cobre o fechamento das faturas', ['pedro', 'helena', 'carla'], (b) => muda(b, 'coberturas', 'co-2', { reservaId: 'u-marina', situacao: 'treinando' }))
+caso('criar iniciativa própria', TODOS, (b, m) => poe(b, 'iniciativas', { id: novoId('iv'), contaId: 'ln', titulo: 'Teste', porque: '', medida: 'Vendas', alvo: '3', donoId: m.id, provarAte: dia(-30), situacao: 'ideia', criadaEm: dia(0) }))
+caso('mudar a iniciativa da Helena', ['pedro', 'helena'], (b) => muda(b, 'iniciativas', 'iv-1', { agora: '2' }))
+caso('encerrar iniciativa sem escrever o que aprendeu', [], (b) => muda(b, 'iniciativas', 'iv-1', { situacao: 'parada' }))
+caso('desligar uma sentinela', ['pedro', 'helena', 'leo'], (b) => ({ ...b, config: { ...b.config, agentes: { ...b.config.agentes, sentinelas: { vendas: { ligada: false, ia: false } } } } }))
+caso('mudar o ritmo dos 1 a 1', ['pedro', 'helena'], (b) => ({ ...b, config: { ...b.config, gestao: { umAUmDias: 7, carreiraDias: 30 } } }))
+caso('escrever uma ronda de sentinela', [], (b) => ({ ...b, rondas: b.rondas.slice(1) }))
+
 // =====================================================================
 // Quem enxerga qual fila (o seletor de equipe do painel)
 // =====================================================================

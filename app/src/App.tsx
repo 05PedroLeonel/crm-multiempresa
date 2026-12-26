@@ -14,6 +14,10 @@ import { Conexoes } from './pages/Conexoes'
 import { CaixaInterno, CaixaPortal, temCaixa } from './pages/Caixa'
 import { Novidades } from './pages/Novidades'
 import { agentesParaMim, FalarComAgente } from './components/papo'
+import { Combinados, MeuDia, Reunioes } from './pages/Gestao'
+import { Iniciativas, PessoasGestao, SaudeSemana } from './pages/GestaoPessoas'
+import { Sentinelas } from './pages/Sentinelas'
+import { EMPRESA_PRINCIPAL } from './data/seed'
 import { Equipes, Usuarios, Solicitacoes, AuditoriaAcessos } from './pages/Acessos'
 import { RegrasSeguranca } from './pages/Seguranca'
 import { Oportunidades } from './pages/Vendas'
@@ -63,12 +67,20 @@ const ir = (caminho: string) => { window.location.hash = `/${caminho}` }
 function Bloqueio() {
   const { bloqueio, fecharBloqueio } = useDados()
   if (!bloqueio) return null
-  return <div className="aviso alerta bloqueio" role="alert"><span><strong>Não foi salvo.</strong> {bloqueio} Quem libera é o Painel de Acessos.</span><button className="texto" onClick={fecharBloqueio}>Fechar</button></div>
+  return <div className="aviso alerta bloqueio" role="alert"><span><strong>Não foi salvo.</strong> {bloqueio}{bloqueio.includes('modo privado') ? '' : ' Quem libera é o Painel de Acessos.'}</span><button className="texto" onClick={fecharBloqueio}>Fechar</button></div>
 }
 
 // ---------------- Tela interna (LN) ----------------
 type Pagina = (id?: string) => ReactElement
 const PAGINAS: Record<string, Pagina> = {
+  'gestao/meudia': () => <MeuDia />,
+  'gestao/reunioes': (id) => <Reunioes key={id ?? 'lista'} abrirId={id} />,
+  'gestao/combinados': () => <Combinados />,
+  'gestao/pessoas': () => <PessoasGestao />,
+  'gestao/iniciativas': () => <Iniciativas />,
+  'gestao/saude': () => <SaudeSemana />,
+  'gestao/novidades': () => <Novidades contaId={EMPRESA_PRINCIPAL} />,
+  'ia/sentinelas': () => <Sentinelas />,
   'vendas/paineis': (id) => <PaineisDoApp app="vendas" abrirId={id} />,
   'atendimento/paineis': (id) => <PaineisDoApp app="atendimento" abrirId={id} />,
   'contratos/paineis': (id) => <PaineisDoApp app="contratos" abrirId={id} />,
@@ -151,13 +163,17 @@ function IconeApps() {
   )
 }
 
+function IconeOlho({ fechado }: { fechado: boolean }) {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="2.8" />{fechado && <path d="M4 4l16 16" />}</svg>
+}
+
 function IconeConversa() {
   return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.4 2.8A.4.4 0 0 1 3 13.5V11A1.5 1.5 0 0 1 2 9.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M5 5.5h6M5 7.8h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 }
 
 function Interno({ partes }: { partes: string[] }) {
   const acesso = useAcesso()
-  const { usuario, sair, banco, modo } = useDados()
+  const { usuario, sair, banco, modo, privado, trocarPrivado } = useDados()
   const [menuApps, setMenuApps] = useState(false)
   const [falando, setFalando] = useState(false)
   const temAgente = agentesParaMim(banco, usuario).length > 0
@@ -201,6 +217,7 @@ function Interno({ partes }: { partes: string[] }) {
         <BuscaGlobal />
         <div className="topo-direita">
           {temAgente && <button className="botao-agentes" onClick={() => setFalando(true)} title="Falar com um agente"><IconeConversa /><span>Agentes</span></button>}
+          <button className={`botao-icone ${privado ? 'ligado' : ''}`} aria-pressed={privado} onClick={trocarPrivado} title={privado ? 'Desligar o modo privado' : 'Modo privado: esconde nomes e valores para mostrar a tela a alguém'} aria-label="Modo privado"><IconeOlho fechado={privado} /></button>
           <a className="botao-icone" href="#/ajuda" title="Central de ajuda interna" aria-label="Central de ajuda">?</a>
           <Sino />
           {usuario?.admin && <Tag cor="coral">Administrador</Tag>}
@@ -228,6 +245,7 @@ function Interno({ partes }: { partes: string[] }) {
         )}
         <main className="conteudo">
           {modo === 'exemplo' && <div className="faixa-maquete">Demonstração. Os dados são inventados e ficam só neste navegador.</div>}
+          {privado && <div className="faixa-privado" role="status"><span>Modo privado: nomes e valores escondidos. Dá para olhar tudo, mas nada é gravado.</span><button className="texto" onClick={trocarPrivado}>Desligar</button></div>}
           {semArea && <div className="aviso alerta">Essa área não está liberada para você. Mostrando {area?.nome}.</div>}
           {ajuda ? <CentralAjuda /> : pagina ? pagina(semArea ? undefined : partes.slice(2).join('/') || undefined) : <Inicio exibicao={inicio ? partes[1] : undefined} aviso={!inicio && !app ? 'Você não tem acesso a esse aplicativo. Este é o seu início.' : undefined} />}
         </main>

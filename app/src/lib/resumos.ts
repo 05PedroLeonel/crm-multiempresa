@@ -27,11 +27,16 @@ export interface Leitor {
   nomes: (t: TabelaId) => boolean // pode citar cliente, pessoa ou empresa pelo nome
 }
 
+export const AREAS: AppArea[] = ['marketing', 'vendas', 'contratos', 'ia', 'atendimento', 'financeiro', 'acessos'] // na ordem em que o cliente passa pela empresa
+/** Lê tudo: só para conta do sistema, nunca direto na tela de alguém. */
+export const LEITOR_TOTAL: Leitor = { ve: () => true, lista: (_t, l) => l, campo: () => 3, nomes: () => true }
 export interface NumeroResumo { rotulo: string; valor: string; detalhe?: string; tom?: 'bom' | 'ruim' }
-export interface AtencaoResumo { id: string; app: AppId; texto: string; detalhe: string; tom: 'vermelho' | 'ambar'; ir: string; decisao?: [TabelaId, Privilegio] } // decisao = quem tem este acesso resolve
+/** As áreas do dia a dia. A Gestão olha para elas, então não tem resumo próprio. */
+export type AppArea = Exclude<AppId, 'gestao'>
+export interface AtencaoResumo { id: string; app: AppArea; texto: string; detalhe: string; tom: 'vermelho' | 'ambar'; ir: string; decisao?: [TabelaId, Privilegio] } // decisao = quem tem este acesso resolve
 export interface GraficoResumo { titulo: string; tipo: 'barras' | 'colunas' | 'linha'; dados: Ponto[]; moeda?: boolean }
 export interface ResumoArea {
-  app: AppId
+  app: AppArea
   frase: string
   numeros: NumeroResumo[]
   graficos: GraficoResumo[]
@@ -39,8 +44,8 @@ export interface ResumoArea {
   situacao: 'bom' | 'atencao' | 'ruim'
 }
 
-export const DA_AREA: Record<AppId, string> = { vendas: 'de Vendas', marketing: 'do Marketing', atendimento: 'do Atendimento', contratos: 'de Contratos', financeiro: 'do Financeiro', ia: 'da Operação de IA', acessos: 'de Acessos' }
-export const NOME_AREA: Record<AppId, string> = { vendas: 'Vendas', marketing: 'Marketing', atendimento: 'Atendimento', contratos: 'Contratos', financeiro: 'Financeiro', ia: 'Operação de IA', acessos: 'Acessos' }
+export const DA_AREA: Record<AppArea, string> = { vendas: 'de Vendas', marketing: 'do Marketing', atendimento: 'do Atendimento', contratos: 'de Contratos', financeiro: 'do Financeiro', ia: 'da Operação de IA', acessos: 'de Acessos' }
+export const NOME_AREA: Record<AppArea, string> = { vendas: 'Vendas', marketing: 'Marketing', atendimento: 'Atendimento', contratos: 'Contratos', financeiro: 'Financeiro', ia: 'Operação de IA', acessos: 'Acessos' }
 
 const pl = plural
 const soma = <T,>(l: T[], f: (x: T) => number) => l.reduce((s, x) => s + f(x), 0)
@@ -312,16 +317,16 @@ function acessos(b: Banco, L: Leitor): ResumoArea {
   })
 }
 
-const MONTAR: Record<AppId, (b: Banco, L: Leitor) => ResumoArea> = { vendas, marketing, atendimento, contratos, financeiro, ia, acessos }
+const MONTAR: Record<AppArea, (b: Banco, L: Leitor) => ResumoArea> = { vendas, marketing, atendimento, contratos, financeiro, ia, acessos }
 
-export const resumirArea = (b: Banco, L: Leitor, app: AppId) => MONTAR[app](b, L)
+export const resumirArea = (b: Banco, L: Leitor, app: AppArea) => MONTAR[app](b, L)
 
 // ---------------------------------------------------------------------
 // Geral da empresa: o caminho do cliente, do anúncio até a receita
 // ---------------------------------------------------------------------
-export interface Estacao { app: AppId; nome: string; valor: string; detalhe: string; alerta?: string; tom?: 'vermelho' | 'ambar' }
+export interface Estacao { app: AppArea; nome: string; valor: string; detalhe: string; alerta?: string; tom?: 'vermelho' | 'ambar' }
 
-export function resumirEmpresa(b: Banco, L: Leitor, areas: AppId[]) {
+export function resumirEmpresa(b: Banco, L: Leitor, areas: AppArea[]) {
   const lista = areas.map((a) => resumirArea(b, L, a))
   const c = contasDoMes(b)
   const ativas = c.contas.filter((x) => x.status === 'ativa').length
@@ -333,7 +338,7 @@ export function resumirEmpresa(b: Banco, L: Leitor, areas: AppId[]) {
   const nota = notas.length ? soma(notas, (x) => x.avaliacao ?? 0) / notas.length : null
   const atencao = lista.flatMap((a) => a.atencao).sort((x, y) => Number(!!y.decisao) - Number(!!x.decisao) || Number(y.tom === 'vermelho') - Number(x.tom === 'vermelho'))
   const decisoes = atencao.filter((a) => a.decisao).length
-  const alertaDe = (app: AppId): Pick<Estacao, 'alerta' | 'tom'> => { const a = lista.find((x) => x.app === app)?.atencao.sort((x, y) => Number(y.tom === 'vermelho') - Number(x.tom === 'vermelho'))[0]; return a ? { alerta: a.texto, tom: a.tom } : {} }
+  const alertaDe = (app: AppArea): Pick<Estacao, 'alerta' | 'tom'> => { const a = lista.find((x) => x.app === app)?.atencao.sort((x, y) => Number(y.tom === 'vermelho') - Number(x.tom === 'vermelho'))[0]; return a ? { alerta: a.texto, tom: a.tom } : {} }
   const estacoes: Estacao[] = [
     { app: 'marketing', nome: 'Anúncios', valor: reais(m.gasto), detalhe: 'gastos em 30 dias' },
     { app: 'marketing', nome: 'Contatos', valor: numero(m.leads), detalhe: 'chegaram em 30 dias', ...alertaDe('marketing') },

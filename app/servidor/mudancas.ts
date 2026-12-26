@@ -21,7 +21,7 @@ export function lerRotulo(c: Record<string, unknown>, eu: Membro): PedidoDeMudan
 }
 
 // Só o servidor escreve nestas
-const FECHADAS = new Set<string>(['auditoria', 'execucoes', 'consumo', 'desempenho'])
+const FECHADAS = new Set<string>(['auditoria', 'execucoes', 'consumo', 'desempenho', 'rondas', 'achados'])
 // O que a tela do cliente pode criar direto, e com quais campos. O resto nasce por operação com nome (contratar um plano, por exemplo).
 const NOVO_DO_PORTAL: Partial<Record<Lista, string[]>> = {
   contatos: ['nome', 'telefone', 'origem', 'etapa', 'criadoPor', 'atualizadoEm', 'autorizou'], vendas: ['contatoId', 'descricao', 'valor', 'data', 'registradaPor'],
@@ -72,7 +72,10 @@ function carimbar(antes: Banco, depois: Banco, eu: Membro, mexidos: Mudanca[]): 
       if (m.t === 'contatos') por({ criadoPor: eu.nome })
       if (m.t === 'versoes') por({ autor: eu.nome, criadaEm: agora, rodada: undefined })
       if (m.t === 'artigos') por({ autorId: eu.id, atualizadoEm: agora.slice(0, 10) })
+      if (m.t === 'combinados') por({ criadoPorId: eu.id, criadoEm: agora, origem: 'pessoa', feitoEm: undefined, adiado: undefined })
+      if (['reunioes', 'combinados', 'desenvolvimento', 'coberturas', 'iniciativas'].includes(m.t)) por({ contaId: eu.contaId })
     } else {
+      if (m.t === 'combinados' && 'situacao' in m.campos) por({ feitoEm: m.campos.situacao === 'feito' ? agora : undefined })
       if (m.t === 'implantacoes' && 'homologacao' in m.campos) trocar('implantacoes', m.id, (r) => ({ ...r, homologacao: r.homologacao ? { ...(r.homologacao as object), quando: agora } : undefined }))
     }
     // Versão que vai ao ar leva a nota que o servidor conhece, não a que a tela mandou

@@ -7,6 +7,7 @@ import { campoDe, mascarar, type CampoId, type TabelaId } from './acessos'
 import { podePortal, type AcaoPortal } from './permissoes'
 import { nivelQ, pode, porqueAcompanha, quemE, veCaixa, vePersonalizado, type Registro } from './regras'
 import { EMPRESA_PRINCIPAL } from '../data/seed'
+import { semAnotacoes, veCombinado, vePlano, veReuniao } from './gestao'
 import { PUBLICAS, SO_DA_LN, visivelPara } from './visivel'
 
 // Registros mascarados guardados por objeto: sem isto cada envio pareceria mudança
@@ -38,8 +39,14 @@ const recentes = <T,>(l: T[], n: number): T[] => { if (l.length <= n) return l; 
 export function recortar(todo: Banco, u: Membro): Banco {
   if (u.tipo === 'cliente') return recortarCliente(todo, u)
   const b: Banco = { ...todo, auditoria: recentes(todo.auditoria, 1500), execucoes: recentes(todo.execucoes, 1500) }
-  if (u.admin) return b
   const q = quemE(b, u)
+  // Conversa a dois é só dos dois. Vale até para o administrador, e as anotações são só de quem conduz
+  const gestao = {
+    reunioes: b.reunioes.filter((r) => veReuniao(q, r)).map((r) => (r.donoId === u.id || !r.anotacoes ? r : refazer(r, 'semAnotacoes', (x) => semAnotacoes(x, u.id)))),
+    combinados: b.combinados.filter((c) => veCombinado(q, c)), desenvolvimento: b.desenvolvimento.filter((p) => vePlano(q, p)),
+    coberturas: nivelQ(q, 'pessoas', 'ler') > 0 ? b.coberturas : [], iniciativas: nivelQ(q, 'iniciativas', 'ler') > 0 ? b.iniciativas : [], rondas: nivelQ(q, 'sentinelas', 'ler') === 3 ? b.rondas : [],
+  }
+  if (u.admin) return { ...b, ...gestao }
   const ve = (t: TabelaId) => nivelQ(q, t, 'ler')
   const campo = (c: CampoId) => campoDe(q.efetivo, c)
   const lista = <T extends object>(t: TabelaId, l: T[]) => (ve(t) === 3 ? l : ve(t) === 0 ? [] : l.filter((r) => pode(q, t, 'ler', r as Registro)))
@@ -62,7 +69,7 @@ export function recortar(todo: Banco, u: Membro): Banco {
   const veUso = ve('consumo') > 0 || ve('agentes') > 0
 
   return {
-    ...b,
+    ...b, ...gestao,
     contas: semValor(b.contas.map((c) => (contaAberta(c) ? c : refazer(c, 'nome', () => ({ id: c.id, nome: c.nome, tipo: c.tipo, status: c.status, desconto: 0, criadaEm: c.criadaEm, donoId: c.donoId, codigoConvite: '', segmento: c.segmento })))), 'contas.desconto', 'desconto'),
     membros: b.membros.flatMap((m) => {
       if (m.id === u.id) return [m]
@@ -89,7 +96,7 @@ export function recortar(todo: Banco, u: Membro): Banco {
     conversas: semTexto(conversas, 'dadosclientes.telefone', 'telefone'), falas: b.falas.filter((f) => minhas.has(f.conversaId)),
     prontas: lista('conversas', b.prontas), modelosmsg: lista('conversas', b.modelosmsg), avaliacoes: lista('avaliacoes', b.avaliacoes),
     agendas: lista('agendas', b.agendas), agendamentos: semTexto(lista('agendas', b.agendamentos), 'dadosclientes.telefone', 'telefone'), esperas: semTexto(lista('agendas', b.esperas), 'dadosclientes.telefone', 'telefone'),
-    caixa: b.caixa.filter((x) => veCaixa(q, x.contaId)), achados: lista('agentes', b.achados),
+    caixa: b.caixa.filter((x) => veCaixa(q, x.contaId)), achados: ve('iniciativas') ? b.achados.filter((x) => x.contaId === EMPRESA_PRINCIPAL || ve('agentes') === 3) : lista('agentes', b.achados),
     campanhas, conjuntos, anuncios, projetos: ve('campanhas') || ve('leadsmkt') ? b.projetos : [], publicos: ve('campanhas') ? b.publicos : [],
     desempenho: semValor(b.desempenho.filter((x) => ans.has(x.anuncioId)), 'campanhas.gasto', 'gasto'), criativos: lista('criativos', b.criativos),
     leadsmkt: semTexto(lista('leadsmkt', b.leadsmkt), 'leadsmkt.contato', 'telefone', 'email'),

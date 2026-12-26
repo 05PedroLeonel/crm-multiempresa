@@ -1,11 +1,12 @@
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Banco, Chamado, Equipe, Membro } from '../types'
 import { ACESSO_VAZIO, APPS, campoDe, nivelDe, type AcessoCampo, type AppId, type AreaApp, type CampoId, type Nivel, type Privilegio, type TabelaId } from './acessos'
 import {
   equipesDoApp, equipesParaAjuda, equipesParaCliente, equipesParaPassar, fontesDe, pessoasPara, pode, podeAssumir, podeEntregarEquipe,
   podeMandarPara, podePersonalizar, porqueAcompanha, porqueNaoMexe, quemE, tetoDeEntrega, vePersonalizado, type Personalizavel, type Registro,
 } from './regras'
-import { SERVIDOR, useDados } from './contexto'
+import { Ctx, SERVIDOR, useDados, type Contexto } from './contexto'
+import { esconder, ligarPrivado } from './privado'
 import { ProvedorExemplo } from './exemplo'
 import { ProvedorReal } from './real'
 
@@ -13,7 +14,25 @@ export { useDados } from './contexto'
 export { novoId } from './datas'
 export { efetivoDe, fontesDe } from './regras'
 
-export const ProvedorDados = ({ children }: { children: ReactNode }) => (SERVIDOR ? <ProvedorReal>{children}</ProvedorReal> : <ProvedorExemplo>{children}</ProvedorExemplo>)
+export const ProvedorDados = ({ children }: { children: ReactNode }) => (SERVIDOR ? <ProvedorReal><ComPrivado>{children}</ComPrivado></ProvedorReal> : <ProvedorExemplo><ComPrivado>{children}</ComPrivado></ProvedorExemplo>)
+
+/** O modo privado fica entre os dados e as telas: elas recebem tudo já trocado e não gravam nada enquanto ele está ligado. */
+const GUARDA_PRIVADO = 'crm-modo-privado', NAO_GRAVA = 'O modo privado está ligado: nomes e valores escondidos, e nada é gravado. Desligue no topo da tela.'
+function ComPrivado({ children }: { children: ReactNode }) {
+  const c = useDados()
+  const [ligado, setLigado] = useState(() => { try { return localStorage.getItem(GUARDA_PRIVADO) === '1' } catch { return false } })
+  const [aviso, setAviso] = useState<string | null>(null)
+  const vale = ligado && c.usuario?.tipo === 'interno'
+  ligarPrivado(vale) // quem formata valor olha isto na hora de desenhar
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 6000); return () => clearTimeout(t) }, [aviso])
+  const valor = useMemo<Contexto>(() => {
+    const trocarPrivado = () => { setAviso(null); setLigado(!ligado); try { localStorage.setItem(GUARDA_PRIVADO, ligado ? '0' : '1') } catch { /* vale só até fechar a página */ } }
+    if (!vale) return { ...c, trocarPrivado }
+    const nao = () => { setAviso(NAO_GRAVA); return false }
+    return { ...c, privado: true, trocarPrivado, banco: esconder(c.banco), visivel: esconder(c.visivel), alterar: nao, operar: nao, bloqueio: aviso ?? c.bloqueio, fecharBloqueio: () => { setAviso(null); c.fecharBloqueio() } }
+  }, [c, vale, ligado, aviso])
+  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
+}
 
 // ---------------- O que a pessoa logada pode, pronto para as telas ----------------
 // Só repassa as regras de regras.ts para o usuário atual. Nenhuma regra nova nasce aqui.
@@ -28,6 +47,7 @@ export function useAcesso() {
     const abre = (app: AppId, ar: AreaApp) => nivel(ar.tabela, 'ler') > 0 && (!ar.comFila || (!!q && equipesDoApp(q, app).length > 0))
     return {
       usuario,
+      quem: q,
       interno,
       admin: !!usuario?.admin,
       efetivo,

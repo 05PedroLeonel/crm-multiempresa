@@ -105,7 +105,7 @@ function conversas(): Pick<Banco, 'conversas' | 'falas'> {
   return { conversas: cs, falas }
 }
 
-export function bancoUai(h: Ajuda): Omit<Banco, 'versao' | 'equipes' | 'consumo' | 'faturas' | 'execucoes' | 'avaliacoes' | 'exibicoes' | 'paineis' | 'config' | 'projetos' | 'campanhas' | 'conjuntos' | 'anuncios' | 'desempenho' | 'publicos' | 'criativos' | 'leadsmkt'> {
+export function bancoUai(h: Ajuda): Omit<Banco, 'versao' | 'equipes' | 'consumo' | 'faturas' | 'execucoes' | 'avaliacoes' | 'exibicoes' | 'paineis' | 'config' | 'projetos' | 'campanhas' | 'conjuntos' | 'anuncios' | 'desempenho' | 'publicos' | 'criativos' | 'leadsmkt' | 'reunioes' | 'combinados' | 'desenvolvimento' | 'coberturas' | 'iniciativas' | 'rondas'> {
   const contas: Conta[] = [
     { id: EU, nome: 'uAIInvest', tipo: 'principal', status: 'ativa', segmento: 'investimentos', desconto: 0, criadaEm: dia(40), codigoConvite: '' },
     ...ASSINANTES.map(([id, nome, , entrou], i): Conta => ({ id, nome: `${nome} (exemplo)`, tipo: 'direto', status: 'ativa', segmento: 'investimentos', desconto: 0, criadaEm: dia(entrou), donoId: i % 2 ? 'u-luiza' : 'u-diego', codigoConvite: `${nome.slice(0, 3).toUpperCase()}-${1000 + i * 137}` })),

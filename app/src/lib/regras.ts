@@ -9,7 +9,7 @@
 //
 // Funções puras: recebem o banco e a pessoa, não dependem do React.
 // =====================================================================
-import type { Agendamento, Agente, Banco, Campanha, Chamado, Configuracoes, Conversa, Equipe, EventoFila, Fala, Implantacao, Incidente, LancamentoCaixa, Membro, Mensagem, ModeloAgente, VersaoAgente } from '../types'
+import type { Agendamento, Agente, Banco, Campanha, Chamado, Configuracoes, Conversa, Cobertura, Combinado, Equipe, EventoFila, Fala, Implantacao, Incidente, Iniciativa, LancamentoCaixa, Membro, Mensagem, ModeloAgente, PlanoPessoa, Reuniao, VersaoAgente } from '../types'
 import {
   ACESSO_TOTAL, ACESSO_VAZIO, TABELAS, campoDe, nivelDe, passaDoTeto, somar,
   type Acessos, type AppId, type CampoId, type Nivel, type Origem, type Privilegio, type TabelaId,
@@ -21,6 +21,7 @@ import { agoraEm, ocupa, porqueNaoMarca } from './agenda'
 import { configDe, ehVolta, interessados, porqueNaoEnvia, porqueNaoPublica, porqueNaoVaiAoAr } from './operacao'
 import { META_INTERESSADOS } from '../data/modelosAgente'
 import { igual } from './igual'
+import { conferirCobertura, conferirCombinado, conferirIniciativa, conferirPlano, conferirReuniao } from './gestao'
 
 // ---------------------------------------------------------------------
 // Quem é a pessoa e quanto ela tem
@@ -365,7 +366,9 @@ function conferirConfig(q: Quem, a: Configuracoes, d: Configuracoes): string | n
   if (!igual(a.sla, d.sla) || !igual(a.politicas, d.politicas)) if (nivelQ(q, 'configuracoes', 'editar') === 0) return 'Você não pode mudar as regras de segurança nem os prazos.'
   const ag = mudados(a.agentes, d.agentes)
   if (ag.includes('guardaDias') && nivelQ(q, 'fornecedores', 'editar') === 0) return 'Só quem cuida da guarda dos dados muda esse prazo.'
-  if (ag.some((c) => c !== 'guardaDias') && nivelQ(q, 'configuracoes', 'editar') === 0) return 'Você não pode mudar as regras dos agentes.'
+  if (ag.includes('sentinelas') && nivelQ(q, 'sentinelas', 'editar') === 0) return 'Você não liga nem desliga sentinela.'
+  if (!igual(a.gestao, d.gestao) && nivelQ(q, 'reunioes', 'editar') < 3) return 'Só quem cuida de todas as reuniões muda essa regra.'
+  if (ag.some((c) => !['guardaDias', 'sentinelas'].includes(c)) && nivelQ(q, 'configuracoes', 'editar') === 0) return 'Você não pode mudar as regras dos agentes.'
   const mk = mudados(a.marketing, d.marketing)
   if (mk.some((c) => ['etapas', 'conectado'].includes(c)) && nivelQ(q, 'integracoes', 'editar') === 0) return 'Você não pode mudar as conexões externas.'
   if (mk.includes('encaminharSozinho') && nivelQ(q, 'leadsmkt', 'editar') === 0) return 'Você não pode mudar a regra dos leads.'
@@ -406,6 +409,11 @@ function conferirInterno(antes: Banco, depois: Banco, eu: Membro, efeitos: (keyo
         // Mudar quem vê também precisa caber no nível de quem muda
         nao = podePersonalizar(q, acao, x) && (!a || podePersonalizar(q, acao, a as unknown as Personalizavel)) ? null : `Você não pode ${acao} ${oque}${x.sistema ? ' para todos da LN' : x.equipeId ? ' para essa equipe' : ''}.`
       } else if (chave === 'falas') nao = nivelQ(q, 'conversas', 'editar') > 0 ? null : 'Você não atende conversas, então não pode escrever nelas.'
+      else if (chave === 'reunioes') nao = conferirReuniao(q, a as unknown as Reuniao, d as unknown as Reuniao)
+      else if (chave === 'combinados') nao = conferirCombinado(q, a as unknown as Combinado, d as unknown as Combinado)
+      else if (chave === 'desenvolvimento') nao = conferirPlano(q, a as unknown as PlanoPessoa, d as unknown as PlanoPessoa)
+      else if (chave === 'coberturas') nao = conferirCobertura(q, a as unknown as Cobertura, d as unknown as Cobertura)
+      else if (chave === 'iniciativas') nao = conferirIniciativa(q, a as unknown as Iniciativa, d as unknown as Iniciativa)
       else if (chave === 'caixa') nao = mexeNoCaixa(q, (a ?? d)!.contaId) ? null : 'Você não mexe no caixa desta empresa.'
       else if (t && PARTES.has(chave)) nao = pode(q, t, 'editar', (a ?? d)!) ? null : `Você não pode mudar ${nomeTabela(t)}.`
       else if (t) nao = conferirLinha(q, t, a, d)

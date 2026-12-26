@@ -37,6 +37,9 @@ export interface Contexto {
   fecharBloqueio: () => void
   reiniciar: () => void // só na demonstração
   atualizar: () => void // busca o que mudou agora, sem esperar a próxima checagem
+  // Esconde nomes e valores para mostrar a tela a alguém. Ligado, nada é gravado (lib/privado.ts)
+  privado: boolean
+  trocarPrivado: () => void
 }
 
 export const Ctx = createContext<Contexto | null>(null)

@@ -4,7 +4,7 @@
 import type { Banco, Membro } from '../types'
 
 // Tabelas internas: o portal do cliente nem recebe
-export const SO_DA_LN = { equipes: [], problemas: [], atividades: [], propostas: [], metas: [], custos: [], execucoes: [], eventos: [], avaliacoes: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [] } satisfies Partial<Banco>
+export const SO_DA_LN = { equipes: [], problemas: [], atividades: [], propostas: [], metas: [], custos: [], execucoes: [], eventos: [], avaliacoes: [], projetos: [], campanhas: [], conjuntos: [], anuncios: [], desempenho: [], publicos: [], criativos: [], leadsmkt: [], exibicoes: [], paineis: [], reunioes: [], combinados: [], desenvolvimento: [], coberturas: [], iniciativas: [], rondas: [] } satisfies Partial<Banco>
 // Iguais para todos os clientes: catálogo, quem recebe os dados e artigos marcados como públicos
 export const PUBLICAS: (keyof Banco)[] = ['modelosagente', 'fornecedores', 'artigos']
 

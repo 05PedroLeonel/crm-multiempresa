@@ -6,7 +6,8 @@ import { join } from 'node:path'
 
 export const resumo = (t: string) => createHash('sha256').update(t).digest('hex')
 export const sorteio = (bytes = 32) => randomBytes(bytes).toString('base64url')
-const iguais = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
+const mesmos = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
+export const iguais = (a: string, b: string) => mesmos(Buffer.from(a), Buffer.from(b))
 
 // ---------- Senha ----------
 const CUSTO: ScryptOptions = { N: 2 ** 15, r: 8, p: 3, maxmem: 96 * 1024 * 1024 }
@@ -19,7 +20,7 @@ export async function guardarSenha(senha: string): Promise<string> {
 export async function confereSenha(senha: string, guardada: string): Promise<boolean> {
   const [tipo, N, r, p, sal, certo] = guardada.split('$')
   if (tipo !== 'scrypt') return false
-  return iguais(await derivar(senha, Buffer.from(sal, 'base64'), { N: +N, r: +r, p: +p, maxmem: CUSTO.maxmem }), Buffer.from(certo, 'base64'))
+  return mesmos(await derivar(senha, Buffer.from(sal, 'base64'), { N: +N, r: +r, p: +p, maxmem: CUSTO.maxmem }), Buffer.from(certo, 'base64'))
 }
 // Quem erra o e-mail espera o mesmo tempo de quem erra a senha: ninguém descobre quais e-mails existem
 const NINGUEM = guardarSenha(sorteio())
@@ -54,7 +55,7 @@ export const passo2f = (agora = Date.now()) => Math.floor(agora / 30000)
 export function confere2f(segredo: string, codigo: unknown, agora = Date.now()): number | null {
   const c = String(codigo ?? '').replace(/\D/g, '')
   if (c.length !== 6) return null
-  for (const d of [0, -1, 1]) if (iguais(Buffer.from(codigo2f(segredo, passo2f(agora) + d)), Buffer.from(c))) return passo2f(agora) + d
+  for (const d of [0, -1, 1]) if (mesmos(Buffer.from(codigo2f(segredo, passo2f(agora) + d)), Buffer.from(c))) return passo2f(agora) + d
   return null
 }
 

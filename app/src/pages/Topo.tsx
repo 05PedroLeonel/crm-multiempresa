@@ -9,6 +9,7 @@ import { emAberto, passouDoPrazo, pertoDoPrazo, solicitanteRespondeu, NOME_STATU
 import { verbaDoMes } from '../lib/marketing'
 import { atrasada, esperaMin } from '../lib/operacao'
 import { riscoDe } from '../lib/risco'
+import { atrasado, quandoFala, semAta, veCombinado, veReuniao } from '../lib/gestao'
 import { EMPRESA_PRINCIPAL, NOME_EMPRESA } from '../data/seed'
 import { UAI } from '../data/edicao'
 import { irPara } from './Clientes'
@@ -120,6 +121,11 @@ export function usePendencias(): Pendencia[] {
     for (const c of banco.chamados.filter((c) => c.origem === 'interno' && c.solicitanteId === usuario.id && c.status === 'aguardando')) p.push({ id: 'resp-' + c.id, titulo: 'Falta a sua resposta', detalhe: `${c.titulo} · ${nomeEquipe(banco, c.equipeId)}`, tom: 'ambar', ir: 'ajuda', app: 'ajuda' })
     const ajuda = banco.chamados.filter((c) => c.origem === 'interno' && c.solicitanteId === usuario.id && c.status === 'entregue' && !c.avaliacao)
     for (const c of ajuda) p.push({ id: 'av-' + c.id, titulo: `Seu pedido foi resolvido: avalie`, detalhe: c.titulo, tom: 'verde', ir: 'ajuda', app: 'ajuda' })
+    if (acesso.temApp('gestao')) {
+      const meus = banco.combinados.filter((c) => c.donoId === usuario.id && c.situacao === 'aberto' && c.prazo && c.prazo <= dia(0)), tarde = meus.filter(atrasado)
+      if (meus.length) p.push({ id: 'combinados', titulo: tarde.length ? `${tarde.length} ${tarde.length === 1 ? 'combinado seu passou' : 'combinados seus passaram'} do prazo` : `${meus.length} ${meus.length === 1 ? 'combinado' : 'combinados'} para hoje`, detalhe: meus.map((c) => c.texto).slice(0, 2).join(', '), tom: tarde.length ? 'vermelho' : 'ambar', ir: 'gestao/combinados', app: 'gestao' })
+      for (const r of banco.reunioes.filter((x) => x.donoId === usuario.id && semAta(x))) p.push({ id: r.id, titulo: `Falta a ata: ${r.titulo}`, detalhe: quandoFala(r), tom: 'ambar', ir: `gestao/reunioes/${r.id}`, app: 'gestao' })
+    }
     const ordem = { vermelho: 0, ambar: 1, azul: 2, verde: 3 }
     return p.sort((a, b) => ordem[a.tom] - ordem[b.tom])
   }, [banco, usuario, acesso])
@@ -168,6 +174,10 @@ export function BuscaGlobal() {
     if (acesso.temApp('marketing')) {
       for (const c of banco.campanhas.filter((c) => tem(c.nome))) r.push({ tipo: 'Campanha', titulo: c.nome, detalhe: banco.projetos.find((p) => p.id === c.projetoId)?.nome ?? '', ir: `marketing/campanhas/${c.id}` })
       for (const l of acesso.filtrar('leadsmkt', banco.leadsmkt).filter((l) => tem(l.nome))) r.push({ tipo: 'Lead', titulo: l.nome, detalhe: banco.campanhas.find((c) => c.id === l.campanhaId)?.nome ?? '', ir: `marketing/leads/${l.id}` })
+    }
+    if (acesso.temApp('gestao') && acesso.quem) {
+      for (const x of banco.reunioes.filter((x) => tem(x.titulo) && veReuniao(acesso.quem!, x)).slice(0, 4)) r.push({ tipo: 'Reunião', titulo: x.titulo, detalhe: quandoFala(x), ir: `gestao/reunioes/${x.id}` })
+      for (const x of banco.combinados.filter((x) => x.situacao === 'aberto' && tem(x.texto) && veCombinado(acesso.quem!, x)).slice(0, 4)) r.push({ tipo: 'Combinado', titulo: x.texto, detalhe: x.prazo ? `até ${data(x.prazo)}` : 'sem prazo', ir: 'gestao/combinados' })
     }
     for (const a of banco.artigos.filter((a) => tem(a.titulo, a.categoria))) r.push({ tipo: 'Artigo de ajuda', titulo: a.titulo, detalhe: a.categoria, ir: acesso.temApp('atendimento') ? 'atendimento/conhecimento' : 'ajuda' })
     return r.slice(0, 12)

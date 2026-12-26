@@ -109,7 +109,7 @@ export function ProvedorExemplo({ children }: { children: ReactNode }) {
     alterar: (mudanca, ...resto) => tentar(mudanca, [], () => null, ...resto),
     operar: (nome, dados, ...resto) => tentar((b) => fazerOperacao(nome, b, dados, usuario!), efeitosDe(nome, dados, atual.current), (a, d) => porqueNaoOpera(nome, a, d, dados, usuario!), ...resto),
     bloqueio, fecharBloqueio: () => setBloqueio(null),
-    atualizar: () => {},
+    atualizar: () => {}, privado: false, trocarPrivado: () => {},
   }
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>

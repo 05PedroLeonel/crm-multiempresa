@@ -16,7 +16,7 @@
 // =====================================================================
 import { escondida, UAI } from '../data/edicao'
 
-export type AppId = 'vendas' | 'marketing' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
+export type AppId = 'gestao' | 'vendas' | 'marketing' | 'atendimento' | 'contratos' | 'financeiro' | 'ia' | 'acessos'
 
 export type TabelaId =
   | 'contas'
@@ -47,6 +47,10 @@ export type TabelaId =
   | 'fornecedores'
   | 'configuracoes'
   | 'personalizacao'
+  | 'reunioes'
+  | 'pessoas'
+  | 'iniciativas'
+  | 'sentinelas'
   | 'campanhas'
   | 'criativos'
   | 'leadsmkt'
@@ -101,6 +105,19 @@ export interface InfoApp {
 }
 
 const TODOS_APPS: InfoApp[] = [
+  {
+    id: 'gestao', nome: 'Gestão e Liderança', sigla: 'GL', cor: '#A8431C',
+    descricao: 'O seu dia, reuniões com a pauta pronta, o que ficou combinado, pessoas e iniciativas.',
+    areas: [
+      { id: 'meudia', nome: 'Meu dia', tabela: 'reunioes' },
+      { id: 'reunioes', nome: 'Reuniões', tabela: 'reunioes' },
+      { id: 'combinados', nome: 'Combinados', tabela: 'reunioes' },
+      { id: 'pessoas', nome: 'Pessoas', tabela: 'pessoas' },
+      { id: 'iniciativas', nome: 'Iniciativas', tabela: 'iniciativas' },
+      { id: 'saude', nome: 'Saúde da semana', tabela: 'pessoas' },
+      { id: 'novidades', nome: 'Novidades', tabela: 'iniciativas' },
+    ],
+  },
   {
     id: 'vendas', nome: 'Hub de Vendas', sigla: 'HV', cor: '#185FA5',
     descricao: 'Atividades, funil, propostas, contas, metas, agentes para vender e preços.',
@@ -182,6 +199,7 @@ const TODOS_APPS: InfoApp[] = [
     areas: [
       { id: 'paineis', nome: 'Painéis', tabela: 'agentes' },
       { id: 'saude', nome: 'Saúde dos agentes', tabela: 'agentes' },
+      { id: 'sentinelas', nome: 'Sentinelas', tabela: 'sentinelas' },
       { id: 'agentes', nome: 'Agentes', tabela: 'agentes' },
       { id: 'modelos', nome: 'Modelos de agente', tabela: 'modelos' },
       { id: 'implantacoes', nome: 'Implantações', tabela: 'implantacoes' },
@@ -255,6 +273,10 @@ const TODAS_TABELAS: InfoTabela[] = [
   { id: 'leadsmkt', nome: 'Leads dos anúncios', descricao: 'Contatos que chegaram pelas campanhas', privilegios: ['ler', 'criar', 'editar', 'atribuir'] },
   { id: 'verbamkt', nome: 'Verba de marketing', descricao: 'Ver o teto do mês. Quem edita muda o teto e aprova campanha antes de gastar', privilegios: ['ler', 'editar'] },
   { id: 'integracoes', nome: 'Conexões externas', descricao: 'Ligação com o Meta e outros serviços', privilegios: ['ler', 'editar'] },
+  { id: 'reunioes', nome: 'Reuniões e combinados', descricao: 'Quem participa sempre vê a própria reunião. Conversa a dois e de carreira só os dois veem, em qualquer nível, inclusive administrador', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'pessoas', nome: 'Pessoas', descricao: 'Plano de desenvolvimento e quem cobre quem. Próprio = só o seu. Quem lidera uma equipe vê o das pessoas dela', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'iniciativas', nome: 'Iniciativas e novidades', descricao: 'O que está sendo testado, com prazo para provar valor, e o que o Agente de Pesquisa separou', privilegios: ['ler', 'criar', 'editar'] },
+  { id: 'sentinelas', nome: 'Sentinelas', descricao: 'As rondas automáticas de cada área. Mostram nomes e valores de todas elas: libere só para quem pode ver tudo. Editar = ligar, desligar e rodar', privilegios: ['ler', 'editar'] },
   { id: 'iniciogeral', nome: 'Início: geral da empresa', descricao: 'Resumo da empresa inteira na tela inicial, só com números somados', privilegios: ['ler'] },
   { id: 'configuracoes', nome: 'Regras e conexões', descricao: 'Políticas de acesso, prazos, sessões, gasto da IA e situação do sistema. A chave da IA e as cópias são só do administrador', privilegios: ['ler', 'editar'] },
 ]
@@ -267,12 +289,13 @@ export const TABELAS: InfoTabela[] = TODAS_TABELAS.filter((t) => !escondida(t.id
 // Mesmas tabelas, agrupadas por assunto para a matriz não virar uma lista sem fim
 const TODOS_GRUPOS: { nome: string; tabelas: TabelaId[] }[] = [
   { nome: 'Tela inicial', tabelas: ['iniciogeral'] },
+  { nome: 'Gestão e liderança', tabelas: ['reunioes', 'pessoas', 'iniciativas'] },
   { nome: 'Clientes e vendas', tabelas: ['contas', 'oportunidades', 'propostas', 'atividades', 'metas', 'planos'] },
   { nome: 'Marketing', tabelas: ['campanhas', 'criativos', 'leadsmkt', 'verbamkt', 'integracoes'] },
   { nome: 'Atendimento', tabelas: ['chamados', 'problemas', 'membrosclientes', 'dadosclientes', 'vercomo', 'artigos'] },
   { nome: 'Contratos e jurídico', tabelas: ['contratos', 'lgpd', 'fornecedores'] },
   { nome: 'Financeiro', tabelas: ['faturas', 'custos'] },
-  { nome: 'Operação de IA', tabelas: ['agentes', 'modelos', 'implantacoes', 'conversas', 'avaliacoes', 'agendas', 'execucoes', 'incidentes', 'consumo', 'personalizacao'] },
+  { nome: 'Operação de IA', tabelas: ['agentes', 'modelos', 'implantacoes', 'conversas', 'avaliacoes', 'agendas', 'execucoes', 'incidentes', 'sentinelas', 'consumo', 'personalizacao'] },
   { nome: 'Pessoas e segurança', tabelas: ['usuarios', 'equipes', 'auditoria', 'configuracoes'] },
 ]
 

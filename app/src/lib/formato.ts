@@ -1,13 +1,14 @@
 import type { Banco, Conta, StatusChamado, TipoConta } from '../types'
 import { META, planoPorId } from '../data/seed'
 import { UAI } from '../data/edicao'
+import { privado, VALOR_ESCONDIDO } from './privado'
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const brlFino = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 4, maximumFractionDigits: 4 })
 const num = new Intl.NumberFormat('pt-BR')
 
-export const reais = (v: number) => brl.format(v)
-export const reaisFino = (v: number) => brlFino.format(v)
+export const reais = (v: number) => (privado() ? VALOR_ESCONDIDO : brl.format(v))
+export const reaisFino = (v: number) => (privado() ? VALOR_ESCONDIDO : brlFino.format(v))
 export const numero = (v: number) => num.format(Math.round(v))
 export const plural = (n: number, um: string, varios: string) => `${numero(n)} ${n === 1 ? um : varios}`
 const umaCasa = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })

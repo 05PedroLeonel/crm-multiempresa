@@ -58,7 +58,7 @@ export function ProvedorReal({ children }: { children: ReactNode }) {
       return true
     },
     bloqueio: f.bloqueio, fecharBloqueio: () => s.bloquear(null),
-    reiniciar: () => {}, atualizar,
+    reiniciar: () => {}, atualizar, privado: false, trocarPrivado: () => {},
   }
 
   if (f.situacao === 'carregando') return <div className="abrindo" role="status">{f.ligado ? 'Abrindo…' : 'Procurando o servidor…'}</div>

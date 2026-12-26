@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { useAcesso, useDados } from '../lib/store'
 import { APPS, type AppId, type TabelaId } from '../lib/acessos'
 import { numero, reais } from '../lib/formato'
-import { DA_AREA, NOME_AREA, resumirArea, resumirEmpresa, type AtencaoResumo, type Leitor, type ResumoArea } from '../lib/resumos'
+import { AREAS as ORDEM, DA_AREA, NOME_AREA, resumirArea, resumirEmpresa, type AppArea, type AtencaoResumo, type Leitor, type ResumoArea } from '../lib/resumos'
 import { executar } from '../lib/exibicoes'
 import { pedidosDeAcesso } from '../lib/chamados'
 import { equipeDeAcesso, nomeEquipe } from '../lib/areas'
@@ -16,12 +16,10 @@ import { useContexto } from './Exibicoes'
 import { irPara } from './Clientes'
 import type { CorEquipe } from '../types'
 
-const COR_AREA: Record<AppId, CorEquipe> = { marketing: 'rosa', vendas: 'azul', contratos: 'ambar', ia: 'roxo', atendimento: 'teal', financeiro: 'verde', acessos: 'cinza' }
+const COR_AREA: Record<AppArea, CorEquipe> = { marketing: 'rosa', vendas: 'azul', contratos: 'ambar', ia: 'roxo', atendimento: 'teal', financeiro: 'verde', acessos: 'cinza' }
 // Tons claros das mesmas cores, para a linha do caminho sobre fundo escuro
-const LUZ: Record<AppId, string> = { marketing: '#ed93b1', vendas: '#85b7eb', contratos: '#fac775', ia: '#afa9ec', atendimento: '#5dcaa5', financeiro: '#a9d06d', acessos: '#d3d1c7' }
-// Na ordem em que o cliente passa pela empresa
-const ORDEM: AppId[] = ['marketing', 'vendas', 'contratos', 'ia', 'atendimento', 'financeiro', 'acessos']
-const TABELA_BASE: Record<AppId, TabelaId> = { vendas: 'oportunidades', marketing: 'campanhas', atendimento: 'chamados', contratos: 'contratos', financeiro: 'faturas', ia: 'agentes', acessos: 'usuarios' }
+const LUZ: Record<AppArea, string> = { marketing: '#ed93b1', vendas: '#85b7eb', contratos: '#fac775', ia: '#afa9ec', atendimento: '#5dcaa5', financeiro: '#a9d06d', acessos: '#d3d1c7' }
+const TABELA_BASE: Record<AppArea, TabelaId> = { vendas: 'oportunidades', marketing: 'campanhas', atendimento: 'chamados', contratos: 'contratos', financeiro: 'faturas', ia: 'agentes', acessos: 'usuarios' }
 const ALCANCE = ['', 'Só o que está com você', 'Você e a sua equipe', 'A área toda']
 const SITUACAO = { bom: 'Em ordem', atencao: 'Pede atenção', ruim: 'Precisa agir' } as const
 
@@ -31,7 +29,7 @@ export function Inicio({ exibicao, aviso }: { exibicao?: string; aviso?: string 
   const u = acesso.usuario!
   const apps = acesso.appsDisponiveis()
   const geral = acesso.pode('iniciogeral', 'ler')
-  const abas: { id: string; nome: string; app?: AppId }[] = [
+  const abas: { id: string; nome: string; app?: AppArea }[] = [
     ...(geral ? [{ id: 'geral', nome: 'Geral da empresa' }, { id: 'indicadores', nome: 'Indicadores' }] : apps.length > 1 ? [{ id: 'minhas', nome: 'Minhas áreas' }] : []),
     ...ORDEM.filter((id) => apps.some((a) => a.id === id)).map((id) => ({ id, nome: NOME_AREA[id], app: id })),
   ]
@@ -146,7 +144,7 @@ function Indicadores() {
   )
 }
 
-function MinhasAreas({ leitor, apps }: { leitor: Leitor; apps: AppId[] }) {
+function MinhasAreas({ leitor, apps }: { leitor: Leitor; apps: AppArea[] }) {
   const { banco } = useDados()
   const areas = apps.map((a) => resumirArea(banco, leitor, a))
   return (

@@ -40,6 +40,7 @@ export interface Equipe {
   fila?: FilaEquipe
   enviaPara: string[] // além dela mesma, para quais equipes pode mandar (nível "Equipe" em Criar e Atribuir)
   protegida?: boolean // só um administrador coloca ou tira gente
+  liderId?: string // quem conversa com cada pessoa desta equipe e acompanha o desenvolvimento dela
 }
 
 export interface Membro {
@@ -384,6 +385,97 @@ export interface Achado {
   quando: string
 }
 
+// ---------------- Gestão e liderança ----------------
+export type TipoReuniao = 'um_a_um' | 'carreira' | 'equipe' | 'diretoria' | 'cliente' | 'geral'
+export interface ItemPauta { id: string; texto: string; quem: string; visto?: boolean } // quem = quem pôs na pauta
+export interface Reuniao {
+  id: string
+  contaId: string
+  tipo: TipoReuniao
+  titulo: string
+  quando: string // AAAA-MM-DDTHH:MM, hora de quem marcou
+  duracaoMin: number
+  donoId: string // quem conduz e fecha a ata
+  pessoas: string[] // os outros, da equipe
+  clienteId?: string
+  equipeId?: string
+  repete?: 'semanal' | 'quinzenal' | 'mensal'
+  situacao: 'marcada' | 'feita' | 'cancelada'
+  pauta: ItemPauta[]
+  fatos: string[]
+  decisoes: string[]
+  anotacoes?: string // só quem conduz lê
+  fechadaEm?: string
+}
+export interface Combinado {
+  id: string
+  contaId: string
+  texto: string
+  donoId: string // quem vai fazer
+  prazo?: string
+  situacao: 'aberto' | 'feito' | 'cancelado'
+  origem: 'pessoa' | 'sentinela'
+  reuniaoId?: string
+  clienteId?: string
+  criadoPorId: string
+  criadoEm: string
+  feitoEm?: string
+  adiado?: number // quantas vezes o prazo mudou
+}
+// O plano de desenvolvimento de uma pessoa: um objetivo por vez, em passos pequenos
+export interface PlanoPessoa {
+  id: string
+  contaId: string
+  pessoaId: string
+  liderId: string
+  objetivo: string
+  porque: string
+  passos: { id: string; texto: string; feito: boolean }[]
+  ate: string
+  situacao: 'andando' | 'concluido' | 'pausado'
+  criadoEm: string
+}
+// Quem cuida do quê, e quem assume se a pessoa faltar
+export interface Cobertura {
+  id: string
+  contaId: string
+  oque: string
+  principalId: string
+  reservaId?: string
+  situacao: 'coberto' | 'treinando' | 'descoberto'
+  obs?: string
+  revistoEm: string
+}
+export interface Iniciativa {
+  id: string
+  contaId: string
+  titulo: string
+  porque: string
+  medida: string // como vamos saber se deu certo
+  alvo: string
+  agora?: string // o que a medida mostra hoje
+  donoId: string
+  provarAte: string // até quando precisa mostrar valor
+  situacao: 'ideia' | 'validando' | 'valeu' | 'parada'
+  aprendizado?: string
+  criadaEm: string
+}
+
+// ---------------- Sentinelas ----------------
+// Olham os números de tempos em tempos sem gastar com IA. Só chamam a IA quando aparece coisa nova.
+export interface PontoRonda { chave: string; texto: string; detalhe: string; ir: string; tom: 'vermelho' | 'ambar'; n: number }
+export interface Ronda {
+  id: string
+  contaId: string
+  sentinela: string
+  quando: string
+  pontos: PontoRonda[]
+  novos: string[] // chaves dos pontos que não existiam, ou pioraram, desde a ronda anterior
+  resumo?: string
+  passos?: string[]
+  custo: number // 0 = não acordou a IA
+}
+
 // ---------------- Dados pessoais ----------------
 export interface Fornecedor {
   id: string
@@ -662,7 +754,9 @@ export interface Configuracoes {
     avisoIA: string // primeira frase de toda conversa
     iaLigada?: boolean // o servidor tem a chave da IA. Quem diz é ele, nunca a tela
     tetoDiaIA?: number // R$ por dia somando todos os agentes. Passou, ninguém gasta mais até o dia virar
+    sentinelas?: Record<string, { ligada: boolean; ia: boolean }>
   }
+  gestao?: { umAUmDias: number; carreiraDias: number } // de quanto em quanto tempo cada pessoa conversa com o líder
 }
 
 // ---------------- Marketing e tráfego pago ----------------
@@ -895,6 +989,12 @@ export interface Banco {
   esperas: EsperaAgenda[]
   caixa: LancamentoCaixa[]
   achados: Achado[]
+  reunioes: Reuniao[]
+  combinados: Combinado[]
+  desenvolvimento: PlanoPessoa[]
+  coberturas: Cobertura[]
+  iniciativas: Iniciativa[]
+  rondas: Ronda[]
   fornecedores: Fornecedor[]
   projetos: ProjetoMkt[]
   campanhas: Campanha[]

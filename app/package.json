@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:uai": "vite --mode uai",
-    "test": "node scripts/testar.mjs regras operacao edicoes:2 equipes servidor:2 agentes:2",
+    "test": "node scripts/testar.mjs regras operacao edicoes:2 equipes servidor:2 agentes:2 gestao:2",
     "build": "tsc -b && vite build && vite build --mode uai",
     "lint": "oxlint",
     "preview": "vite preview",

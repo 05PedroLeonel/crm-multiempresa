@@ -16,6 +16,8 @@ import { TITULO_MESTRE } from '../data/edicao'
 import { podePortal } from './permissoes'
 import { mexeNoCaixa, pode, quemE, type Quem } from './regras'
 import { lancar, type DadosLancamento } from './caixa'
+import { fecharAta, type DadosAta } from './gestao'
+import { registrarRonda, rondar } from './sentinelas'
 import { igual } from './igual'
 
 type Efeitos = (keyof Banco)[]
@@ -52,12 +54,15 @@ export const OPERACOES = {
   mudarContrato: op<{ id: string; mudanca: Partial<Contrato> }>(EFEITOS_ASSINATURA, (b, { id, mudanca }) => com(b.contratos, id, b, (c) => mudarContrato(b, c, mudanca))),
   encaminharLead: op<{ id: string }>(['oportunidades', 'contatos'], (b, { id }, eu) => com(b.leadsmkt, id, b, (l) => encaminhar(b, l, eu, novoId))),
   lancarNoCaixa: op<DadosLancamento>(['caixa'], (b, a, eu) => lancar(b, a, eu), false, (q, a) => (q.eu.tipo === 'cliente' ? a.contaId === q.eu.contaId && podePortal(q.eu.papel, 'ver_caixa') : mexeNoCaixa(q, a.contaId))),
+  // Ata fechada vira combinado com dono e prazo, e marca a próxima quando a reunião se repete
+  fecharAta: op<DadosAta>(['reunioes', 'combinados'], (b, a, eu) => fecharAta(b, a, eu), false, (q, a) => q.eu.tipo === 'interno' && q.b.reunioes.some((r) => r.id === a.id && r.donoId === q.eu.id)),
   // Botões rápidos dos painéis (lib/acoes.ts)
   acaoPainel: op<{ tabela: string; acao: string; id: string }>((a) => acaoDe(a.tabela, a.acao)?.efeitos ?? [], (b, a, eu) => {
     const x = acaoDe(a.tabela, a.acao), r = tabelaMeta(a.tabela)?.linhas(b).find((y) => (y as { id: string }).id === a.id)
     return x && r && x.disponivel(r, eu) ? x.executar(b, r, eu) : b
   }),
   // Só existem na demonstração: com o servidor ligado, quem responde é a IA de verdade
+  rondaExemplo: op<{ id: string }>(['rondas'], (b, { id }) => registrarRonda(b, rondar(b, id)), true, (q) => pode(q, 'sentinelas', 'editar')),
   simularMensagem: op<{ id: string; situacao: SituacaoConversa; fala: Fala; r: RespostaMotor | null }>(['falas', 'conversas', 'execucoes', 'agendamentos', 'contatos'], (b, a) => com(b.conversas, a.id, b, (c) => registrarResposta(b, c, a.situacao, a.fala, a.r)), true),
   simularDia: op<{ id: string }>(['desempenho', 'leadsmkt', 'oportunidades', 'contatos'], (b, { id }) => com(b.campanhas, id, b, (c) => simularDia(b, c, novoId)), true),
   receberLead: op<{ lead: LeadMkt }>(['oportunidades', 'contatos'], (b, { lead }) => receberLead(b, lead, novoId), true),

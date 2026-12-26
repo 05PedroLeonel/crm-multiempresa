@@ -1,3 +1,5 @@
+import { comLideres, gestaoInicial } from './gestao'
+import { rondasIniciais } from '../lib/sentinelas'
 import planosJson from './planos.json'
 import { escondida, TITULO_MESTRE, UAI } from './edicao'
 import { exibicoesIniciais, paineisIniciais } from './personalizacao'
@@ -16,7 +18,7 @@ export const planoPorId = (id: string) => PLANOS.find((p) => p.id === id)
 
 export const EMPRESA_PRINCIPAL = 'ln'
 export const NOME_EMPRESA = UAI ? 'uAIInvest' : 'LN'
-export const VERSAO_BANCO = 12
+export const VERSAO_BANCO = 13
 
 export { dia } from '../lib/datas'
 
@@ -227,10 +229,16 @@ const TODAS_EQUIPES: Equipe[] = [
 
 // As equipes são as mesmas nos dois CRMs. No da uAIInvest sai só o acesso ao que ela não tem.
 // Lá quem conversa com o assinante é o próprio Atendimento, então ele também responde no lugar do agente.
+// Todo mundo tem as próprias reuniões e os próprios combinados. A diretoria vê os da empresa, menos as conversas a dois.
+const GESTAO: Acessos['tabelas'] = { reunioes: { ler: 1, criar: 1, editar: 1 }, pessoas: { ler: 1, editar: 1 }, iniciativas: { ler: 3, criar: 1, editar: 1 } }
+const GESTAO_DE: Record<string, Acessos['tabelas']> = {
+  'eq-diretoria': { reunioes: { ler: 3, criar: 3, editar: 3 }, pessoas: { ler: 3, criar: 3, editar: 3 }, iniciativas: { ler: 3, criar: 3, editar: 3 }, sentinelas: { ler: 3, editar: 3 } },
+  'eq-ia': { ...GESTAO, sentinelas: { ler: 3, editar: 3 } },
+}
 export const EQUIPES = TODAS_EQUIPES.map((e): Equipe => {
-  const tabelas = Object.fromEntries(Object.entries(e.acessos.tabelas).filter(([t]) => !escondida(t)))
+  const tabelas = Object.fromEntries(Object.entries({ ...e.acessos.tabelas, ...(GESTAO_DE[e.id] ?? GESTAO) }).filter(([t]) => !escondida(t)))
   if (UAI && e.id === 'eq-atendimento') tabelas.conversas = { ler: 3, editar: 3 }
-  return { ...e, acessos: { ...e.acessos, tabelas } }
+  return { ...e, acessos: { ...e.acessos, apps: ['gestao', ...e.acessos.apps], tabelas } }
 })
 
 function interno(id: string, nome: string, email: string, cargo: string, equipes: string[], extra: Partial<Membro> = {}): Membro {
@@ -252,11 +260,12 @@ const contatosBase: Omit<Contato, 'id' | 'contaId'>[] = [
 // O mesmo sistema, com os dados da uAIInvest
 function bancoDaUai(): Banco {
   const agentes = agentesUai(), base = bancoUai({ interno, cliente, numerar }), consumo = gerarConsumo(agentes)
-  const b: Banco = { versao: VERSAO_BANCO, equipes: EQUIPES, ...base, consumo, ...dadosMarketing(MKT_UAI), execucoes: execucoesIniciais(agentes, base.conversas, base.falas), faturas: [], avaliacoes: [], exibicoes: exibicoesIniciais(), paineis: paineisIniciais(), config: { ...configInicial(), politicas: { ...configInicial().politicas, dominioInterno: 'uai.exemplo' } } }
+  const b: Banco = { versao: VERSAO_BANCO, equipes: comLideres(EQUIPES), ...base, ...gestaoInicial(), rondas: [], consumo, ...dadosMarketing(MKT_UAI), execucoes: execucoesIniciais(agentes, base.conversas, base.falas), faturas: [], avaliacoes: [], exibicoes: exibicoesIniciais(), paineis: paineisIniciais(), config: { ...configInicial(), politicas: { ...configInicial().politicas, dominioInterno: 'uai.exemplo' } } }
   b.auditoria.sort((x, y) => y.quando.localeCompare(x.quando))
   const pagam = b.contas.filter((c) => c.id !== EMPRESA_PRINCIPAL && c.status === 'ativa')
   b.faturas = pagam.map((c, i): Fatura => { const itens = itensDaFatura(b, c.id, mes(0)); return { id: `fat-${c.id}`, contaId: c.id, competencia: mes(0), valor: totalItens(itens), status: i === 4 ? 'vencida' : i % 3 === 0 ? 'paga' : 'aberta', vencimento: dia(i === 4 ? 3 : i % 3 === 0 ? 5 : -8), itens } })
   b.avaliacoes = b.conversas.filter((c) => c.situacao === 'encerrada').map((c, i) => ({ ...auditar(b, c), id: `av-${c.id}`, criadaEm: hora(i % 2, 8) }))
+  b.rondas = rondasIniciais(b)
   return b
 }
 
@@ -278,7 +287,7 @@ export function bancoInicial(): Banco {
       { id: 'pet', nome: 'Pet Bicho Feliz (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'pet', desconto: 0, criadaEm: dia(20), donoId: 'u-bruna', codigoConvite: 'PBF-5T7N' },
       { id: 'lima', nome: 'Lima Advogados (exemplo)', tipo: 'cliente', status: 'ativa', segmento: 'juridico', desconto: 0, criadaEm: dia(19), donoId: 'u-rafael', codigoConvite: 'LAD-8R4C' },
     ],
-    equipes: EQUIPES,
+    equipes: comLideres(EQUIPES), ...gestaoInicial(), rondas: [],
     membros: [
       interno('u-pedro', 'Pedro', 'pedro@ln.exemplo', 'CEO', ['eq-diretoria'], { admin: true }),
       interno('u-helena', 'Helena Castro', 'helena@ln.exemplo', 'Sócia', ['eq-diretoria']),
@@ -375,6 +384,7 @@ export function bancoInicial(): Banco {
   inicial.faturas = faturasIniciais(inicial)
   // O auditor já passou nas conversas encerradas dos agentes que são nossos
   inicial.avaliacoes = inicial.conversas.filter((c) => c.situacao === 'encerrada' && c.contaId !== 'uai').map((c, i) => ({ ...auditar(inicial, c), id: `av-${c.id}`, criadaEm: hora(i % 2, 8) }))
+  inicial.rondas = rondasIniciais(inicial)
   return inicial
 }
 

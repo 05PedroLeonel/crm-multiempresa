@@ -469,6 +469,7 @@ function DadosEquipe({ equipe, podeEditar, podeApagar, voltar }: { equipe: Equip
   const [nome, setNome] = useState(equipe.nome)
   const [descricao, setDescricao] = useState(equipe.descricao)
   const [cor, setCor] = useState<CorEquipe>(equipe.cor)
+  const [lider, setLider] = useState(equipe.liderId ?? '')
   const membros = banco.membros.filter((m) => m.equipes.includes(equipe.id)).length
   const naFila = banco.chamados.filter((c) => c.equipeId === equipe.id && emAberto(c)).length + banco.problemas.filter((x) => x.equipeId === equipe.id && x.status !== 'resolvido').length
   function apagar() {
@@ -485,6 +486,7 @@ function DadosEquipe({ equipe, podeEditar, podeApagar, voltar }: { equipe: Equip
       <div className="form-coluna estreito">
         <label className="campo">Nome<input value={nome} onChange={(e) => setNome(e.target.value)} disabled={!podeEditar} /></label>
         <label className="campo">Para que serve<textarea rows={2} value={descricao} onChange={(e) => setDescricao(e.target.value)} disabled={!podeEditar} /></label>
+        <label className="campo">Quem lidera<select value={lider} disabled={!podeEditar} onChange={(e) => setLider(e.target.value)}><option value="">Ninguém ainda</option>{banco.membros.filter((m) => m.tipo === 'interno' && m.status === 'ativo').map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select><span className="mini">Faz o 1 a 1 com cada pessoa e acompanha o plano dela, em Gestão e Liderança. Não dá acesso a mais nada.</span></label>
         <div className="campo">Cor
           <div className="cores">
             {CORES.map((c) => <button key={c} type="button" className={`cor ${c === cor ? 'ativa' : ''}`} style={{ background: COR_EQUIPE_HEX[c] }} onClick={() => podeEditar && setCor(c)} aria-label={c} disabled={!podeEditar} />)}
@@ -492,7 +494,7 @@ function DadosEquipe({ equipe, podeEditar, podeApagar, voltar }: { equipe: Equip
         </div>
         <p className="mini">Criada em {data(equipe.criadaEm.slice(0, 10))}.</p>
         <div className="form-linha">
-          {podeEditar && <button onClick={() => alterar((b) => ({ ...b, equipes: b.equipes.map((e) => (e.id === equipe.id ? { ...e, nome: nome.trim() || e.nome, descricao, cor } : e)) }), 'Equipe editada', nome, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>}
+          {podeEditar && <button onClick={() => alterar((b) => ({ ...b, equipes: b.equipes.map((e) => (e.id === equipe.id ? { ...e, nome: nome.trim() || e.nome, descricao, cor, liderId: lider || undefined } : e)) }), 'Equipe editada', nome, EMPRESA_PRINCIPAL, 'acesso')}>Salvar</button>}
           {podeApagar && <button className="perigo" disabled={membros > 0 || naFila > 0} onClick={apagar}>Apagar equipe</button>}
         </div>
         {podeApagar && (membros > 0 || naFila > 0) && <p className="mini">Para apagar, primeiro {[membros > 0 && `tire ${membros === 1 ? 'o membro' : `os ${membros} membros`}`, naFila > 0 && `esvazie a fila (${naFila} em aberto)`].filter(Boolean).join(' e ')}.</p>}

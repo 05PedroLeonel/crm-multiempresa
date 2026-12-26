@@ -10,17 +10,18 @@ import { Visitas } from './agentes/visitas'
 import { rotas } from './api'
 import { Contas } from './contas'
 import { abrirBanco } from './db'
-import { Estado } from './estado'
+import { Estado, Recusa } from './estado'
 import { rotasDosExternos } from './externos'
 import { Servidor } from './http'
 import { rotasDosAgentes } from './rotasAgentes'
-import { abrirCofre } from './seguranca'
+import { rotasDaGestao, Vigia } from './gestao'
+import { abrirCofre, iguais } from './seguranca'
 import { copiaDoDia, rotasDoSistema } from './sistema'
 
 export const aqui = dirname(fileURLToPath(import.meta.url))
 process.env.TZ ||= 'America/Sao_Paulo' // "hoje" é o dia de quem usa, não o do computador do Google
 
-export interface Opcoes { porta: number; endereco: string; pasta: string; banco?: string; telas: string; local: boolean; codigo?: string; mestra?: string; intervalo: number; chaveIA?: string; enderecoIA?: string; ia?: IA }
+export interface Opcoes { porta: number; endereco: string; pasta: string; banco?: string; telas: string; local: boolean; codigo?: string; mestra?: string; intervalo: number; chaveIA?: string; enderecoIA?: string; ia?: IA; rotinas?: string; semRotina?: boolean }
 
 export function lerOpcoes(env = process.env): Opcoes {
   const nuvem = !!env.K_SERVICE || env.ABERTO_NA_INTERNET === '1'
@@ -28,6 +29,7 @@ export function lerOpcoes(env = process.env): Opcoes {
     porta: Number(env.PORT || env[`PORTA_${EDICAO.toUpperCase()}`] || (UAI ? 3002 : 3001)), endereco: nuvem ? '0.0.0.0' : '127.0.0.1', local: !nuvem,
     pasta: resolve(env.PASTA_DADOS || 'dados', EDICAO), banco: env.BANCO || undefined, telas: resolve(env.TELAS || join(aqui, 'telas')),
     codigo: env.CODIGO_INICIAL || undefined, mestra: env.CHAVE_MESTRA || undefined, intervalo: Number(env.INTERVALO_MS || (nuvem ? 4000 : 1500)), chaveIA: env.ANTHROPIC_API_KEY || undefined, enderecoIA: env.ANTHROPIC_BASE_URL || undefined,
+    rotinas: env.CHAVE_ROTINAS || undefined,
   }
 }
 
@@ -40,19 +42,26 @@ export async function ligar(o: Opcoes) {
   const contas = new Contas(db, estado, cofre, { local: o.local, codigo: o.codigo })
   const marca = `<meta name="crm-servidor" content='${JSON.stringify({ intervalo: o.intervalo })}'>`
   const s = new Servidor({ local: o.local, pasta: o.telas, pagina: (h) => h.replace('</head>', `  ${marca}\n  </head>`).replace(' · maquete', '') })
-  const agentes = new Agentes(estado, db, cofre, { chave: o.chaveIA, endereco: o.enderecoIA, ia: o.ia }), pesquisa = new Pesquisa(estado, db, agentes)
+  const agentes = new Agentes(estado, db, cofre, { chave: o.chaveIA, endereco: o.enderecoIA, ia: o.ia }), pesquisa = new Pesquisa(estado, db, agentes), vigia = new Vigia(estado, agentes)
   await agentes.iniciar()
   const comSessao = rotas(s, estado, contas, () => agentes.marcar())
   rotasDosAgentes(s, comSessao, estado, db, agentes, new Visitas(estado, db, agentes), pesquisa)
   rotasDosExternos(s, estado, db)
+  rotasDaGestao(s, comSessao, estado, agentes, vigia)
   rotasDoSistema(s, comSessao, estado, db, { local: o.local, pasta: o.pasta, ligouEm: Date.now() }, () => { contas.esquecerSessoes(); return agentes.marcar() })
+
+  // O que roda sozinho: cópia do dia, conversa parada, rondas e pesquisa. Cada parte vê se já é hora dela
+  const rotinas = async () => { await copiaDoDia(estado, o); await agentes.cuidar(); await vigia.naHora(); await pesquisa.naHora() }
+  // No Google o programa dorme quando ninguém usa. O agendador de lá chama este endereço, com a chave combinada
+  s.rota('POST', '/api/rotinas', async (p) => { if (!o.rotinas || !iguais(p.cabecalho('authorization'), `Bearer ${o.rotinas}`)) throw new Recusa(401, 'Chave errada.'); await rotinas(); return { ok: true } }, { livre: true })
 
   const cuidar = setInterval(() => { estado.conferir().catch((e: Error) => console.error('Banco:', e.message)) }, 10_000)
   const diario = setInterval(() => { contas.limpar().catch((e: Error) => console.error('Limpeza:', e.message)) }, 6 * 3_600_000)
-  const rotina = setInterval(() => { copiaDoDia(estado, o).then(() => agentes.cuidar()).then(() => pesquisa.naHora()).catch((e: Error) => console.error('Rotina:', e.message)) }, 10 * 60_000)
+  const deTempos = () => { rotinas().catch((e: Error) => console.error('Rotina:', e.message)) }
+  const rotina = setInterval(deTempos, 10 * 60_000), primeira = o.semRotina ? undefined : setTimeout(deTempos, 20_000)
   const aberto = await s.abrir(o.porta, o.endereco)
   return {
-    db, estado, contas, cofre, agentes, pesquisa,
-    fechar: async () => { clearInterval(cuidar); clearInterval(diario); clearInterval(rotina); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar() },
+    db, estado, contas, cofre, agentes, pesquisa, vigia, rotinas,
+    fechar: async () => { clearInterval(cuidar); clearInterval(diario); clearInterval(rotina); clearTimeout(primeira); aberto.closeAllConnections(); await new Promise((ok) => aberto.close(ok)); await db.fechar() },
   }
 }
